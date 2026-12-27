@@ -19,6 +19,8 @@ final readonly class FinancialsRequest
         #[Assert\Range(min: 1, max: 1000000)] public int $page = 1,
         #[Assert\Range(min: 1, max: 200)] public int $limit = 20,
         #[Assert\Choice(['', '0', '5', '7', '10', '18', '20', '22', 'exempt', 'unknown'])] public string $rate = '',
+        #[Assert\Choice(['', 'deal', 'customer', 'manager', 'project', 'center'])] public string $groupBy = '',
+        #[Assert\AtLeastOneOf([new Assert\IdenticalTo('none'), new Assert\Uuid()])] public ?string $bucket = null,
     ) {
     }
 }

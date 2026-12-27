@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace App\Deals\Infrastructure\Query;
 
+use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\CounterpartyFacade;
+use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Deals\Api\Request\FinancialsRequest;
 use App\Deals\Exception\ValidationFailed;
 use Doctrine\DBAL\Connection;
 
 final readonly class DealFinancials
 {
-    public function __construct(private Connection $db, private CounterpartyFacade $parties, private \App\Deals\Service\DealPlanning $planning, private \App\Deals\Service\AmendmentHistory $history)
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private CounterpartyFacade $parties, private \App\Deals\Service\DealPlanning $planning, private \App\Deals\Service\AmendmentHistory $history)
     {
     }
 
     /** @return array<string,mixed> */
-    public function report(string $companyId, FinancialsRequest $request, ?string $dealId = null): array
+    public function report(string $companyId, FinancialsRequest $request, ?string $dealId = null, bool $showMembers = false): array
     {
         $asOf = $request->asOf ?? (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d');
         $from = $request->from ?? '0001-01-01';
@@ -41,7 +43,7 @@ final readonly class DealFinancials
             WITH target AS (
                 SELECT d.id,d.number,d.title,d.counterparty_id,d.status,coalesce((future.before_state->>'gross')::numeric,d.total_amount) AS gross,
                     (future.before_state->>'plannedVat')::numeric AS previous_vat,d.total_direct_cost,
-                    t.contract_number,t.manager_id,t.project_id
+                    t.contract_number,t.manager_id,t.project_id,t.center_id
                 FROM deals d LEFT JOIN deal_terms latest ON latest.company_id=d.company_id AND latest.deal_id=d.id
                 LEFT JOIN LATERAL (
                     SELECT a.before_state FROM deal_amendments a
@@ -51,7 +53,8 @@ final readonly class DealFinancials
                 CROSS JOIN LATERAL (
                     SELECT latest.contract_number,
                         CASE WHEN future.before_state IS NULL THEN latest.manager_id ELSE (future.before_state->'terms'->>'manager_id')::uuid END AS manager_id,
-                        CASE WHEN future.before_state IS NULL THEN latest.project_id ELSE (future.before_state->'terms'->>'project_id')::uuid END AS project_id
+                        CASE WHEN future.before_state IS NULL THEN latest.project_id ELSE (future.before_state->'terms'->>'project_id')::uuid END AS project_id,
+                        CASE WHEN future.before_state IS NULL THEN latest.center_id ELSE (future.before_state->'terms'->>'center_id')::uuid END AS center_id
                 ) t
                 WHERE d.company_id=:company AND ((CAST(:deal AS uuid) IS NULL AND d.status='confirmed') OR d.id=:deal)
                     AND (CAST(:party AS uuid) IS NULL OR d.counterparty_id=:party)
@@ -162,7 +165,24 @@ final readonly class DealFinancials
                     period_plan-cost AS profit_variance,
                     greatest(0.00,gross+adjustment-received+unallocated+refund_due) AS remaining,
                     gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost-allocated_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
-            ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
+            ), filtered AS (SELECT * FROM result WHERE %s)
+            SQL;
+        $params = [
+            'company' => $companyId, 'deal' => $dealId, 'day' => $asOf, 'start' => $from,
+            'party' => $request->party, 'manager' => $request->manager, 'project' => $request->project,
+            'rate' => $request->rate,
+            'q' => trim($request->q), 'last' => $request->page * $request->limit, 'off' => ($request->page - 1) * $request->limit,
+        ];
+        $sql = sprintf($sql, $where);
+        if ('' !== $request->groupBy || null !== $request->bucket) {
+            if (null !== $dealId || '' === $request->groupBy || ('deal' === $request->groupBy && null !== $request->bucket)) {
+                throw new ValidationFailed('Выберите группировку в финансовом реестре.');
+            }
+
+            return $this->profitability($companyId, $sql, $params, $request, $showMembers);
+        }
+        $sql .= <<<'SQL'
+            , ranked AS (
             SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(greatest(revenue,0),0),2) AS "marginPercent",
                 count(*) OVER() AS count_all,sum(revenue) OVER() AS total_revenue,sum(profit) OVER() AS total_profit,
                 sum(debt) OVER() AS total_debt,sum(advance) OVER() AS total_advance,sum(inflow) OVER() AS total_inflow,
@@ -170,12 +190,7 @@ final readonly class DealFinancials
                 round(100*sum(profit) OVER()/nullif(greatest(sum(revenue) OVER(),0),0),2) AS total_margin
             FROM filtered) SELECT * FROM ranked WHERE (rn>:off AND rn<=:last) OR (rn=1 AND count_all<=:off) ORDER BY rn
             SQL;
-        $rows = $this->db->fetchAllAssociative(sprintf($sql, $where), [
-            'company' => $companyId, 'deal' => $dealId, 'day' => $asOf, 'start' => $from,
-            'party' => $request->party, 'manager' => $request->manager, 'project' => $request->project,
-            'rate' => $request->rate,
-            'q' => trim($request->q), 'last' => $request->page * $request->limit, 'off' => ($request->page - 1) * $request->limit,
-        ]);
+        $rows = $this->db->fetchAllAssociative($sql, $params);
         $first = $rows[0] ?? [];
         if (($first['count_all'] ?? 0) <= ($request->page - 1) * $request->limit) {
             $rows = [];
@@ -197,10 +212,94 @@ final readonly class DealFinancials
         return ['asOf' => $asOf, 'items' => $rows, 'total' => (int) ($first['count_all'] ?? 0), 'totals' => $totals];
     }
 
+    /**
+     * @param array<string,mixed> $params
+     *
+     * @return array<string,mixed>
+     */
+    private function profitability(string $companyId, string $sql, array $params, FinancialsRequest $request, bool $showMembers): array
+    {
+        $dimension = match ($request->groupBy) {
+            'manager' => 'manager_id',
+            'project' => 'project_id',
+            'center' => 'center_id',
+            'customer' => 'counterparty_id',
+            default => 'id',
+        };
+        $detail = 'id' === $dimension || null !== $request->bucket;
+        $key = $detail ? 'id' : $dimension;
+        // План относится к выполненному объёму. Корректировки меняют выручку, затраты остаются на акте.
+        $sql .= <<<SQL
+            , events AS (
+                SELECT deal_id,recognized_at AS day,number,finance_id,cost_document_id,gross-vat AS net,sale_cost AS expense,false AS correction
+                FROM documents WHERE in_period
+                UNION ALL
+                SELECT c.deal_id,c.signed_at,c.number,c.finance_id,NULL,c.gross-c.vat,0.00,true
+                FROM deal_corrections c JOIN target t ON t.id=c.deal_id
+                WHERE c.company_id=:company AND c.signed_at BETWEEN :start AND :day
+            ), selected AS (
+                SELECT f.*,coalesce(f.{$key}::text,'none') AS bucket_id
+                FROM filtered f WHERE EXISTS (SELECT 1 FROM events e WHERE e.deal_id=f.id)
+                  AND (CAST(:bucket AS text) IS NULL OR coalesce(f.{$dimension}::text,'none')=:bucket)
+            ), grouped AS (
+                SELECT bucket_id AS key,count(*) AS deals,count(*) FILTER (WHERE profit<0) AS losses,
+                    count(*) FILTER (WHERE preliminary) AS preliminary,
+                    count(*) FILTER (WHERE period_plan IS NULL) AS missing,
+                    CASE WHEN count(*)=count(period_plan) THEN sum(period_plan) END AS plan,
+                    coalesce(sum(revenue),0.00) AS revenue,coalesce(sum(cost),0.00) AS cost,
+                    coalesce(sum(profit),0.00) AS profit,
+                    round(100*sum(profit)/nullif(greatest(sum(revenue),0),0),2) AS margin
+                FROM selected GROUP BY GROUPING SETS ((bucket_id),())
+            ), ranked AS (
+                SELECT *,revenue-plan AS "plannedProfit",plan-cost AS variance,
+                    count(*) OVER()-1 AS total,row_number() OVER (ORDER BY key IS NULL,profit DESC,key) AS rn
+                FROM grouped
+            ), months AS (
+                SELECT to_char(e.day,'YYYY-MM') AS month,sum(e.net)::text AS revenue,sum(e.expense)::text AS cost,
+                    sum(e.net-e.expense)::text AS profit
+                FROM events e JOIN selected f ON f.id=e.deal_id GROUP BY 1
+            )
+            SELECT r.*,d.number,d.counterparty_id,
+                CASE WHEN r.key IS NULL THEN (SELECT jsonb_agg(m ORDER BY month) FROM months m) END AS months,
+                CASE WHEN d.id IS NOT NULL THEN (
+                    SELECT jsonb_agg(jsonb_build_object('number',e.number,'day',e.day,'financeId',e.finance_id,
+                        'costId',e.cost_document_id,'correction',e.correction,'revenue',e.net::text,'cost',e.expense::text)
+                        ORDER BY e.day,e.finance_id) FROM events e WHERE e.deal_id=d.id
+                ) END AS documents
+            FROM ranked r LEFT JOIN selected d ON CAST(:detail AS integer)=1 AND d.id::text=r.key
+            WHERE r.key IS NULL OR (rn>:off AND rn<=:last) ORDER BY rn
+            SQL;
+        $rows = $this->db->fetchAllAssociative($sql, $params + ['bucket' => $request->bucket, 'detail' => (int) $detail]);
+        $totals = array_pop($rows);
+        if (null === $totals) {
+            throw new \LogicException('Отсутствует итоговая строка отчёта.');
+        }
+        $total = (int) $totals['total'];
+        $months = json_decode($totals['months'] ?? '[]', true, 512, \JSON_THROW_ON_ERROR);
+        unset($totals['months'], $totals['total'], $totals['rn'], $totals['key'], $totals['number'], $totals['counterparty_id'], $totals['documents']);
+        $ids = array_values(array_filter(array_column($rows, $detail ? 'counterparty_id' : 'key'), static fn ($value) => $value && 'none' !== $value));
+        $names = match ($key) {
+            'manager_id' => $showMembers ? array_column($this->companies->listMembers($companyId), 'label', 'id') : [],
+            'project_id' => array_column($this->companies->listProjectDirections($companyId), 'name', 'id'),
+            'center_id' => $this->centers->getNamesByIds($companyId, $ids),
+            default => $this->parties->getLabelsByIds($companyId, $ids),
+        };
+        $fallback = 'manager_id' === $key && !$showMembers ? 'Ответственный' : 'Вне справочника';
+        foreach ($rows as &$row) {
+            $id = $detail ? $row['counterparty_id'] : $row['key'];
+            $row['label'] = $names[$id] ?? ('none' === $id || null === $id ? 'Не указано' : $fallback.' · '.substr($id, 0, 8));
+            $row['documents'] = json_decode($row['documents'] ?? '[]', true, 512, \JSON_THROW_ON_ERROR);
+            unset($row['months'], $row['total'], $row['rn'], $row['counterparty_id']);
+        }
+        unset($row);
+
+        return ['asOf' => $params['day'], 'total' => $total, 'totals' => $totals, 'items' => $rows, 'months' => $months];
+    }
+
     /** @return array<string,mixed> */
     public function card(string $companyId, string $dealId, FinancialsRequest $request): array
     {
-        $data = $this->report($companyId, new FinancialsRequest($request->asOf, $request->from), $dealId);
+        $data = $this->report($companyId, new FinancialsRequest(asOf: $request->asOf, from: $request->from, groupBy: $request->groupBy, bucket: $request->bucket), $dealId);
         $args = [$companyId, $dealId];
         $sales = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT s.id,s.kind,s.number,s.signed_at,s.recognized_at,s.tax_date,s.due_date,s.gross,s.vat,s.finance_id,s.cost_document_id,

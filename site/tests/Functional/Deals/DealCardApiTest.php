@@ -164,9 +164,81 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('GET', '', null, 403);
         $this->call('GET', '/financials', null, 403);
         $this->call('GET', '/cost-sources', null, 403);
+        $this->client->request('GET', '/api/deals/financials?groupBy=customer');
+        self::assertResponseStatusCodeSame(403);
         $this->client->request('GET', '/api/deals/financials');
         self::assertResponseStatusCodeSame(403);
         $this->call('POST', '/payments', ['currency' => 'RUB', 'requestId' => Uuid::uuid7()->toString(), 'cashId' => self::UNKNOWN], 403);
+    }
+
+    public function testProfitabilityGroupsBeforePagingAndKeepsPeriodAndVat(): void
+    {
+        $this->open(9741, Uuid::uuid7()->toString());
+        $party = $this->counterparty($this->company, 9741);
+        $this->deal->setCounterparty($party);
+        $other = DealBuilder::aDeal()->withId(Uuid::uuid7()->toString())->withNumber('D-2')->forCompany($this->company)->build();
+        $other->setCounterparty($party);
+        $income = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $income->setName('Продажа')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        $expense = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $expense->setName('Поставка')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT);
+        $companyId = (string) $this->company->getId();
+        foreach ([$other, $income, $expense, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        foreach ([$this->deal, $other] as $i => $deal) {
+            $this->deal = $deal;
+            $day = $i ? '2026-03-10' : '2026-02-01';
+            $price = $i ? '366' : '122';
+            $cost = $i ? '180' : '120';
+            $this->call('POST', '/items', ['requestId' => $line = Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => $price, 'plannedCost' => $i ? '200' : '90', 'vatMode' => 'included', 'vatRate' => 22]);
+            $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => $this->chargeType->getId(), 'recognizedAt' => $day, 'amount' => $cost, 'inputVat' => '0']);
+            if ($i) {
+                $this->call('POST', '/terms', ['version' => 0, 'managerId' => $this->owner->getId()]);
+            }
+            $this->call('POST', '/confirm');
+            $this->call('POST', '/sales', ['requestId' => $sale = Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => 'А-'.$i, 'signedAt' => $day, 'recognizedAt' => $day, 'taxDate' => $day, 'dueDate' => $day, 'categoryId' => $income->getId(), 'gross' => $price, 'expenseCategoryId' => $expense->getId(), 'confirmedCost' => $cost]);
+        }
+        $this->call('POST', '/corrections', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $sale, 'number' => 'К', 'signedAt' => '2026-04-01', 'reason' => 'Скидка', 'increase' => false, 'lineAmounts' => [$line => '24.40']]);
+        $get = function (string $query): array {
+            $this->client->request('GET', '/api/deals/financials?groupBy='.$query);
+            self::assertResponseIsSuccessful();
+
+            return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        };
+        $report = $get('customer&asOf=2026-03-31');
+        self::assertSame(1, $report['total']);
+        $group = $report['items'][0];
+        self::assertSame((string) $party->getId(), $group['key']);
+        self::assertSame([2, 1, '400.00', '300.00', '100.00', '25.00'], [$group['deals'], $group['losses'], $group['revenue'], $group['cost'], $group['profit'], $group['margin']]);
+        self::assertSame(['290.00', '110.00', '-10.00'], [$group['plan'], $group['plannedProfit'], $group['variance']]);
+        self::assertSame(['-20.00', '120.00'], array_column($report['months'], 'profit'));
+        $managers = $get('manager&limit=1&page=2');
+        self::assertSame(2, $managers['total']);
+        self::assertCount(1, $managers['items']);
+        self::assertSame('80.00', $managers['totals']['profit']);
+        self::assertSame('80.00', $get('manager&limit=1&page=3')['totals']['profit']);
+        self::assertSame(1, $get('center')['total']);
+        self::assertSame(1, $get('project')['total']);
+        $loss = $get('manager&bucket=none&filter=loss')['items'][0];
+        self::assertSame(self::DEAL, $loss['key']);
+        self::assertSame('-20.00', $loss['margin']);
+        self::assertCount(1, $loss['documents']);
+        self::assertSame(0, $get('manager&bucket='.self::UNKNOWN)['total']);
+        $april = $get('deal&from=2026-04-01');
+        self::assertSame('-20.00', $april['totals']['profit']);
+        self::assertNull($april['totals']['margin']);
+        self::assertNull($april['totals']['plan']);
+        self::assertSame(['К'], array_column($april['items'][0]['documents'], 'number'));
+        self::assertSame(0, $get('deal&asOf=2026-01-01')['total']);
+        $this->call('POST', '/amendments', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС', 'signedAt' => '2026-05-01', 'reason' => 'Смена', 'version' => 1, 'changes' => ['managerId' => '']]);
+        self::assertSame(2, $get('manager&asOf=2026-04-30')['total']);
+        self::assertSame(1, $get('manager&asOf=2026-05-01')['total']);
+        $this->client->request('GET', '/api/deals/financials?groupBy=bogus');
+        self::assertResponseStatusCodeSame(422);
+        $this->call('GET', '/financials?groupBy=customer', null, 422);
     }
 
     public function testInputVatStaysInCostUntilDeductionIsConfirmed(): void
@@ -1609,10 +1681,11 @@ final class DealCardApiTest extends WebTestCaseBase
         $migration->down(new \Doctrine\DBAL\Schema\Schema());
     }
 
-    private function open(int $index): void
+    private function open(int $index, ?string $ownerId = null): void
     {
         $this->client = static::createClient();
-        $this->owner = UserBuilder::aUser()->withIndex($index)->build();
+        $user = UserBuilder::aUser()->withIndex($index);
+        $this->owner = (null === $ownerId ? $user : $user->withId($ownerId))->build();
         $this->company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($this->owner)->build();
         $this->deal = DealBuilder::aDeal()->withId(self::DEAL)->forCompany($this->company)->build();
         $this->chargeType = ChargeTypeBuilder::aChargeType()->withId(Uuid::uuid7()->toString())->forCompany($this->company)->build();
