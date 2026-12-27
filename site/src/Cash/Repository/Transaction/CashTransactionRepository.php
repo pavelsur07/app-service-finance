@@ -755,6 +755,101 @@ SQL,
             ->setParameter('codes', [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED]);
     }
 
+    /** Разбивка, в которой часть суммы осталась на «Нераспределено». */
+    private function incompleteParts(QueryBuilder $qb): void
+    {
+        $this->withoutTransfers($qb);
+        $qb->andWhere('EXISTS (SELECT 1 FROM App\Cash\Entity\Transaction\CashTransactionSplit p1 JOIN p1.cashflowCategory pc1 WHERE p1.cashTransaction = t AND pc1.systemCode IN (:codes))
+            AND (SELECT COUNT(p2.id) FROM App\Cash\Entity\Transaction\CashTransactionSplit p2 WHERE p2.cashTransaction = t) > 1')
+            ->setParameter('codes', [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED]);
+    }
+
+    /**
+     * Количество и суммы выборки по валюте и направлению. Фильтры статьи и очереди не действуют:
+     * сводка разбора сама делит выборку по статусам.
+     *
+     * @param array<string, string|null> $filters
+     *
+     * @return list<array{currency: string, direction: string, count: int, amount: string}>
+     */
+    public function assignmentTotals(Company $company, array $filters, bool $transfers): array
+    {
+        $qb = $this->createFilteredQueryBuilder($company, ['categoryId' => null, 'onlyUnallocated' => null] + $filters);
+        if ($transfers) {
+            $qb->andWhere('EXISTS (SELECT 1 FROM App\Cash\Entity\Transfer\CashTransfer tr WHERE tr.company = :company AND (tr.sourceTransaction = t OR tr.targetTransaction = t))');
+        } else {
+            $this->withoutTransfers($qb);
+        }
+        /** @var list<array{currency: string, direction: CashDirection, count: int|string, amount: string}> $rows */
+        $rows = $qb->select('t.currency AS currency', 't.direction AS direction', 'COUNT(t.id) AS count', 'SUM(t.amount) AS amount')
+            ->groupBy('t.currency')->addGroupBy('t.direction')->getQuery()->getArrayResult();
+
+        return array_map(static fn (array $row): array => ['currency' => $row['currency'], 'direction' => $row['direction']->value, 'count' => (int) $row['count'], 'amount' => bcadd($row['amount'], '0', 2)], $rows);
+    }
+
+    /**
+     * Операции, которым ещё нужна статья: скалярно, без сущностей и запросов по строке.
+     * У неполной разбивки open_amount — только неразмеченная часть.
+     *
+     * @param array<string, string|null> $filters
+     *
+     * @return list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, openAmount: ?string}>
+     */
+    public function assignmentRows(Company $company, array $filters, bool $parts): array
+    {
+        $qb = $this->createFilteredQueryBuilder($company, ['categoryId' => null, 'onlyUnallocated' => null] + $filters);
+        $parts ? $this->incompleteParts($qb) : $this->queue($qb);
+        $qb->select('t.id AS id', 't.occurredAt AS occurredAt', 't.direction AS direction', 't.amount AS amount', 't.currency AS currency', 't.description AS description',
+            'account.id AS accountId', 'account.name AS accountName', 'party.id AS counterpartyId', 'party.name AS counterpartyName', 'party.displayName AS counterpartyDisplayName', 'project.name AS projectName')
+            ->addSelect('(SELECT SUM(os.amount) FROM App\Cash\Entity\Transaction\CashTransactionSplit os JOIN os.cashflowCategory oc WHERE os.cashTransaction = t AND oc.systemCode IN (:codes)) AS openAmount')
+            ->innerJoin('t.moneyAccount', 'account')
+            ->leftJoin('t.counterparty', 'party')
+            ->leftJoin('t.projectDirection', 'project')
+            ->orderBy('t.occurredAt', \SortDirection::Descending)->addOrderBy('t.id', \SortDirection::Descending);
+
+        /** @var list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, openAmount: ?string}> $rows */
+        $rows = $qb->getQuery()->getArrayResult();
+
+        return $rows;
+    }
+
+    public function countDeletedByImport(string $companyId, string $importLogId): int
+    {
+        return (int) $this->createQueryBuilder('t')->select('COUNT(t.id)')
+            ->andWhere('IDENTITY(t.company) = :company AND t.importLogId = :import AND t.deletedAt IS NOT NULL')
+            ->setParameter('company', $companyId)->setParameter('import', $importLogId)
+            ->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * Операции для расчёта предложений правил: своя identity map, порции по 200.
+     *
+     * @param list<string> $ids
+     *
+     * @return iterable<CashTransaction>
+     */
+    public function iterateForSuggestions(string $companyId, array $ids): iterable
+    {
+        $em = $this->getEntityManager();
+        $reader = new EntityManager($em->getConnection(), $em->getConfiguration());
+        foreach (array_chunk($ids, 200) as $chunk) {
+            yield from $reader->createQueryBuilder()
+                ->select('t', 'account', 'party', 'category', 'project', 'split', 'company')
+                ->from(CashTransaction::class, 't')
+                ->innerJoin('t.company', 'company')
+                ->innerJoin('t.moneyAccount', 'account')
+                ->leftJoin('t.counterparty', 'party')
+                ->leftJoin('t.cashflowCategory', 'category')
+                ->leftJoin('t.projectDirection', 'project')
+                ->leftJoin('t.splits', 'split')
+                ->where('company.id = :company AND t.id IN (:ids) AND t.deletedAt IS NULL')
+                ->setParameter('company', $companyId)
+                ->setParameter('ids', $chunk)
+                ->getQuery()->getResult();
+            $reader->clear();
+        }
+    }
+
     /** @param array<string, string|null> $filters */
     public function countUnallocated(Company $company, array $filters): int
     {
@@ -809,6 +904,9 @@ SQL,
         }
         if ('onec' === ($filters['importSource'] ?? null)) {
             $qb->andWhere('t.importSource = :importSource')->setParameter('importSource', 'onec');
+        }
+        if ($filters['importId'] ?? null) {
+            $qb->andWhere('t.importLogId = :importLog')->setParameter('importLog', $filters['importId']);
         }
         if ($filters['accountId'] ?? null) {
             $qb->andWhere('t.moneyAccount = :acc')->setParameter('acc', $filters['accountId']);

@@ -118,7 +118,7 @@ final readonly class ImportStatementsAction
                     ksort($byDate);
                     foreach ($byDate as $date => $lines) {
                         $day = new BankStatementDayInput(new \DateTimeImmutable($date), $lines);
-                        $result = $this->cash->importBankStatementDay($company, $target, 'onec', $day);
+                        $result = $this->cash->importBankStatementDay($company, $target, 'onec', $day, $log);
                         $created += $result->created;
                         $duplicates += $result->skippedDuplicates;
                         $errors += $result->errors;

@@ -1931,6 +1931,8 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   операциям без мультиразбивки и перевода. Массовое подтверждение показывает число назначений
   и пропусков. Назначенная статья меняется в форме операции. Отмена использует previous и expected.
   Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
+- Фильтр `importId` оставляет операции, созданные одной загрузкой (`cash_transaction.import_log_id` → `import_log`). Связь пишут файловый импорт, 1С и `CashFacade::importBankStatementDay(…, $importLogId)`; повторная загрузка её не меняет, у ручных и прежних операций она пуста. `import_log` делит строки источника на `created_count`, `matched_count`, `skipped_duplicates`, `errors_count`, `skipped_count`.
+- `GET /api/cash/assignment-queue` (`FINANCE_READ`, `CashAssignmentQueueQuery`) — очередь разнесения по фильтрам списка, кроме `categoryId` и `onlyUnallocated`: сводка, итог загрузки, группы или строки (`tab` = `open|suggested|choice|unavailable`, `view` = `groups|rows`, `group`). Основной статус один — `CashAssignmentStatus`; у неполной разбивки считается только сумма на «Нераспределено». Группа — контрагент, направление, валюта; подгруппа — `CashPurposeKey` и предложенная статья. Предложения правил и ИИ сведены вместе, разные статьи дают `conflict`.
 - JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
 
 | Маршрут | Доступ | Ответ |
@@ -2057,7 +2059,7 @@ finishStatementImportLog(string $companyId, string $importLogId, StatementImport
 // Только снятие lease, когда EM закрыт сбоем
 abandonStatementImportLog(string $importLogId): void
 // Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
-importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day): BankStatementDayResult
+importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day, ?string $importLogId = null): BankStatementDayResult
 findStatementMovements(string $companyId, string $source, array $externalIds): array
 
 // Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
