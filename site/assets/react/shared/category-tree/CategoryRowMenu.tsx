@@ -11,15 +11,17 @@ export interface CategoryRowMenuProps {
     onMove: (direction: MoveDirection) => void;
     /** null — пункта «Удалить…» нет. */
     onDelete: (() => void) | null;
+    onExplain?: () => void;
 }
 
 /** Меню «⋯» строки дерева. */
-export function CategoryRowMenu({ name, editHref, newChildHref, canMoveUp, canMoveDown, onMove, onDelete }: CategoryRowMenuProps): JSX.Element {
+export function CategoryRowMenu({ name, editHref, newChildHref, canMoveUp, canMoveDown, onMove, onDelete, onExplain }: CategoryRowMenuProps): JSX.Element {
     return (
         <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn vf-ops-icon vf-cat-more" ariaLabel={`Действия: ${name}`}>
             {(close) => (
                 <>
                     <a className="dropdown-item" role="menuitem" href={editHref}><i className="ti ti-pencil me-2" aria-hidden="true" />Изменить</a>
+                    {onExplain && <button type="button" className="dropdown-item" role="menuitem" onClick={() => { close(); onExplain(); }}>Объяснить статью</button>}
                     {newChildHref !== null && (
                         <a className="dropdown-item" role="menuitem" href={newChildHref}><i className="ti ti-plus me-2" aria-hidden="true" />Добавить вложенную</a>
                     )}

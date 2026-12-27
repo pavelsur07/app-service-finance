@@ -23,3 +23,6 @@ tasks:
   cash_rule_phrase:
     mode: single
     models: [stub/cash-rule-phrase]
+  pl_duplicates:
+    mode: single
+    models: [stub/pl-duplicates]

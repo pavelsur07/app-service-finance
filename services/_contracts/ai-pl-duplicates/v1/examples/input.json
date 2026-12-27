@@ -1,0 +1,12 @@
+{
+  "rows": [
+    {
+      "path": "Комиссии WB",
+      "kind": "LEAF_INPUT"
+    },
+    {
+      "path": "Комиссии Ozon",
+      "kind": "LEAF_INPUT"
+    }
+  ]
+}

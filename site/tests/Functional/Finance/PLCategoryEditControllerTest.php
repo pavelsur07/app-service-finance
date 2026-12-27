@@ -108,6 +108,7 @@ final class PLCategoryEditControllerTest extends WebTestCaseBase
         self::assertSelectorExists('form[data-pl-category-form] [data-pl-category-flow]');
         self::assertSelectorExists('form[data-pl-category-form] [data-pl-category-expense-type]');
         self::assertSelectorExists('form[data-pl-category-form] textarea[data-pl-category-formula]');
+        self::assertSelectorExists('button[type="button"][data-pl-check]');
         self::assertSelectorExists('[data-pl-category-formula-hint][data-hint-leaf][data-hint-formula]');
         self::assertCount(3, $crawler->filter('[data-pl-category-badge][hidden]'));
 

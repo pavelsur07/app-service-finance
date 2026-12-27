@@ -56,3 +56,6 @@ tasks:
   cash_rule_phrase:
     mode: fallback
     models: [deepseek/deepseek-flash, openai/gpt-4.1-mini]
+  pl_duplicates:
+    mode: fallback
+    models: [deepseek/deepseek-flash, openai/gpt-4.1-mini]

@@ -1,3 +1,5 @@
+import { AuditPanel } from './AuditPanel';
+import type { useAudit } from './useAudit';
 import { CategoryTreeCard, CategoryTreeStatus } from '@/react/shared/category-tree/CategoryTreeCard';
 import type { CategoryTree } from '@/react/shared/category-tree/useCategoryTree';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
@@ -8,11 +10,12 @@ import type { Category } from './plCategories.types';
 
 export interface PlCategoriesViewProps {
     canWrite: boolean;
+    audit: ReturnType<typeof useAudit>;
     tree: CategoryTree<Category>;
 }
 
 /** Экран «Категории ОПиУ», только пропсы. */
-export function PlCategoriesView({ canWrite, tree }: PlCategoriesViewProps): JSX.Element {
+export function PlCategoriesView({ canWrite, tree, audit }: PlCategoriesViewProps): JSX.Element {
     const { items } = tree;
     const broken = items.filter((item) => item.unknownCodes.length > 0);
     const addButton = (className: string): JSX.Element => (
@@ -48,6 +51,13 @@ export function PlCategoriesView({ canWrite, tree }: PlCategoriesViewProps): JSX
             </div>
 
             <CategoryTreeStatus tree={tree} />
+            {items.length > 0 && (
+                <div className="btn-list mb-3">
+                    <button type="button" className="btn" onClick={() => void audit.run(null)}>Проверить справочник</button>
+                    <button type="button" className="btn" onClick={() => void audit.run(null, true)}>Найти дубли с ИИ</button>
+                </div>
+            )}
+            <AuditPanel audit={audit} canWrite={canWrite} />
 
             {tree.loaded && items.length === 0 && (
                 <div className="card vf-cat-empty">
@@ -98,6 +108,7 @@ export function PlCategoriesView({ canWrite, tree }: PlCategoriesViewProps): JSX
                             row={row}
                             searching={searching}
                             canWrite={canWrite}
+                            onExplain={() => void audit.run(row.item)}
                             onToggle={() => tree.toggle(row.item.id)}
                             onMove={(direction) => tree.move(row.item, direction)}
                             onDelete={() => tree.askDelete(row.item)}
