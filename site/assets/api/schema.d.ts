@@ -4040,6 +4040,11 @@ export interface components {
             q: string;
             /** @default [] */
             tags: string[];
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
         };
         PlanBaseMonthRequest: {
             /** @default  */
@@ -12247,6 +12252,13 @@ export interface operations {
             };
             /** @description Нет права записи или неверный X-CSRF-Token */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

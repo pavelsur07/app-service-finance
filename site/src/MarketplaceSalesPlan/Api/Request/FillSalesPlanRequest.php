@@ -9,6 +9,7 @@ use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageFilter;
 use App\MarketplaceSalesPlan\Application\FillSalesPlanMonthAction;
 use App\MarketplaceSalesPlan\Domain\RubleAmount;
 use App\MarketplaceSalesPlan\Domain\SalesPlanCell;
+use App\MarketplaceSalesPlan\Exception\ActiveCompanyChangedException;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 use OpenApi\Attributes as OA;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -41,7 +42,18 @@ final readonly class FillSalesPlanRequest
         public string $q = '',
         #[Assert\All([new Assert\Type('string')])]
         public array $tags = [],
+        /** Компания, для которой открыта страница; пусто — не сверять. */
+        #[Assert\Uuid(strict: false)]
+        public string $company = '',
     ) {
+    }
+
+    /** Активную компанию сменили в другой вкладке: «все по фильтру» записало бы план её листингам — 409. */
+    public function assertCompany(string $activeCompanyId): void
+    {
+        if ('' !== $this->company && $this->company !== $activeCompanyId) {
+            throw new ActiveCompanyChangedException();
+        }
     }
 
     public function filter(\DateTimeImmutable $today): SalesPlanPageFilter

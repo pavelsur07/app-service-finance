@@ -6725,17 +6725,38 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   применён). Пустые «Продажи, шт» — строка ничего не меняет, 0 — удалить день; дни вне файла не меняются;
   строки с ошибкой пропускаются и показываются.
 
+- `SaveSalesPlanDaysAction` — точка входа «Сохранить дни» панели: дни месяца одного листинга через
+  `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком). Пусто
+  или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются. День,
+  изменённый другим после открытия панели, — `SalesPlanConflictException`; изменённые продажи месяца — отказ:
+  их пишет «Разложить по дням».
+
 Экран — меню «Маркетплейсы» → «План-Факт» (доступ — модуль `MARKETPLACE`; чтение — `MARKETPLACE_READ`,
-запись — `MARKETPLACE_WRITE` на контроллере):
+запись — `MARKETPLACE_WRITE`). Страницы `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) и
+`GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) — оболочки React-островов
+`marketplace-sales-plan-report` и `marketplace-sales-plan-plan` (`assets/react/modules/marketplace-sales-plan`):
+отдают только пропсы, фильтры и открытую панель (`?edit=<листинг>`) остров держит в адресе. Прежняя ссылка
+«РнП» `?format=xlsx` перенаправляет на экспорт API. Данные — `/api/marketplace-sales-plan`, схемы — OpenAPI,
+тег «Marketplace Sales Plan»; суммы — рубли десятичной строкой:
 
 | Маршрут | Что |
 |---|---|
-| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги, SKU (`skus[]` = `канал:SKU`, до 500, все размеры SKU; варианты — `SalesPlanPageBuilder::skuOptions`: активные листинги Ozon/WB и листинги с планом за период); `?format=xlsx` — тот же вид файлом |
-| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; `?edit=<листинг>` — боковая панель строки: месяц целиком и дни с планом и фактом (`SalesPlanFactBuilder` с `SalesPlanFactFilter::$listingId`); листинг ищется только среди строк компании под фильтром; `&base=ГГГГ-ММ` (12 месяцев до месяца плана, не позже прошлого) подставляет в поля месяца панели факт месяца-основы — шт и средний чек — и цену листинга на 1-е число месяца плана (`SalesPlanBaseMonth`), ничего не записывая: пишет «Разложить по дням» |
-| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
-| `POST …/plan/days` (`marketplace_sales_plan_days`) | «Сохранить дни» панели: дни месяца одного листинга → `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком); пусто или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются; изменённые продажи месяца (`qty` ≠ `wasQty`) — отказ: их пишет «Разложить по дням» |
-| `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
-| `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
+| `GET /report` | «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы; все строки сразу) или «Товары» (страницы по `limit`, сортировка по числовым колонкам), маркетплейс, поиск, теги, SKU (`skus[]` = `канал:SKU`, до 500, все размеры SKU) |
+| `GET /report/export` | тот же вид файлом xlsx |
+| `GET /report/skus` | варианты фильтра «SKU» (`SalesPlanPageBuilder::skuOptions`): активные листинги Ozon/WB и листинги с планом за период |
+| `GET /plan` | итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; итог — по всему отбору |
+| `GET /plan/export` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
+| `GET /plan/listings/{id}` | боковая панель: план месяца листинга и дни с планом и фактом (`SalesPlanFactFilter::$listingId`); листинг ищется среди строк компании, иначе 404 |
+| `GET /plan/listings/{id}/base` | «Подставить»: факт месяца-основы — шт и средний чек (12 месяцев до месяца плана, не позже прошлого) — и цена листинга на 1-е число месяца плана (`SalesPlanBaseMonth`); ничего не пишет |
+| `POST /plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
+| `POST /plan/listings/{id}/days` | «Сохранить дни» → `SaveSalesPlanDaysAction` |
+| `POST /plan/import` → `POST /plan/import/apply` | предпросмотр файла без записи → применение с отпечатком |
+
+- POST требует заголовок `X-CSRF-Token` (токен `marketplace_sales_plan`, `SalesPlanApiCsrfListener`), иначе 403
+  `invalid_csrf`.
+- `company` в чтении и в `/plan/fill` — компания, для которой открыта страница: не активная — 409
+  `company_changed`. Остальные ошибки (`SalesPlanExceptionListener`): 409 `plan_changed`, 404
+  `listing_not_found`, 422 `invalid_sales_plan`, `page_out_of_range`, `validation_failed`.
 
 «РнП» — только чтение:
 - План — `msp_plan_day` (по дням — `SalesPlanQuery::dailyTotals`, по товарам — `totalsByListing`). Факт —

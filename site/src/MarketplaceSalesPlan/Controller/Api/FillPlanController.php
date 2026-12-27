@@ -42,10 +42,12 @@ final class FillPlanController extends AbstractController
     ]))]
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
+    #[OA\Response(response: 409, description: 'Активная компания сменилась')]
     #[OA\Response(response: 422, description: 'Неверные значения или листинг не компании; ничего не записано')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] FillSalesPlanRequest $request): JsonResponse
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
+        $request->assertCompany($companyId);
         $filter = $request->filter($this->clock->now());
         $listingIds = $request->all
             ? array_map(static fn (SalesPlanPageRow $row): string => $row->listingId, $this->pages->rows($companyId, $filter))

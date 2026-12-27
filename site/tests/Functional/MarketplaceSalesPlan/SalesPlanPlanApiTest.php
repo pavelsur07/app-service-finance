@@ -92,6 +92,20 @@ final class SalesPlanPlanApiTest extends WebTestCaseBase
         self::assertSame([31, 3_101_550], $this->planSums(self::L_OZON), '«все по фильтру» не трогает другой маркетплейс');
     }
 
+    public function testFillOfChangedCompanyIsRejected(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $body = ['month' => '2026-12', 'all' => true, 'qty' => '10', 'check' => '500', 'cost' => '100'];
+
+        $error = $this->post($client, '/fill', $body + ['company' => self::OTHER_COMPANY_ID], 409)['error'];
+        self::assertSame('company_changed', $error['code']);
+        self::assertSame([0, 0], $this->planSums(self::L_OZON), 'страница открыта для другой компании — ничего не записано');
+
+        $this->post($client, '/fill', $body + ['company' => self::COMPANY_ID]);
+        self::assertSame([10, 500_000], $this->planSums(self::L_OZON));
+    }
+
     public function testFillWithForeignListingOrBadInputWritesNothing(): void
     {
         $client = static::createClient();
