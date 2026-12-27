@@ -87,6 +87,13 @@ export function initImpact(form) {
     }
   }
 
+  for (const month of form.querySelectorAll('[data-pl-from], [data-pl-to]')) {
+    month.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (!button.disabled) void compare();
+    });
+  }
   button.addEventListener('click', () => compare());
   output.querySelector('[data-pl-impact-close]').addEventListener('click', clear);
   form.addEventListener('input', clear);
