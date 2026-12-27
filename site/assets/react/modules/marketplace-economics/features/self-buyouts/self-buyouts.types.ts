@@ -27,6 +27,8 @@ export interface SelfBuyoutsRoutes {
     /** Шаблон xlsx для загрузки отметок. */
     template: string;
     sku: string;
+    /** Прежний отчёт «Unit — Экономика» — вкладка «По SKU». */
+    legacyReport: string;
     dynamics: string;
     plProjection: string;
     quality: string;

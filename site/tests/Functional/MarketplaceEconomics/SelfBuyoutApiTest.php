@@ -584,6 +584,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
 
         $props = $this->pageProps($client);
         self::assertSame([$company->getId(), true, self::URL], [$props['companyId'], $props['canWrite'], $props['routes']['list']]);
+        self::assertSame('/marketplace-analytics/unit-extended', $props['routes']['legacyReport']);
         self::assertNotSame('', $props['csrfToken']);
         self::assertSame((new \DateTimeImmutable('today'))->format('Y-m-d'), $props['today']);
         // вкладка есть и у Twig-страниц раздела, вид самовыкупов — переключатель «Динамики»

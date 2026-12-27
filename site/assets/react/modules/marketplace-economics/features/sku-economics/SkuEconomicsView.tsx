@@ -22,7 +22,7 @@ export interface SkuEconomicsViewProps extends SkuEconomicsState {
     selfBuyoutsAllowed: boolean;
 }
 
-/** Страница «Экономика SKU», вкладка «По SKU»: шапка, вкладки, фильтры, пояснения, таблица. */
+/** Страница «Экономика SKU», вкладка «По SKU (NEW)»: шапка, вкладки, фильтры, пояснения, таблица. */
 export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
     const { state, report, routes, change, hrefWith } = props;
     const connectionLabels = report?.connection_labels ?? {};
@@ -36,7 +36,9 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
         tableTop.current?.scrollIntoView({ block: 'start' });
     };
     const tabs = [
-        { label: 'По SKU', href: hrefWith({}), active: true },
+        // Тот же список у Twig-вкладок: templates/marketplace_economics/_tabs.html.twig
+        { label: 'По SKU (NEW)', href: hrefWith({}), active: true },
+        { label: 'По SKU', href: routes.legacyReport, active: false },
         { label: 'Динамика', href: props.dynamicsHref, active: false },
         { label: 'ОПиУ', href: routes.plProjection, active: false },
         { label: 'Качество данных', href: routes.quality, active: false },
@@ -64,7 +66,6 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                             Скачать xlsx
                         </a>
                     )}
-                    <a className="btn" href={routes.legacyReport}>Открыть прежний отчёт</a>
                 </div>
             </div>
 
