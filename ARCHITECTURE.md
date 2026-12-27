@@ -6426,7 +6426,14 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Гейт `app:marketplace-funnel:health-check` (cron 09:43 МСК): день с фактами не переведён; строки
   `mfn_row` дня расходятся с `mfn_day` (число строк, контрольная сумма).
 - Товар хранится идентификатором маркетплейса: строка без листинга не отбрасывается, листинг находит читатель.
-- Экран R9 `/marketplace/funnel` (`FunnelController`, доступ `module.marketplace.read`, `?format=xlsx`):
+- JSON API экрана (доступ `module.marketplace.read`): `GET /api/marketplace-funnel` — страница товаров, итог по всему
+  отбору, каналы и источники компании; `GET /api/marketplace-funnel/export` — тот же отбор файлом xlsx. Параметры —
+  `FunnelRequest` (`from`, `to`, `channel`, `source`, `q`, `sort`, `dir`, `page`, `limit` ≤ 200, `company`). Ошибки
+  `{error: {code, message, fields?}}` — `MarketplaceFunnelExceptionListener`: 422 `validation_failed`,
+  `invalid_report_filter`, `page_out_of_range`; 409 `company_changed`.
+- Экран R9 `/marketplace/funnel` (`FunnelController`, доступ `module.marketplace.read`) — shell React-острова
+  `marketplace-funnel` (`assets/react/modules/marketplace-funnel/features/funnel`), состояние — в адресе; прежняя ссылка
+  `?format=xlsx` ведёт на API экспорта. Отчёт:
   `FunnelReportQuery` (всегда с `companyId`) суммирует ступени по товарам за период, `FunnelReportBuilder`
   подставляет названия листингов (`Marketplace\Facade`), считает итог и сортирует. Ступень без данных —
   «нет данных», не ноль; дни `available = false` показаны числом в пояснении.
