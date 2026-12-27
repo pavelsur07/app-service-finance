@@ -23,7 +23,9 @@ export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'hints' | '
 export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
     const { routes, page, canWrite } = props;
     const tabs = [
-        { label: 'По SKU', href: routes.sku, active: false },
+        // Тот же список у Twig-вкладок: templates/marketplace_economics/_tabs.html.twig
+        { label: 'По SKU (NEW)', href: routes.sku, active: false },
+        { label: 'По SKU', href: routes.legacyReport, active: false },
         { label: 'Динамика', href: routes.dynamics, active: false },
         { label: 'ОПиУ', href: routes.plProjection, active: false },
         { label: 'Качество данных', href: routes.quality, active: false },
@@ -104,7 +106,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     самовыкупленных штук тоже входит в стоимость самовыкупа. СМ3 товара от этого не меняется.
                 </p>
                 <p className="small mb-1">
-                    Итог «Возврат себестоимости» совпадает с одноимённой колонкой во вкладках «По SKU» и «Динамика» за тот же период.
+                    Итог «Возврат себестоимости» совпадает с одноимённой колонкой во вкладках «По SKU (NEW)» и «Динамика» за тот же период.
                 </p>
                 <p className="small mb-1">
                     Продажи дешевле 20 % обычной цены товара мы показываем в блоке «Похоже на самовыкуп». Обычная цена — середина
@@ -112,7 +114,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     самовыкупами, туда не попадут: отметьте их сами.
                 </p>
                 <p className="small mb-0">
-                    Вид «Как в отчёте МП» во вкладке «По SKU» показывает самовыкупы обычными продажами. ОПиУ компании не меняется.
+                    Вид «Как в отчёте МП» во вкладке «По SKU (NEW)» показывает самовыкупы обычными продажами. ОПиУ компании не меняется.
                 </p>
             </details>
 

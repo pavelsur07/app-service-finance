@@ -1,0 +1,15 @@
+{# Вкладки раздела «Экономика SKU» — один список на все Twig-страницы, включая прежний отчёт.
+   Тот же список у островов: SkuEconomicsView.tsx и SelfBuyoutsView.tsx.
+   active — sku | legacy | dynamics | pl | quality;
+   params — необязательно: фильтры, общие у «По SKU (NEW)» и «Динамики». #}
+{% set params = params ?? {} %}
+<nav aria-label="Отчёт">
+    {% include 'partials/_tabs.html.twig' with {class: 'card-header-tabs', tabs: [
+        {label: 'По SKU (NEW)', href: path('marketplace_economics_sku', params|merge({step: null, page: null})), active: active == 'sku'},
+        {label: 'По SKU', href: path('marketplace_analytics_unit_extended_index'), active: active == 'legacy'},
+        {label: 'Динамика', href: path('marketplace_economics_dynamics', params), active: active == 'dynamics'},
+        {label: 'ОПиУ', href: path('marketplace_pl_projection'), active: active == 'pl'},
+        {label: 'Качество данных', href: path('marketplace_economics_quality'), active: active == 'quality'},
+        {label: 'Самовыкупы', href: is_granted('module.self_buyouts.read') ? path('marketplace_economics_self_buyouts') : null, active: false},
+    ]|filter(tab => tab.href is not null)} only %}
+</nav>

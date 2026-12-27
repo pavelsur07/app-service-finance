@@ -88,8 +88,26 @@
     border-left: 1px solid var(--vf-border);
     border-bottom: 1px solid var(--vf-border);
 }
-.me-sku-table td {
+:is(.me-sku-table, .me-dynamics-table) td {
     font-variant-numeric: tabular-nums;
+}
+/* «Динамика»: длинные подписи шапки переносятся по словам, ширину колонки задают числа */
+.me-dynamics-table {
+    width: auto;
+}
+.me-dynamics-table thead th {
+    vertical-align: bottom;
+    white-space: normal;
+    min-width: 112px;
+}
+.me-dynamics-table thead th:is(.me-col-pct, .me-col-qty) {
+    min-width: 72px;
+}
+.me-dynamics-table :is(th, td):first-child {
+    min-width: 112px;
+}
+.me-dynamics-table tbody tr:not(.me-totals) td:first-child {
+    white-space: nowrap;
 }
 .me-sku-code-value {
     min-width: 0;

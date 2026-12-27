@@ -8,6 +8,12 @@
 {% endblock %}
 
 {% block content %}
+    {# Прежний отчёт — вкладка «По SKU» раздела «Экономика SKU» #}
+    <div class="card mb-3">
+        <div class="card-header">
+            {% include 'marketplace_economics/_tabs.html.twig' with {active: 'legacy'} only %}
+        </div>
+    </div>
     <div
         id="react-unit-extended"
         data-marketplaces="{{ marketplaces|json_encode|e('html_attr') }}"

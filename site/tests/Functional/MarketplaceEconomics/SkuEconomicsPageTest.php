@@ -20,6 +20,7 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\DomCrawler\Crawler;
 
 final class SkuEconomicsPageTest extends WebTestCaseBase
 {
@@ -337,16 +338,34 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
             self::assertSelectorCount(1, 'aside .dropdown-item.active', $tab);
             self::assertSelectorTextSame('aside .dropdown-item.active', 'Экономика SKU (новая)', $tab);
             if ('' === $tab) {
-                continue; // шапку «По SKU» рисует остров — SkuEconomicsView.tsx
+                continue; // шапку «По SKU (NEW)» рисует остров — SkuEconomicsView.tsx
             }
             self::assertSelectorTextSame('.vf-page-head .breadcrumb-item.active[aria-current="page"]', 'Экономика SKU', $tab);
             self::assertSelectorTextSame('.vf-page-head h1', 'Экономика SKU', $tab);
             self::assertSelectorTextContains('.vf-page-head__lead', 'Прибыль по каждому товару', $tab);
+            self::assertSectionTabs($client->getCrawler(), ['/dynamics' => 'Динамика', '/pl' => 'ОПиУ', '/quality' => 'Качество данных'][$tab]);
         }
+
+        // прежний отчёт — вкладка раздела: из него можно вернуться
+        $crawler = $client->request('GET', '/marketplace-analytics/unit-extended');
+        self::assertResponseIsSuccessful();
+        self::assertSectionTabs($crawler, 'По SKU');
+        self::assertSelectorExists('#react-unit-extended');
 
         $client->request('GET', '/marketplace');
         self::assertSelectorCount(1, 'aside .dropdown-item.active');
         self::assertSelectorTextSame('aside .dropdown-item.active', 'Начисления');
+    }
+
+    private static function assertSectionTabs(Crawler $crawler, string $active): void
+    {
+        $tabs = $crawler->filter('nav[aria-label="Отчёт"] a.nav-link');
+        self::assertSame(
+            ['По SKU (NEW)', 'По SKU', 'Динамика', 'ОПиУ', 'Качество данных', 'Самовыкупы'],
+            $tabs->each(static fn (Crawler $a): string => trim($a->text())),
+        );
+        self::assertSame(['/marketplace/economics', '/marketplace-analytics/unit-extended'], [$tabs->eq(0)->attr('href'), $tabs->eq(1)->attr('href')]);
+        self::assertSame([$active], $crawler->filter('nav[aria-label="Отчёт"] a.active[aria-current="page"]')->each(static fn (Crawler $a): string => trim($a->text())));
     }
 
     public function testSortingPaginationAndCompanyIsolation(): void

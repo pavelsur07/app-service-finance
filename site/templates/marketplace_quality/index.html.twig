@@ -29,15 +29,7 @@
     </div>
     <div class="card mb-3">
         <div class="card-header">
-            <nav aria-label="Отчёт">
-                {% include 'partials/_tabs.html.twig' with {class: 'card-header-tabs', tabs: [
-                    {label: 'По SKU', href: path('marketplace_economics_sku'), active: false},
-                    {label: 'Динамика', href: path('marketplace_economics_dynamics'), active: false},
-                    {label: 'ОПиУ', href: path('marketplace_pl_projection'), active: false},
-                    {label: 'Качество данных', href: path('marketplace_economics_quality'), active: true},
-                    {label: 'Самовыкупы', href: is_granted('module.self_buyouts.read') ? path('marketplace_economics_self_buyouts') : null, active: false},
-                ]|filter(tab => tab.href is not null)} only %}
-            </nav>
+            {% include 'marketplace_economics/_tabs.html.twig' with {active: 'quality'} only %}
         </div>
     </div>
 
