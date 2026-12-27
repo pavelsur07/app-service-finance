@@ -232,7 +232,15 @@ final readonly class DealSales
 
     public static function offsetVat(Money $amount, Money $paid, Money $vatLeft, int $rate): Money
     {
+        if (!$amount->isPositive() || $amount->compareTo($paid) > 0 || $vatLeft->isNegative() || $vatLeft->compareTo($paid) > 0) {
+            throw new ValidationFailed('Проверьте сумму и остаток НДС по основанию.');
+        }
+        // После серии частичных списаний налог не может превышать оставшуюся сумму с НДС.
+        $minimum = $vatLeft->subtract($paid->subtract($amount));
         $vat = $amount->includedVat($rate);
+        if ($vat->compareTo($minimum) < 0) {
+            return $minimum;
+        }
 
         return $paid->equals($amount) || $vat->compareTo($vatLeft) > 0 ? $vatLeft : $vat;
     }
