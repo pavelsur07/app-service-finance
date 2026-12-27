@@ -2008,6 +2008,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-sales-plan/plan/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Заполнить месяц плана */
+        post: operations["post_api_marketplace_sales_plan_plan_fill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/listings/{id}/base": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Факт листинга за месяц-основу */
+        get: operations["get_api_marketplace_sales_plan_plan_listing_base"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План продаж месяца по листингам */
+        get: operations["get_api_marketplace_sales_plan_plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План продаж месяца по дням файлом xlsx */
+        get: operations["get_api_marketplace_sales_plan_plan_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/report/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План и факт продаж файлом xlsx */
+        get: operations["get_api_marketplace_sales_plan_report_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План и факт продаж за период: «Динамика» или «Товары» */
+        get: operations["get_api_marketplace_sales_plan_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/import/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить проверенный файл плана */
+        post: operations["post_api_marketplace_sales_plan_plan_import_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Проверить файл плана */
+        post: operations["post_api_marketplace_sales_plan_plan_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/listings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План и факт листинга по дням месяца */
+        get: operations["get_api_marketplace_sales_plan_plan_listing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/plan/listings/{id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сохранить дни плана листинга */
+        post: operations["post_api_marketplace_sales_plan_plan_listing_days"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-sales-plan/report/skus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SKU для фильтра отчёта */
+        get: operations["get_api_marketplace_sales_plan_report_skus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/external/v1/auth/check": {
         parameters: {
             query?: never;
@@ -3821,6 +4008,128 @@ export interface components {
              * @default
              */
             company: string;
+        };
+        FillSalesPlanRequest: {
+            /** @default  */
+            month: string;
+            /**
+             * @description Продажи за месяц на листинг, шт; 0 — убрать из плана месяца
+             * @default
+             */
+            qty: string;
+            /**
+             * @description Средний чек до СПП, ₽
+             * @default
+             */
+            check: string;
+            /**
+             * @description Себестоимость единицы, ₽; пусто — цена листинга на 1-е число месяца
+             * @default
+             */
+            cost: string;
+            /**
+             * @description Все листинги под channel, q и tags вместо listing_ids
+             * @default false
+             */
+            all: boolean;
+            /** @default [] */
+            listing_ids: string[];
+            /** @default  */
+            channel: string;
+            /** @default  */
+            q: string;
+            /** @default [] */
+            tags: string[];
+        };
+        PlanBaseMonthRequest: {
+            /** @default  */
+            month: string;
+            /** @default  */
+            base: string;
+        };
+        PlanRequest: {
+            /** @default  */
+            month: string;
+            /** @default  */
+            channel: string;
+            /** @default  */
+            q: string;
+            /** @default [] */
+            tags: string[];
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
+        };
+        PlanFactRequest: {
+            /** @default  */
+            from: string;
+            /** @default  */
+            to: string;
+            /** @default  */
+            step: string;
+            /** @default  */
+            view: string;
+            /** @default  */
+            channel: string;
+            /** @default  */
+            q: string;
+            /** @default [] */
+            tags: string[];
+            /** @default [] */
+            skus: string[];
+            /** @default  */
+            sort: string;
+            /** @default  */
+            dir: string;
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
+        };
+        ApplySalesPlanImportRequest: {
+            /**
+             * @description Поле rows предпросмотра без изменений
+             * @default
+             */
+            rows: string;
+            /** @default  */
+            fingerprint: string;
+        };
+        SaveSalesPlanDaysRequest: {
+            /** @default  */
+            month: string;
+            /** @default  */
+            qty: string;
+            /** @default  */
+            was_qty: string;
+            /** @default  */
+            check: string;
+            /** @default  */
+            was_check: string;
+            /** @default  */
+            cost: string;
+            /** @default  */
+            was_cost: string;
+            /** @default [] */
+            days: {
+                /** Format: date */
+                date: string;
+                /** @description Пусто или 0 — убрать день */
+                qty: string;
+                /** @description Показанное количество до правки */
+                was: string;
+            }[];
         };
         InvoiceListRequest: {
             /**
@@ -5849,6 +6158,203 @@ export interface components {
             total_rows: number;
             page: number;
             limit: number;
+        };
+        SalesPlanBaseMonthResponse: {
+            /** @example 2026-11 */
+            month: string;
+            /** @example ноябрь 2026 */
+            label: string;
+            qty: number;
+            /** @description Средний чек до СПП, ₽ */
+            check: string | null;
+            /** @description Цена листинга на 1-е число месяца плана, ₽; null — цены нет */
+            unit_cost: string | null;
+            /** @description Месяц ещё дозревает: факт занижен */
+            maturing: boolean;
+            /** @description Часть дней без факта маркетплейса */
+            incomplete: boolean;
+        };
+        SalesPlanFiguresResponse: {
+            qty: number;
+            /**
+             * @description Продажи до СПП, ₽
+             * @example 30000.50
+             */
+            amount: string;
+            /** @description Средний чек до СПП, ₽ */
+            average_check: string | null;
+            /** @description Себестоимость единицы, ₽ */
+            unit_cost: string | null;
+            /** @description Валовая прибыль: продажи − себестоимость, ₽ */
+            gross_profit: string;
+        };
+        SalesPlanRowResponse: {
+            /** Format: uuid */
+            listing_id: string;
+            channel: string;
+            sku: string;
+            supplier_sku: string | null;
+            size: string | null;
+            name: string | null;
+            /** @description false — листинг в архиве */
+            is_active: boolean;
+            plan: components["schemas"]["SalesPlanFiguresResponse"];
+            /** @description Дней с планом */
+            days: number;
+        };
+        SalesPlanResponse: {
+            /** @example 2026-12 */
+            month: string;
+            /** @example декабрь 2026 */
+            month_label: string;
+            rows: components["schemas"]["SalesPlanRowResponse"][];
+            total: components["schemas"]["SalesPlanFiguresResponse"];
+            /** @description Листингов по фильтру */
+            total_rows: number;
+            page: number;
+            limit: number;
+        };
+        SalesPlanFactCellResponse: {
+            plan: components["schemas"]["SalesPlanFiguresResponse"];
+            fact: components["schemas"]["SalesPlanFiguresResponse"];
+            /** @description Факт − план, шт */
+            qty_deviation: number;
+            /**
+             * @description Выполнение по шт, %
+             * @example 75.0
+             */
+            qty_completion: string | null;
+            /** @description Факт − план, ₽ */
+            amount_deviation: string;
+            /**
+             * @description Выполнение по ₽, %
+             * @example 75.0
+             */
+            amount_completion: string | null;
+            /** @description Валовая прибыль: факт − план, ₽ */
+            gross_profit_deviation: string;
+            /** @description Ozon: заказано, шт */
+            ordered_qty: number | null;
+            /** @description Ozon: в пути, шт */
+            in_transit_qty: number | null;
+            /** @description Ozon: отменено и возвращено до выкупа, шт */
+            cancelled_qty: number | null;
+        };
+        SalesPlanFactRowResponse: {
+            /** @description Подпись периода или название товара */
+            label: string;
+            /** Format: date */
+            from: string | null;
+            /** Format: date */
+            to: string | null;
+            /** Format: uuid */
+            listing_id: string | null;
+            channel: string | null;
+            sku: string | null;
+            supplier_sku: string | null;
+            size: string | null;
+            cell: components["schemas"]["SalesPlanFactCellResponse"];
+            /** @description Заказы периода ещё выкупают */
+            maturing: boolean;
+            /** @description Продажи товара, которого нет в плане */
+            out_of_plan: boolean;
+            /** @description Продажи, не найденные среди листингов */
+            without_listing: boolean;
+            /** @description Часть продаж без себестоимости: валовая прибыль завышена */
+            without_cost: boolean;
+            /** @description Часть периода без факта маркетплейса */
+            fact_incomplete: boolean;
+        };
+        SalesPlanFactResponse: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @enum {string} */
+            step: "day" | "week" | "month";
+            /** @enum {string} */
+            view: "dynamics" | "listings";
+            rows: components["schemas"]["SalesPlanFactRowResponse"][];
+            total: components["schemas"]["SalesPlanFactCellResponse"];
+            to_date: components["schemas"]["SalesPlanFactCellResponse"];
+            maturing_days: number;
+            /** @description Первый день факта маркетплейсов фильтра; null — факта нет */
+            fact_since: {
+                channel: string;
+                /** Format: date */
+                since: string | null;
+            }[];
+            /** @description Дней периода с ещё не обработанным фактом */
+            gap_days: number;
+            without_cost: boolean;
+            /** @description Строк по фильтру */
+            total_rows: number;
+            /** @description У «Динамики» всегда 1 */
+            page: number;
+            /** @description Строк на странице «Товаров» */
+            limit: number;
+        };
+        SalesPlanChangesResponse: {
+            created: number;
+            changed: number;
+            deleted: number;
+        };
+        SalesPlanImportPreviewResponse: {
+            file_name: string;
+            /** @description Строк с заполненными продажами */
+            rows_count: number;
+            counts: components["schemas"]["SalesPlanChangesResponse"];
+            unchanged: number;
+            changes: {
+                row: number;
+                name: string;
+                /** Format: date */
+                date: string;
+                /** @enum {string} */
+                kind: "new" | "changed" | "deleted";
+                old_qty: number | null;
+                qty: number;
+                /** @description Продажи дня, ₽ */
+                amount: string;
+                /** @description Себестоимость дня, ₽ */
+                cost: string;
+            }[];
+            changes_total: number;
+            /** @description Строки, которые не применятся */
+            errors: {
+                row: number;
+                message: string;
+            }[];
+            errors_total: number;
+            /** @description Строки файла для «Применить» */
+            rows: string;
+            fingerprint: string;
+        };
+        SalesPlanListingResponse: {
+            /** @example 2026-12 */
+            month: string;
+            /** @example декабрь 2026 */
+            month_label: string;
+            row: components["schemas"]["SalesPlanRowResponse"];
+            days: components["schemas"]["SalesPlanFactRowResponse"][];
+            /** @description Месяцы для «Подставить», новые первыми */
+            bases: {
+                /** @example 2026-11 */
+                month: string;
+                /** @example ноябрь 2026 */
+                label: string;
+            }[];
+        };
+        SalesPlanSkuOptionResponse: {
+            /**
+             * @description Значение параметра skus[]: канал:SKU
+             * @example ozon:123
+             */
+            value: string;
+            channel: string;
+            sku: string;
+            supplier_sku: string | null;
+            name: string | null;
         };
         OneCConnectionCardResponse: {
             connection: {
@@ -11696,6 +12202,632 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_sales_plan_plan_fill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FillSalesPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Записано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example декабрь 2026 */
+                        month_label: string;
+                        listings: number;
+                        /** @description Записей «листинг × день» */
+                        cells: number;
+                    };
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные значения или листинг не компании; ничего не записано */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_plan_listing_base: {
+        parameters: {
+            query?: {
+                month?: string;
+                base?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Что подставить в поля месяца */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanBaseMonthResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Товара нет в плане компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный месяц или месяц-основа не из списка bases */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_plan: {
+        parameters: {
+            query?: {
+                month?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница листингов и итог */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_sales_plan или page_out_of_range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_plan_export: {
+        parameters: {
+            query?: {
+                month?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл xlsx */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}} или под фильтр попадает больше 60 000 строк */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_report_export: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                step?: string;
+                view?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                "skus[]"?: string[];
+                sort?: string;
+                dir?: string;
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл xlsx */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_report: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                step?: string;
+                view?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                "skus[]"?: string[];
+                sort?: string;
+                dir?: string;
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Строки и итоги */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanFactResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_sales_plan или page_out_of_range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_sales_plan_plan_import_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplySalesPlanImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Записано; все нули — план уже совпадает с файлом */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanChangesResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description План изменили в другом месте: {error: {code: plan_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Данные предпросмотра повреждены */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_sales_plan_plan_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description xlsx из «Скачать план», до 10 МБ
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Что изменится */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanImportPreviewResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Файл не загружен, не xlsx, больше 10 МБ или без нужных колонок */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_plan_listing: {
+        parameters: {
+            query?: {
+                month?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Месяц листинга */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanListingResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Товара нет в плане компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_sales_plan_plan_listing_days: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSalesPlanDaysRequest"];
+            };
+        };
+        responses: {
+            /** @description Записано; все нули — изменений не было */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesPlanChangesResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description План изменили в другом месте: {error: {code: plan_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные значения или листинг не компании; ничего не записано */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_sales_plan_report_skus: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                step?: string;
+                view?: string;
+                channel?: string;
+                q?: string;
+                "tags[]"?: string[];
+                "skus[]"?: string[];
+                sort?: string;
+                dir?: string;
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Справочник целиком */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SalesPlanSkuOptionResponse"][];
+                    };
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}} */
             422: {
                 headers: {
                     [name: string]: unknown;
