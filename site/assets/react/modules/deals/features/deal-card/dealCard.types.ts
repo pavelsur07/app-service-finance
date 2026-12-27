@@ -24,7 +24,6 @@ export interface DealCardPageProps {
 
 /** Открытое окно карточки. */
 export type Dialog =
-    | { kind: 'header' }
     | { kind: 'item'; item: DealItem | null }
     | { kind: 'charge' }
     | { kind: 'adjustment' }

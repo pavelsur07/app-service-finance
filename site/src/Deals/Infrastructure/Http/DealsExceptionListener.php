@@ -48,7 +48,16 @@ final class DealsExceptionListener implements EventSubscriberInterface
             default => null,
         };
         if (null !== $refusal) {
-            $event->setResponse(new JsonResponse(['error' => ['code' => $refusal[1], 'message' => $exception->getMessage()]], $refusal[0]));
+            $error = ['code' => $refusal[1], 'message' => $exception->getMessage()];
+            $payload = [];
+            if ($exception instanceof ValidationFailed && [] !== $exception->errors) {
+                $error['fields'] = $exception->errors;
+                if (isset($error['fields']['existingId'])) {
+                    $payload['existingId'] = $error['fields']['existingId'];
+                    // apiFetch сохраняет только fields, а публичный контракт также требует existingId в корне.
+                }
+            }
+            $event->setResponse(new JsonResponse(['error' => $error] + $payload, $refusal[0]));
 
             return;
         }
@@ -62,7 +71,14 @@ final class DealsExceptionListener implements EventSubscriberInterface
         if ($previous instanceof ValidationFailedException) {
             foreach ($previous->getViolations() as $violation) {
                 // Без кода — несовпадение типа из разбора тела, его текст английский.
-                $error['fields'][$violation->getPropertyPath()] ??= null === $violation->getCode() ? 'Неверный тип значения.' : (string) $violation->getMessage();
+                $field = $violation->getPropertyPath();
+                if (preg_match('/^charges\[(\d+)\]/', $field, $match)) {
+                    $id = $event->getRequest()->getPayload()->all()['charges'][$match[1]]['id'] ?? null;
+                    if (is_string($id) && \Ramsey\Uuid\Uuid::isValid($id)) {
+                        $field = str_replace($match[0], 'charges['.$id.']', $field);
+                    }
+                }
+                $error['fields'][$field] ??= null === $violation->getCode() ? 'Неверный тип значения.' : (string) $violation->getMessage();
             }
         }
 

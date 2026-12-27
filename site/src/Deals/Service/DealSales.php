@@ -127,7 +127,7 @@ final readonly class DealSales
         }
         $costDocument = null;
         if (!$deal->getCharges()->isEmpty()) {
-            if (null === $request->confirmedCost || (null === $request->expenseCategoryId) === (null === $request->expenseCategories) || 0 !== bccomp($request->confirmedCost, $breakdown['manual'] ?? $deal->getTotalDirectCost(), 2)) {
+            if (null === $request->confirmedCost || (null !== $request->expenseCategoryId && null !== $request->expenseCategories) || 0 !== bccomp($request->confirmedCost, $breakdown['manual'] ?? $deal->getTotalDirectCost(), 2)) {
                 throw new ValidationFailed('Подтвердите сумму ещё не учтённых прямых расходов и выберите статью.');
             }
             $costMode = $this->profiles->taxProfileOn($companyId, $day)?->vatMode;
@@ -136,8 +136,10 @@ final readonly class DealSales
             $total = '0.00';
             foreach ($deal->getCharges() as $charge) {
                 $type = (string) $charge->getChargeType()?->getId();
-                $types[$type] = true;
-                $category = $request->expenseCategoryId ?? $request->expenseCategories[$type] ?? null;
+                if (null === $charge->expenseCategoryId()) {
+                    $types[$type] = true;
+                }
+                $category = $charge->expenseCategoryId() ?? $request->expenseCategoryId ?? $request->expenseCategories[$type] ?? null;
                 if (null === $category) {
                     throw new ValidationFailed('Выберите статью для каждого типа расхода.');
                 }
@@ -159,7 +161,14 @@ final readonly class DealSales
             if ((null !== $request->expenseCategories && count($types) !== count($request->expenseCategories)) || 0 !== bccomp($total, $request->confirmedCost, 2)) {
                 throw new ValidationFailed('Проверьте разбивку прямых расходов.');
             }
-            $costDocument = [] === $amounts ? null : $this->finance->postDealCost($companyId, $day, trim($request->number), $amounts, $request->projectId, $request->centerId);
+            try {
+                $costDocument = [] === $amounts ? null : $this->finance->postDealCost($companyId, $day, trim($request->number), $amounts, $request->projectId, $request->centerId);
+            } catch (\DomainException $e) {
+                if ('Выберите доступную статью ввода прямых расходов.' !== $e->getMessage()) {
+                    throw $e;
+                }
+                throw new ValidationFailed('Статья не найдена');
+            }
         }
         $financeId = $this->finance->postDealSale($companyId, $party, $day, trim($request->number), $gross->subtract($vat)->toDecimalString(), $request->categoryId, $request->projectId, $request->centerId);
         $this->db->insert('deal_sales', [

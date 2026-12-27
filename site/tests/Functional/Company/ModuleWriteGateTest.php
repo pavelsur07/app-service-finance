@@ -43,7 +43,7 @@ final class ModuleWriteGateTest extends WebTestCaseBase
     public static function moduleGateProvider(): iterable
     {
         yield 'finance' => [Module::FINANCE, '/counterparties/', '/counterparties/new'];
-        yield 'deals' => [Module::DEALS, '/deals', '/deals/new'];
+        yield 'deals' => [Module::DEALS, '/deals', '/api/deals'];
         yield 'catalog' => [Module::CATALOG, '/catalog/products', '/catalog/products/new'];
         yield 'admin' => [Module::ADMIN, '/integrations/telegram', '/integrations/telegram/generate-link'];
         yield 'marketplace' => [
@@ -115,6 +115,11 @@ final class ModuleWriteGateTest extends WebTestCaseBase
 
     private function postWrite(KernelBrowser $client, string $writeUrl, ?string $csrfTokenId): void
     {
+        if ('/api/deals' === $writeUrl) {
+            $client->jsonRequest('POST', $writeUrl, [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'deals_api')]);
+
+            return;
+        }
         $body = null === $csrfTokenId ? [] : ['_token' => $this->csrfToken($client, $csrfTokenId)];
         $client->request('POST', $writeUrl, $body);
     }

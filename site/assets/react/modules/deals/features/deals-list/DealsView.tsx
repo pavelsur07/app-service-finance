@@ -1,7 +1,12 @@
-import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
-import type { AppliedFilter } from '@/react/shared/filters/AppliedFilters';
-import { FilterPill } from '@/react/shared/filters/FilterPill';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
+import '../common/deals.css';
+import { OptionPill } from '../common/OptionPill';
+import { SearchBox } from '@/react/shared/filters/SearchBox';
+import { SortHeader } from '@/react/shared/ui/SortHeader';
+import { nextSort, type SortState } from '@/react/shared/ui/sort';
+import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+import { TableSkeleton } from '@/react/shared/ui/Skeleton';
+import { NoticeBar } from '@/react/shared/ui/Notice';
+import { percent, positions } from '../common/metrics';
 import { formatDecimal } from '@/react/shared/format/amount';
 import { pluralRu } from '@/react/shared/format/plural';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -22,7 +27,7 @@ export interface DealsViewProps {
     channels: readonly Option[];
     filters: Filters;
     onChange: (filters: Filters) => void;
-    applied: AppliedFilter[];
+    types: Option[];
     resetHref: string;
     onResetAll: () => void;
     data: DealPage | null;
@@ -43,134 +48,265 @@ export function DealsView(props: DealsViewProps): JSX.Element {
     const total = data?.total ?? 0;
     const set = (patch: Filters): void => props.onChange(withFilter(filters, patch));
 
-    return (
-        <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Сделки</li>
-                            <li className="breadcrumb-item active" aria-current="page">Реестр сделок</li>
-                        </ol>
-                    </nav>
-                    <h1>Сделки</h1>
-                    <p className="vf-ops-head__lead">Продажи и услуги с прямыми расходами и маржой по каждой сделке.</p>
-                </div>
-                {props.canWrite && (
-                    <div className="btn-list d-print-none">
-                        <a href={NEW_DEAL} className="btn btn-primary">
-                            <i className="ti ti-plus me-1" aria-hidden="true" />
-                            Создать
-                        </a>
-                    </div>
-                )}
-            </div>
-
-            <div className="card cashflow-ops vf-ops mb-4">
-                <div className="vf-ops-filterbar d-print-none">
-                    <div className="vf-ops-filterbar__row">
-                        <PeriodFilter
-                            from={filters.dateFrom ?? ''}
-                            to={filters.dateTo ?? ''}
-                            onChange={(dateFrom, dateTo) => set({ dateFrom, dateTo })}
-                            onReset={() => set({ dateFrom: '', dateTo: '' })}
-                        />
-                        <OptionPill name="Статус" allLabel="Все статусы" options={statuses} value={filters.status ?? ''} onSelect={(status) => set({ status })} />
-                        <OptionPill name="Канал" allLabel="Все каналы" options={channels} value={filters.channel ?? ''} onSelect={(channel) => set({ channel })} />
-                    </div>
-                </div>
-                <AppliedFilters items={props.applied} resetHref={props.resetHref} onResetAll={props.onResetAll} />
-
-                <div className="vf-ops-bar" role="status" aria-live="polite">
-                    {data === null ? <>&nbsp;</> : `Найдено ${formatDecimal(String(total), 0)} ${pluralRu(total, ['сделка', 'сделки', 'сделок'])}`}
-                </div>
-
-                {props.error !== null && (
-                    <div className="alert alert-danger m-3 d-flex align-items-center justify-content-between gap-2" role="alert">
-                        <span>{props.error}</span>
-                        {props.invalidFilters
-                            ? <a href={props.resetHref} className="btn btn-sm" onClick={navClick(props.onResetAll)}>Сбросить фильтры</a>
-                            : props.onRetry !== null && <button type="button" className="btn btn-sm" onClick={props.onRetry}>Повторить</button>}
-                    </div>
-                )}
-
-                {data === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
-
-                {data !== null && total === 0 && !props.loading && (props.applied.length > 0 ? (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Сделки не найдены</div>
-                        <div className="vf-ops-empty__hint">Измените фильтры или сбросьте их.</div>
-                        <a href={props.resetHref} className="btn btn-sm" onClick={navClick(props.onResetAll)}>Сбросить фильтры</a>
-                    </div>
-                ) : (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Сделок пока нет</div>
-                        {props.canWrite && <a href={NEW_DEAL} className="btn btn-primary">Создать сделку</a>}
-                    </div>
-                ))}
-
-                {items.length > 0 && (
-                    <div
-                        className={props.loading ? 'table-responsive opacity-50' : 'table-responsive'}
-                        aria-busy={props.loading}
-                        // Пока грузятся новые строки, прежние недоступны ни мышью, ни с клавиатуры (`inert` нет в типах React 18).
-                        ref={(el) => el?.toggleAttribute('inert', props.loading)}
-                    >
-                        <table className="table card-table table-vcenter vf-ops-table">
-                            <thead className="sticky-top">
-                                <tr>
-                                    <th>Номер</th>
-                                    <th>Название</th>
-                                    <th className="text-nowrap">Дата признания</th>
-                                    <th>Канал</th>
-                                    <th>Статус</th>
-                                    <th className="text-end">Сумма</th>
-                                    <th className="text-end text-nowrap">Ручные расходы</th>
-                                    <th className="text-end">Сумма минус ручные расходы</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {items.map((deal) => (
-                                    <tr key={deal.id}>
-                                        <td className="text-nowrap"><a href={`/deals/${deal.id}`}>{deal.number}</a></td>
-                                        <td>{deal.title || '—'}</td>
-                                        <td className="text-nowrap">{formatDateRu(deal.recognized_at)}</td>
-                                        <td>{optionLabel(channels, deal.channel)}</td>
-                                        <td><span className={`badge vf-status ${STATUS_CLASS[deal.status]}`}>{optionLabel(statuses, deal.status)}</span></td>
-                                        <td className="text-end text-nowrap"><Amount value={deal.total_amount} /></td>
-                                        <td className="text-end text-nowrap"><Amount value={deal.total_direct_cost} /></td>
-                                        <td className="text-end text-nowrap"><Amount value={deal.margin} /></td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-
-                {data !== null && total > 0 && (
-                    <div className="card-footer d-flex align-items-center">
-                        <Pagination page={props.page} perPage={data.limit} total={total} hrefFor={props.pageHref} onPage={props.onPage} />
-                    </div>
-                )}
-            </div>
-        </>
+    const filtered = Boolean(filters.q || filters.channel || filters.status || filters.dateFrom || filters.dateTo);
+    const order: SortState = { sort: filters.sort ?? 'date', dir: filters.dir === 'asc' ? 'asc' : 'desc' };
+    const sort = (key: string, label: string, className = 'text-end') => (
+        <SortHeader
+            active={order.sort === key}
+            dir={order.dir}
+            onSort={() => set(nextSort(order, key))}
+            className={className}
+        >
+            {label}
+        </SortHeader>
     );
-}
-
-interface OptionPillProps {
-    name: string;
-    allLabel: string;
-    options: readonly Option[];
-    value: string;
-    onSelect: (id: string) => void;
-}
-
-function OptionPill({ name, allLabel, options, value, onSelect }: OptionPillProps): JSX.Element {
+    const counts = data?.statusCounts ?? {};
+    const totals = data?.totals;
+    const tabs = [
+        ['', 'Все'],
+        ['draft', 'Черновики'],
+        ['confirmed', 'Подтверждённые'],
+        ['cancelled', 'Отменённые'],
+    ];
+    const placeholder = 'Номер, название или контрагент';
+    if (data && !total && !filtered && !props.loading)
+        return (
+            <div className="card vf-dl-empty">
+                <span className="vf-dl-empty__icon">
+                    <i className="ti ti-briefcase" />
+                </span>
+                <h2>Сделок пока нет</h2>
+                <p>
+                    Сделка собирает продажу целиком: позиции, прямые расходы и оплаты. Так видно маржу по каждому заказу, а
+                    не только по месяцу.
+                </p>
+                <div className="btn-list">
+                    {props.canWrite && (
+                        <a href={NEW_DEAL} className="btn btn-primary">
+                            Создать сделку
+                        </a>
+                    )}
+                    <a className="btn" href="/deals/charge-types">
+                        Настроить типы расходов
+                    </a>
+                </div>
+            </div>
+        );
     return (
-        <FilterPill label={value ? `${name}: ${optionLabel(options, value)}` : name} active={value !== ''} dialogLabel={`Фильтр: ${name.toLowerCase()}`} popClassName="vf-ops-pop--sm">
-            {(close) => (
-                <ListPicker items={options} selectedId={value} allLabel={allLabel} onSelect={(item) => { close(); onSelect(item?.id ?? ''); }} />
+        <div className="card cashflow-ops vf-ops vf-dl">
+            <div className="vf-dl-bar">
+                <SearchBox
+                    key={filters.q ?? ''}
+                    value={filters.q ?? ''}
+                    placeholder={placeholder}
+                    ariaLabel={placeholder}
+                    onSubmit={(q) => set({ q })}
+                />
+                <PeriodFilter
+                    from={filters.dateFrom ?? ''}
+                    to={filters.dateTo ?? ''}
+                    onChange={(dateFrom, dateTo) => set({ dateFrom, dateTo })}
+                    onReset={() => set({ dateFrom: '', dateTo: '' })}
+                />
+                <OptionPill
+                    name="Канал"
+                    options={channels}
+                    value={filters.channel ?? ''}
+                    allLabel="Все каналы"
+                    onSelect={(channel) => set({ channel })}
+                />
+                {filtered && (
+                    <a className="btn btn-link vf-dl-reset" href={props.resetHref} onClick={navClick(props.onResetAll)}>
+                        Сбросить
+                    </a>
+                )}
+            </div>
+            <div className="vf-dl-bar vf-dl-bar--sub">
+                <div className="vf-seg vf-dl-tabs" role="group" aria-label="Статус сделки">
+                    {tabs.map(([status, label]) => (
+                        <button
+                            type="button"
+                            key={status}
+                            aria-pressed={(filters.status ?? '') === status}
+                            className={(filters.status ?? '') === status ? 'active' : ''}
+                            onClick={() => set({ status })}
+                        >
+                            {label}{' '}
+                            <span className="vf-dl-n">
+                                {!data ? '…' : status ? counts[status] : Object.values(counts).reduce((a, b) => a + b, 0)}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+                {totals && (
+                    <dl className={'vf-dl-tot' + (props.loading ? ' opacity-50' : '')}>
+                        {[
+                            ['amount', 'Сумма'],
+                            ['directCost', 'Прямые расходы'],
+                            ['margin', 'Маржа'],
+                        ].map(([key, label]) => (
+                            <div key={key}>
+                                <dt>{label}, ₽</dt>
+                                <dd
+                                    className={
+                                        'vf-dl-tot__v' + (key === 'margin' && Number(totals.margin) < 0 ? ' is-neg' : '')
+                                    }
+                                >
+                                    <Amount value={totals[key]} />
+                                    {key === 'margin' && Number(totals.amount) !== 0 && (
+                                        <span className="vf-dl-tot__pct">{percent(totals.margin, totals.amount)}</span>
+                                    )}
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                )}
+            </div>
+            {props.error && (
+                <div className="m-3">
+                    <NoticeBar
+                        notice={{ text: props.error, variant: 'danger' }}
+                        onClose={props.invalidFilters ? props.onResetAll : (props.onRetry ?? props.onResetAll)}
+                    />
+                    {props.onRetry && (
+                        <button className="btn" onClick={props.onRetry}>
+                            Повторить
+                        </button>
+                    )}
+                </div>
             )}
-        </FilterPill>
+            {props.loading && !data && (
+                <div className="table-responsive">
+                    <TableSkeleton label="Загрузка сделок" columns={['Сделка', 'Статус', 'Сумма', 'Маржа']} />
+                </div>
+            )}
+            {data && !total && !props.loading && (
+                <div className="vf-ops-empty">
+                    <h2>Сделки не найдены</h2>
+                    <button className="btn" onClick={props.onResetAll}>
+                        Сбросить фильтры
+                    </button>
+                </div>
+            )}
+            {items.length > 0 && (
+                <div
+                    ref={(el) => el?.toggleAttribute('inert', props.loading)}
+                    aria-busy={props.loading}
+                    className={'table-responsive' + (props.loading ? ' opacity-50' : '')}
+                >
+                    <table className="table card-table table-vcenter vf-dl-table">
+                        <thead>
+                            <tr>
+                                <th>Сделка</th>
+                                <th className="vf-dl-c-party">Контрагент и канал</th>
+                                {sort('date', 'Дата признания', 'vf-dl-c-date')}
+                                <th>Статус</th>
+                                {sort('amount', 'Сумма, ₽')}
+                                <th className="vf-dl-c-cost text-end">Прямые расходы, ₽</th>
+                                {sort('margin', 'Маржа, ₽')}
+                                {props.canWrite && <th />}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {items.map((row) => {
+                                const url = '/deals/' + row.id,
+                                    channel = optionLabel(channels, row.channel),
+                                    type = optionLabel(props.types, row.type),
+                                    neg = Number(row.margin) < 0 ? ' is-neg' : '';
+                                return (
+                                    <tr
+                                        key={row.id}
+                                        className={'vf-dl-row' + (row.status === 'cancelled' ? ' is-cancelled' : '')}
+                                    >
+                                        <td className="vf-dl-c-deal">
+                                            <a href={url} className={'vf-dl-title' + (row.title ? '' : ' is-auto')}>
+                                                {row.title || type + ' · ' + channel}
+                                            </a>
+                                            <div className="vf-dl-num">{row.number}</div>
+                                        </td>
+                                        <td className="vf-dl-c-party">
+                                            <span className={'vf-dl-party' + (row.counterparty ? '' : ' is-none')}>
+                                                {row.counterparty?.name ?? 'Без контрагента'}
+                                            </span>
+                                            <div className="vf-dl-sub">
+                                                {channel} · {type}
+                                            </div>
+                                        </td>
+                                        <td className="vf-dl-c-date text-nowrap">{formatDateRu(row.recognized_at)}</td>
+                                        <td>
+                                            <span className={'badge vf-status ' + STATUS_CLASS[row.status]}>
+                                                {optionLabel(statuses, row.status)}
+                                            </span>
+                                        </td>
+                                        <td className="text-end">
+                                            {row.itemCount ? <Amount value={row.total_amount} /> : '—'}
+                                            <div className="vf-dl-sub">
+                                                {row.itemCount ? positions(row.itemCount) : 'нет позиций'}
+                                            </div>
+                                        </td>
+                                        <td className="vf-dl-c-cost text-end">
+                                            {Number(row.total_direct_cost) ? (
+                                                <Amount value={row.total_direct_cost} />
+                                            ) : (
+                                                <>
+                                                    <span className="vf-dl-zero">0</span>
+                                                    <div className="vf-dl-sub">расходов нет</div>
+                                                </>
+                                            )}
+                                        </td>
+                                        <td className="text-end">
+                                            <div className={'vf-dl-m' + neg}>
+                                                <Amount value={row.margin} />
+                                            </div>
+                                            <div className={'vf-dl-pct' + neg}>{percent(row.margin, row.total_amount)}</div>
+                                        </td>
+                                        {props.canWrite && (
+                                            <td className="vf-dl-act">
+                                                <DropdownMenu
+                                                    ariaLabel={'Действия ' + row.number}
+                                                    label={<i className="ti ti-dots" />}
+                                                    buttonClassName="btn vf-ops-icon"
+                                                >
+                                                    {() => (
+                                                        <>
+                                                            <a className="dropdown-item" href={url}>
+                                                                Открыть карточку
+                                                            </a>
+                                                            {row.status === 'draft' && (
+                                                                <a className="dropdown-item" href={url + '/edit'}>
+                                                                    Изменить
+                                                                </a>
+                                                            )}
+                                                        </>
+                                                    )}
+                                                </DropdownMenu>
+                                            </td>
+                                        )}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+            {data && total > 0 && (
+                <div className="vf-dl-foot">
+                    {formatDecimal(String(total), 0)} {pluralRu(total, ['сделка', 'сделки', 'сделок'])}
+                    {counts.cancelled > 0 && (!filters.status || filters.status === 'cancelled') && (
+                        <span className="vf-dl-foot__note">
+                            <i className="ti ti-info-circle" />
+                            Итоги без отменённых
+                        </span>
+                    )}
+                    <Pagination
+                        page={props.page}
+                        perPage={data.limit}
+                        total={total}
+                        hrefFor={props.pageHref}
+                        onPage={props.onPage}
+                    />
+                </div>
+            )}
+        </div>
     );
 }

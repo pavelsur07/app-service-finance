@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { ApiError } from '@/api/client';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { creationKey } from '@/react/shared/lib/creationKey';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { adjustmentAmount, adjustmentErrors, pricingFields, fromDecimal, toDecimal } from './card';
 import type { Direction } from './card';
 import { NEW_CHARGE_TYPE } from './dealCard.api';
@@ -24,8 +21,6 @@ export interface DealDialogsProps {
 
 export function DealDialogs({ dialog, card, page, api, run, onClose }: DealDialogsProps): JSX.Element {
     switch (dialog.kind) {
-        case 'header':
-            return <HeaderDialog card={card} page={page} onClose={onClose} onSave={(body) => run(api.saveHeader(body), 'Сделка изменена.')} />;
         case 'item': {
             const { item } = dialog;
 
@@ -112,56 +107,6 @@ interface FormProps {
 
 const SAVE = { submitLabel: 'Сохранить', busyLabel: 'Сохраняю…' };
 const ADD = { submitLabel: 'Добавить', busyLabel: 'Добавляю…' };
-
-function HeaderDialog({ card, page, onSave, onClose }: FormProps & { card: DealCard }): JSX.Element {
-    const [title, setTitle] = useState(card.title ?? '');
-    const [recognizedAt, setRecognizedAt] = useState(card.recognized_at);
-    const [type, setType] = useState<string>(card.type);
-    const [channel, setChannel] = useState<string>(card.channel);
-    const [party, setParty] = useState({ id: card.counterparty?.id ?? '', label: card.counterparty?.name ?? '' });
-
-    return (
-        <FormDialog
-            title="Изменить сделку"
-            {...SAVE}
-            fields={['title', 'recognizedAt', 'type', 'channel', 'counterpartyId']}
-            onClose={onClose}
-            onSubmit={() => onSave({ title, recognizedAt, type, channel, counterpartyId: party.id })}
-        >
-            {(errors) => (
-                <>
-                    <InputField label="Название" value={title} onChange={setTitle} error={errors.title} maxLength={255} autoFocus />
-                    <InputField label="Дата признания" type="date" value={recognizedAt} onChange={setRecognizedAt} error={errors.recognizedAt} required />
-                    <div className="row">
-                        <SelectField className="col-sm-6" label="Тип сделки" options={page.types} value={type} onChange={setType} error={errors.type} required />
-                        <SelectField className="col-sm-6" label="Канал" options={page.channels} value={channel} onChange={setChannel} error={errors.channel} required />
-                    </div>
-                    <span className="form-label">Контрагент</span>
-                    <DropdownMenu
-                        label={<span className="text-truncate">{party.label || 'Без контрагента'}</span>}
-                        buttonClassName="btn w-100 dropdown-toggle"
-                        ariaLabel={`Контрагент: ${party.label || 'не выбран'}`}
-                        panelClassName="vf-ops-pop"
-                    >
-                        {(close) => (
-                            <ListPicker
-                                items={party.id ? [party] : []}
-                                selectedId={party.id}
-                                allLabel="Без контрагента"
-                                search={{ placeholder: 'Название или ИНН', ariaLabel: 'Найти контрагента', emptyText: 'Контрагент не найден', load: searchCounterparties }}
-                                onSelect={(item) => {
-                                    setParty(item ?? { id: '', label: '' });
-                                    close();
-                                }}
-                            />
-                        )}
-                    </DropdownMenu>
-                    {errors.counterpartyId !== undefined && <div className="text-danger small mt-1" role="alert">{errors.counterpartyId}</div>}
-                </>
-            )}
-        </FormDialog>
-    );
-}
 
 function ItemDialog({ item, page, onSave, onClose }: FormProps & { item: DealItem | null }): JSX.Element {
     const [requestId] = useState(creationKey);

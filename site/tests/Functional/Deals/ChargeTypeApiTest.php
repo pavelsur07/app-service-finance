@@ -34,13 +34,24 @@ final class ChargeTypeApiTest extends WebTestCaseBase
         [, $foreign] = $this->seedCompany(9542);
         $packing = $this->chargeType($company, 1, 'Упаковка');
         $this->chargeType($company, 2, 'Доставка', active: false);
-        $this->chargeType($foreign, 3, 'Аренда');
+        $foreignType = $this->chargeType($foreign, 3, 'Аренда');
         $this->em()->flush();
         $this->login($client, $owner, $company);
 
+        $client->request('GET', '/deals/charge-types/'.$foreignType->getId().'/edit');
+        self::assertResponseStatusCodeSame(404);
+        foreach (['new', $packing->getId().'/edit'] as $path) {
+            $client->request('GET', '/deals/charge-types/'.$path);
+            self::assertResponseIsSuccessful();
+            self::assertSelectorExists('[data-island="charge-type-form"]');
+        }
+        $this->assertSame(0, $this->getJson($client, self::URL.'?kind=goods')['total']);
+        $match = $this->getJson($client, self::URL.'?kind=service&q=code-1');
+        self::assertSame(1, $match['total']);
+        self::assertSame(['active' => 1, 'inactive' => 1], $this->getJson($client, self::URL.'?isActive=1')['counts']);
         $all = $this->getJson($client, self::URL);
         self::assertSame(['Доставка', 'Упаковка'], array_column($all['items'], 'name'));
-        self::assertSame(['id' => $packing->getId(), 'code' => 'CODE-1', 'name' => 'Упаковка', 'is_active' => true], $all['items'][1]);
+        self::assertSame(['id' => $packing->getId(), 'code' => 'CODE-1', 'name' => 'Упаковка', 'is_active' => true, 'kind' => 'service'], $all['items'][1]);
         self::assertSame([2, 1, 20], [$all['total'], $all['page'], $all['limit']]);
 
         self::assertSame(['Упаковка'], array_column($this->getJson($client, self::URL.'?isActive=1')['items'], 'name'));
@@ -162,6 +173,10 @@ final class ChargeTypeApiTest extends WebTestCaseBase
         self::assertSame(1, $this->getJson($client, self::URL)['total']);
         $props = $this->pageProps($client);
         self::assertFalse($props['canWrite']);
+        foreach (['new', $id.'/edit'] as $path) {
+            $client->request('GET', '/deals/charge-types/'.$path);
+            self::assertResponseStatusCodeSame(403);
+        }
 
         $this->setActive($client, $id, ['active' => false], $props['csrfToken']);
         self::assertResponseStatusCodeSame(403);

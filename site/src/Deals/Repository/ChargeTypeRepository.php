@@ -8,8 +8,6 @@ use App\Company\Entity\Company;
 use App\Deals\Entity\ChargeType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
-use Pagerfanta\Doctrine\ORM\QueryAdapter;
-use Pagerfanta\Pagerfanta;
 
 /**
  * @extends ServiceEntityRepository<ChargeType>
@@ -62,29 +60,30 @@ class ChargeTypeRepository extends ServiceEntityRepository
         return $queryBuilder->getQuery()->getOneOrNullResult();
     }
 
-    /**
-     * @return Pagerfanta<ChargeType>
-     */
-    public function findListForCompany(Company $company, ?bool $isActive, int $page, int $limit): Pagerfanta
+    /** @return array{items:list<ChargeType>,counts:array{active:int,inactive:int}} */
+    public function findListForCompany(string $companyId, ?bool $isActive, int $page, int $limit, ?string $kind, string $q): array
     {
-        $queryBuilder = $this->createQueryBuilder('type')
-            ->andWhere('type.company = :company')
-            ->orderBy('type.name', \SortDirection::Ascending)
-            ->addOrderBy('type.id', \SortDirection::Ascending)
-            ->setParameter('company', $company);
-
+        $queryBuilder = $this->createQueryBuilder('type')->where('type.company = :company')->setParameter('company', $companyId);
+        if ('' !== trim($q)) {
+            $queryBuilder->andWhere('LOCATE(LOWER(:q),LOWER(type.name)) > 0 OR LOCATE(LOWER(:q),LOWER(type.code)) > 0')->setParameter('q', trim($q));
+        }
+        if (null !== $kind) {
+            $queryBuilder->andWhere('type.kind = :kind')->setParameter('kind', $kind);
+        }
+        $counts = ['active' => 0, 'inactive' => 0];
+        $groups = (clone $queryBuilder)->select('type.isActive AS enabled, COUNT(type.id) AS n')->groupBy('type.isActive')->getQuery()->getArrayResult();
+        foreach ($groups as $group) {
+            $counts[$group['enabled'] ? 'active' : 'inactive'] = (int) $group['n'];
+        }
         if (null !== $isActive) {
             $queryBuilder
                 ->andWhere('type.isActive = :isActive')
                 ->setParameter('isActive', $isActive);
         }
 
-        $pager = new Pagerfanta(new QueryAdapter($queryBuilder));
-        // Страница за концом списка — пустая с прежним total: остров сам переходит на последнюю.
-        $pager->setAllowOutOfRangePages(true);
-        $pager->setMaxPerPage($limit);
-        $pager->setCurrentPage($page);
+        $items = $queryBuilder->orderBy('type.name', \SortDirection::Ascending)->addOrderBy('type.id', \SortDirection::Ascending)
+            ->setMaxResults($limit)->setFirstResult(($page - 1) * $limit)->getQuery()->getResult();
 
-        return $pager;
+        return ['items' => $items, 'counts' => $counts];
     }
 }

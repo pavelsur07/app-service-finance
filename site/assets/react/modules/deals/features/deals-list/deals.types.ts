@@ -13,6 +13,7 @@ export interface DealsPageProps {
     canWrite: boolean;
     canFinanceRead?: boolean;
     canFinanceWrite?: boolean;
+    types: Option[];
     statuses: Option[];
     channels: Option[];
 }

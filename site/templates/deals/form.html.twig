@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Сделка{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('deal_form') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('deal_form') }}
+{% endblock %}
+
+{% block content %}
+<div data-island="deal-form" data-props="{{ props|json_encode|e('html_attr') }}"></div>
+{% endblock %}

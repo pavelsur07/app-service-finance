@@ -2,7 +2,7 @@ import { formatDateRu } from '@/react/shared/period/periodPresets';
 import type { Option } from './deals.types';
 
 /** Параметры адреса — те же имена, что у прежней страницы и `GET /api/deals`. */
-export const FILTER_KEYS = ['dateFrom', 'dateTo', 'status', 'channel'] as const;
+export const FILTER_KEYS = ['dateFrom', 'dateTo', 'status', 'channel', 'q', 'sort', 'dir'] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type Filters = Partial<Record<FilterKey, string>>;
@@ -22,6 +22,8 @@ export function readState(search: string): ListState {
     const filters: Filters = {};
     for (const key of FILTER_KEYS) {
         const value = params.get(key)?.trim();
+        if (key === 'sort' && !['date', 'amount', 'margin'].includes(value ?? '')) continue;
+        if (key === 'dir' && value !== 'asc' && value !== 'desc') continue;
         if (value) {
             filters[key] = value;
         }

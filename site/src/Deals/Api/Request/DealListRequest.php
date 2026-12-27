@@ -29,6 +29,9 @@ final readonly class DealListRequest
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 20,
+        #[Assert\Length(max: 255)] public string $q = '',
+        #[Assert\Choice(['date', 'amount', 'margin'])] public string $sort = 'date',
+        #[Assert\Choice(['asc', 'desc'])] public string $dir = 'desc',
     ) {
     }
 
@@ -55,6 +58,9 @@ final readonly class DealListRequest
         $filter->dateTo = self::date($this->dateTo);
         $filter->status = DealStatus::tryFrom($this->status ?? '');
         $filter->channel = DealChannel::tryFrom($this->channel ?? '');
+        $filter->q = trim($this->q);
+        $filter->sort = $this->sort;
+        $filter->dir = $this->dir;
         $filter->page = $this->page;
         $filter->limit = $this->limit;
 

@@ -53,12 +53,56 @@ final class DealListApiTest extends WebTestCaseBase
                 'status' => 'confirmed',
                 'total_amount' => '1000.10',
                 'total_direct_cost' => '1200.35',
-                'margin' => '-200.25',
+                'margin' => '-200.25', 'type' => 'sale', 'itemCount' => 0, 'counterparty' => null,
             ]],
             'total' => 1,
             'page' => 1,
-            'limit' => 20,
+            'limit' => 20, 'totals' => ['amount' => '1000.10', 'directCost' => '1200.35', 'margin' => '-200.25'], 'statusCounts' => ['draft' => 0, 'confirmed' => 1, 'cancelled' => 0],
         ], $body);
+    }
+
+    public function testSearchAndTotals(): void
+    {
+        $client = static::createClient();
+        [$owner,$company] = $this->seedCompany(9501);
+        foreach ([DealStatus::DRAFT, DealStatus::CONFIRMED, DealStatus::CANCELLED] as $i => $status) {
+            $this->deal($company, $i + 1, '2026-11-05', $status, DealChannel::SHOP, 'Ёлка')->setTotalAmount((string) ($i + 1));
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $body = $this->getJson($client, self::URL.'?'.http_build_query(['q' => 'елк', 'sort' => 'margin', 'dir' => 'asc', 'limit' => 1]));
+        self::assertSame('DEAL-1', $body['items'][0]['number']);
+        self::assertSame('3.00', $body['totals']['amount']);
+        self::assertSame(1, $this->getJson($client, self::URL.'?q=deal-2')['total']);
+        self::assertSame(1, $this->getJson($client, self::URL.'?status=draft')['statusCounts']['confirmed']);
+    }
+
+    public function testPartySearchAndAmountOrderUseConstantQueryCount(): void
+    {
+        $client = static::createClient();
+        [$owner,$company] = $this->seedCompany(9501);
+        for ($i = 1; $i <= 5; ++$i) {
+            $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withIndex(9501 + $i)->withId(\Ramsey\Uuid\Uuid::uuid7()->toString())->withCompany($company)->withName('Берёзка '.$i)->build();
+            $this->em()->persist($party);
+            $deal = $this->deal($company, $i, '2026-11-05');
+            $deal->setCounterparty($party);
+            $deal->setTotalAmount((string) $i);
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $measure = function (int $limit) use ($client): int {
+            $client->enableProfiler();
+            $data = $this->getJson($client, self::URL.'?'.http_build_query(['q' => 'березка', 'limit' => $limit, 'sort' => 'amount', 'dir' => 'desc']));
+            self::assertCount($limit, $data['items']);
+            self::assertSame('Берёзка 5', $data['items'][0]['counterparty']['name']);
+            $profile = $client->getProfile();
+            self::assertInstanceOf(\Symfony\Component\HttpKernel\Profiler\Profile::class, $profile);
+            $collector = $profile->getCollector('db');
+            self::assertInstanceOf(\Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector::class, $collector);
+
+            return $collector->getQueryCount();
+        };
+        self::assertLessThanOrEqual($measure(1), $measure(5));
     }
 
     public function testFiltersAreCombinedAndBoundariesAreInclusive(): void

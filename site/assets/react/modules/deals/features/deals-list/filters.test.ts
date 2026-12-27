@@ -44,3 +44,8 @@ describe('«Применено»', () => {
         expect(appliedChips({}, statuses, channels)).toEqual([]);
     });
 });
+
+it('сохраняет поиск и сортировку, отбрасывает неизвестный порядок', () => {
+    expect(readState('?q=+Еж+&sort=amount&dir=asc').filters).toEqual({ q: 'Еж', sort: 'amount', dir: 'asc' });
+    expect(readState('?sort=unknown&dir=unknown').filters).toEqual({});
+});

@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Тип расходов{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('charge_type_form') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('charge_type_form') }}
+{% endblock %}
+
+{% block content %}
+<div data-island="charge-type-form" data-props="{{ props|json_encode|e('html_attr') }}"></div>
+{% endblock %}

@@ -32,8 +32,8 @@ final class DealLabelsTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/deals/new');
 
         self::assertResponseIsSuccessful();
-        self::assertSame(['Продажа', 'Услуга', 'Работы', 'Договор', 'Проект'], $this->options($crawler, 'create_deal[type]'));
-        self::assertSame(['Магазин', 'Розница', 'Опт', 'Услуги', 'Другое'], $this->options($crawler, 'create_deal[channel]'));
+        self::assertSame(['Продажа', 'Услуга', 'Работы', 'Договор', 'Проект'], $this->options($crawler, 'types'));
+        self::assertSame(['Магазин', 'Розница', 'Опт', 'Услуги', 'Другое'], $this->options($crawler, 'channels'));
     }
 
     public function testChosenLabelsAreSavedAsEnumValues(): void
@@ -43,17 +43,8 @@ final class DealLabelsTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $owner, $company);
 
-        $crawler = $client->request('GET', '/deals/new');
-        $form = $crawler->selectButton('Создать')->form();
-        $form['create_deal[recognizedAt]'] = '2026-12-25';
-        foreach (['create_deal[type]' => 'Договор', 'create_deal[channel]' => 'Услуги'] as $field => $label) {
-            $option = $crawler->filterXPath(sprintf('//select[@name="%s"]/option[normalize-space()="%s"]', $field, $label));
-            $form[$field] = (string) $option->attr('value');
-        }
-        $client->submit($form);
-
-        self::assertResponseRedirects();
-        $this->em()->clear();
+        $client->jsonRequest('POST', '/api/deals', ['requestId' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'type' => 'contract', 'channel' => 'services', 'recognizedAt' => '2026-12-25'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'deals_api')]);
+        self::assertResponseIsSuccessful();
         $deal = $this->em()->getRepository(Deal::class)->findOneBy(['company' => $company->getId()]);
         self::assertNotNull($deal);
         self::assertSame(DealType::CONTRACT, $deal->getType());
@@ -87,7 +78,9 @@ final class DealLabelsTest extends WebTestCaseBase
     /** @return list<string> */
     private function options(Crawler $crawler, string $field): array
     {
-        return $crawler->filter(sprintf('select[name="%s"] option', $field))->each(static fn (Crawler $option): string => trim($option->text()));
+        $props = json_decode((string) $crawler->filter('[data-island="deal-form"]')->attr('data-props'), true);
+
+        return array_column($props[$field], 'label');
     }
 
     /** @return array{0: User, 1: Company} */

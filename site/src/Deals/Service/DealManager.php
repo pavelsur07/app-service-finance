@@ -12,8 +12,10 @@ use App\Company\Repository\CounterpartyRepository;
 use App\Deals\Api\Request\CancelSaleRequest;
 use App\Deals\Api\Request\ConfirmDeductionRequest;
 use App\Deals\Api\Request\DetachPaymentRequest;
+use App\Deals\Api\Request\EditDealRequest;
 use App\Deals\Api\Request\LinkPaymentRequest;
 use App\Deals\Api\Request\PostSaleRequest;
+use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Entity\DealAdjustment;
 use App\Deals\Entity\DealCharge;
@@ -56,11 +58,11 @@ final class DealManager
     ) {
     }
 
-    public function createDeal(CreateDealRequest $req, User $user, Company $company): Deal
+    public function createDeal(CreateDealRequest $req, User $user, Company $company, ?TermsRequest $terms = null, ?DealPlanning $planning = null): Deal
     {
         $this->assertCompanyAccess($user, $company);
 
-        return $this->transactional(function () use ($req, $company): Deal {
+        return $this->transactional(function () use ($req, $company, $planning, $terms): Deal {
             $id = $req->id ?? Uuid::uuid7()->toString();
             $existing = $this->findCreatedDeal($id, $company);
             if (null !== $existing) {
@@ -70,7 +72,8 @@ final class DealManager
                     && $existing->getChannel() === $req->channel
                     && $existing->getTitle() === $req->title
                     && $existing->getCounterparty()?->getId() === $req->counterpartyId
-                    && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt),
+                    && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt)
+                    && (null === $planning || $planning->sameTerms((string) $company->getId(), $id, $terms)),
                 );
 
                 return $existing;
@@ -100,6 +103,8 @@ final class DealManager
             $this->em->persist($deal);
 
             return $deal;
+        }, null === $terms || null === $planning ? null : static function (Deal $deal) use ($terms, $planning, $user): void {
+            $planning->save($deal, (string) $user->getId(), $terms);
         });
     }
 
@@ -111,16 +116,46 @@ final class DealManager
     ): Deal {
         return $this->change($deal, $user, $company, function () use ($req, $deal, $company): void {
             $this->assertDealEditable($deal);
-            $deal->setTitle($req->title);
-            $deal->setType($req->type);
-            $deal->setChannel($req->channel);
-            $deal->setRecognizedAt($req->recognizedAt);
-            // Прежний контрагент остаётся, даже если его успели убрать в архив: выбрать архивного заново нельзя.
-            if ($req->counterpartyId !== $deal->getCounterparty()?->getId()) {
-                $deal->setCounterparty(null === $req->counterpartyId ? null : $this->findCounterparty($req->counterpartyId, $company));
-            }
-            $deal->setUpdatedAt(new \DateTimeImmutable());
+            $this->applyHeader($req, $deal, $company);
         });
+    }
+
+    public function edit(Deal $deal, User $user, Company $company, EditDealRequest $request, DealPlanning $planning, DealCharges $charges, bool $financeWrite): void
+    {
+        $this->assertCompanyAccess($user, $company);
+        $this->assertDealAccess($deal, $company);
+        $this->em->lock($company, LockMode::PESSIMISTIC_READ);
+        $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
+        if ($deal->isCancelled() || null !== $request->header || null !== $request->charges) {
+            $this->assertDealEditable($deal);
+        }
+        if (null !== $request->header) {
+            $this->applyHeader($request->header->toCommand(), $deal, $company);
+        }
+        if (null !== $request->terms) {
+            $planning->save($deal, (string) $user->getId(), $request->terms);
+        }
+        if (null !== $request->charges) {
+            $charges->replace($deal, $request->charges, $financeWrite);
+            $this->totalsCalculator->recalc($deal);
+            $deal->setUpdatedAt(new \DateTimeImmutable());
+            if (bccomp($deal->getTotalDirectCost(), self::MAX_TOTAL, 2) > 0) {
+                throw new ValidationFailed('Итог сделки слишком большой.');
+            }
+        }
+    }
+
+    private function applyHeader(UpdateDealHeaderRequest $req, Deal $deal, Company $company): void
+    {
+        $deal->setTitle($req->title);
+        $deal->setType($req->type);
+        $deal->setChannel($req->channel);
+        $deal->setRecognizedAt($req->recognizedAt);
+        // Прежний контрагент остаётся, даже если его успели убрать в архив: выбрать архивного заново нельзя.
+        if ($req->counterpartyId !== $deal->getCounterparty()?->getId()) {
+            $deal->setCounterparty(null === $req->counterpartyId ? null : $this->findCounterparty($req->counterpartyId, $company));
+        }
+        $deal->setUpdatedAt(new \DateTimeImmutable());
     }
 
     public function addItem(AddDealItemRequest $req, Deal $deal, User $user, Company $company): Deal
@@ -318,10 +353,10 @@ final class DealManager
         });
     }
 
-    public function planningChange(Deal $deal, User $user, Company $company, \App\Deals\Api\Request\TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
+    public function planningChange(Deal $deal, User $user, Company $company, TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
-            if ($request instanceof \App\Deals\Api\Request\TermsRequest) {
+            if ($request instanceof TermsRequest) {
                 $this->assertDealEditable($deal);
             }
             $planning->save($deal, (string) $user->getId(), $request);
@@ -505,13 +540,17 @@ final class DealManager
         return $max + 1;
     }
 
-    private function transactional(callable $operation): Deal
+    private function transactional(callable $operation, ?callable $afterFlush = null): Deal
     {
         $this->em->beginTransaction();
 
         try {
             $result = $operation();
+            $created = null !== $afterFlush && $this->em->getUnitOfWork()->isScheduledForInsert($result);
             $this->em->flush();
+            if ($created) {
+                $afterFlush($result);
+            }
             $this->em->commit();
 
             return $result;

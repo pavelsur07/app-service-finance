@@ -8,7 +8,6 @@ use App\Company\Security\ModuleAccess;
 use App\Deals\Api\Request\ChargeTypeListRequest;
 use App\Deals\Api\Response\ChargeTypeListResponse;
 use App\Deals\Api\Response\ChargeTypeRowResponse;
-use App\Deals\Entity\ChargeType;
 use App\Deals\Repository\ChargeTypeRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
@@ -40,12 +39,13 @@ final class ChargeTypeListController extends AbstractController
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] ChargeTypeListRequest $request = new ChargeTypeListRequest(),
     ): JsonResponse {
-        $pager = $this->chargeTypes->findListForCompany($this->companyService->getActiveCompany(), $request->active(), $request->page, $request->limit);
-        $rows = array_map(
-            static fn (ChargeType $chargeType): ChargeTypeRowResponse => ChargeTypeRowResponse::fromChargeType($chargeType),
-            array_values(iterator_to_array($pager->getCurrentPageResults())),
-        );
+        $result = $this->chargeTypes->findListForCompany((string) $this->companyService->getActiveCompany()->getId(), $request->active(), $request->page, $request->limit, $request->kind, $request->q);
+        $counts = $result['counts'];
+        $total = match ($request->active()) {
+            true => $counts['active'],false => $counts['inactive'],null => array_sum($counts),
+        };
+        $rows = array_map(ChargeTypeRowResponse::fromChargeType(...), $result['items']);
 
-        return $this->json((new ChargeTypeListResponse($rows, $pager->getNbResults(), $request->page, $request->limit))->toArray());
+        return $this->json((new ChargeTypeListResponse($rows, $total, $request->page, $request->limit, $counts))->toArray());
     }
 }
