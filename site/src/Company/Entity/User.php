@@ -135,6 +135,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     {
         $data = (array) $this;
         $data["\0".self::class."\0password"] = hash('crc32c', $this->password);
+        // Загруженные запросом компании в сессию не пишем: иначе она меняется на каждом запросе
+        // и параллельный запрос затирает записанное соседним, например CSRF-токен.
+        $data["\0".self::class."\0companies"] = new ArrayCollection();
 
         return $data;
     }

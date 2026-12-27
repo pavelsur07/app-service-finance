@@ -12,7 +12,9 @@ use App\Cash\Facade\CashFacade;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
+use App\Company\Entity\User;
 use App\Finance\Entity\Document;
+use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Cash\ControlStatement;
@@ -331,6 +333,52 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         self::assertSame([$batch, 2, false], [$last()['id'], $last()['count'], $last()['undone']]);
         // Экран сверяет компанию: её могли сменить в соседней вкладке.
         self::assertSame((string) $this->statement->company->getId(), $last()['company_id']);
+    }
+
+    public function testExpiredSessionNeedsNewTokenAndKeepsOneAssignment(): void
+    {
+        $plan = $this->plan('ads', ['03', '04']);
+        $url = '/api/cash/assignment-batches/'.$plan['id'].'/confirm';
+        $body = json_encode(['key' => Uuid::uuid7()->toString(), 'ids' => $this->ids(['03', '04'])], \JSON_THROW_ON_ERROR);
+        $old = $this->csrfToken($this->client, 'cash_api');
+        $send = function (string $token) use ($url, $body): int {
+            $this->client->request('POST', $url, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $token], content: $body);
+
+            return $this->client->getResponse()->getStatusCode();
+        };
+
+        $this->client->getCookieJar()->clear();
+        self::assertSame(302, $send($old), 'Без входа — на страницу входа.');
+        $this->login($this->statement);
+        self::assertSame(403, $send($old), 'Токен прошлой сессии не подходит.');
+        self::assertSame(403, $send(''));
+        self::assertNull($this->row('03')['category']);
+
+        $token = $this->csrfToken($this->client, 'cash_api');
+        self::assertSame(200, $send($token));
+        $audit = $this->auditCount();
+        // Ответ потерян, сессия истекла, пользователь вошёл снова и повторил команду.
+        $this->client->getCookieJar()->clear();
+        $this->login($this->statement);
+        self::assertSame(200, $send($this->csrfToken($this->client, 'cash_api')));
+        self::assertSame($audit, $this->auditCount());
+    }
+
+    public function testCompanySwitchedAfterPreviewStopsConfirm(): void
+    {
+        $plan = $this->plan('ads', ['03']);
+        $body = ['key' => Uuid::uuid7()->toString(), 'ids' => $this->ids(['03'])];
+        $owner = $this->em()->getReference(User::class, $this->statement->owner->getId()) ?? throw new \LogicException('Нет пользователя.');
+        $second = CompanyBuilder::aCompany()->withIndex(9702)->withOwner($owner)->build();
+        $this->em()->persist($second);
+        $this->em()->flush();
+
+        $this->setClientSessionValue($this->client, 'active_company_id', $second->getId());
+        $this->post($plan['id'].'/confirm', $body, 404);
+        self::assertNull($this->row('03')['category']);
+
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->statement->company->getId());
+        self::assertSame(1, $this->post($plan['id'].'/confirm', $body)['count']);
     }
 
     public function testKeyBelongsToOnePlan(): void

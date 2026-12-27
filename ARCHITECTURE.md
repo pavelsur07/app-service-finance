@@ -559,6 +559,7 @@ GET  /api/public/{resource}?token=...  — публичный API
 | Messenger | свой поток на транспорт: `MESSENGER_TRANSPORT_DSN_SYNC` (`…/messages_sync`), `_PIPELINE` (`…/messages_pipeline`), `_ADS` (`…/messages_ads`), `_WB_FINANCE` (`…/messages_wb_finance`) |
 | Lock | `REDIS_DSN` + `?prefix=symfony-locks` (`config/packages/lock.yaml`) |
 | Кэш-пулы | `REDIS_DSN`: `cache.rate_limiter` (в том числе троттлинг WB finance), `cache.project_direction_import`, `cache.mcp_sessions` (`config/packages/cache.yaml`) |
+| Сессии | `RedisSessionHandler` (`sess_`, 14 дней) без блокировки: запрос, изменивший сессию, перезаписывает её целиком. Читающий запрос не меняет ничего: `User::__serialize()` не кладёт компании, `metadata_update_threshold` — 3600, срок продлевает `EXPIRE`. Держит `SessionStabilityTest` |
 
 ## Cron-задачи
 

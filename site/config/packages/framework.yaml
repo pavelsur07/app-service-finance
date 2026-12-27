@@ -59,6 +59,9 @@ framework:
         handler_id: 'Symfony\Component\HttpFoundation\Session\Storage\Handler\RedisSessionHandler'
         cookie_secure: auto
         cookie_samesite: lax
+        # Сессия в Redis без блокировки: метка времени на каждом запросе переписывала бы её целиком и
+        # затирала записанное параллельно. Срок жизни продлевает сам обработчик (EXPIRE) без перезаписи.
+        metadata_update_threshold: 3600
 
     #esi: true
     #fragments: true
