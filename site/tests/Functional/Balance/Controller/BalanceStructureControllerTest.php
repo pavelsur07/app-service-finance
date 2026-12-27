@@ -11,8 +11,8 @@ use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
 use App\Tests\Builders\Balance\BalanceCategoryBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
-use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
@@ -31,7 +31,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $raw = $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props');
         self::assertNotNull($raw);
-        $props = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame($company->getId(), $props['companyId']);
         self::assertSame('/balance/structure/new', $props['newUrl']);
         self::assertCount(34, $props['items']);
@@ -68,7 +68,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $raw = $crawler->filter('[data-island="balance-structure"]')->attr('data-props');
         self::assertNotNull($raw);
-        $props = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
         self::assertNull($props['newUrl']);
         self::assertNull($props['moveUrl']);
         self::assertNotEmpty($props['items']);
@@ -286,7 +286,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertSelectorNotExists('[data-balance-root] table');
         $raw = $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props');
         self::assertNotNull($raw);
-        $leaf = json_decode($raw, true, flags: JSON_THROW_ON_ERROR)['items'][0];
+        $leaf = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR)['items'][0];
         self::assertSame($category->getId(), $leaf['id']);
         foreach (['1', '0'] as $archive) {
             $client->request('POST', $leaf['actions']['archiveUrl'], [
