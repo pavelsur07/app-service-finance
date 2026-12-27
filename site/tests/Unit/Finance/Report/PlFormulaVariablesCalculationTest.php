@@ -30,6 +30,25 @@ use Ramsey\Uuid\Uuid;
  */
 final class PlFormulaVariablesCalculationTest extends TestCase
 {
+    public function testSnapshotMonthlyRatesAndDisplayedDifference(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $tree = $this->tree($company, false);
+        $tree[] = $this->category($company, 'ZERO', 'Коэффициент', PLCategoryType::KPI, 'SAFE_DIV(REV,0)');
+        $profile = static fn (\DateTimeImmutable $day) => new CompanyTaxProfileDTO(TaxRegime::USN, VatMode::EXEMPT, null, '01' === $day->format('m') ? '5.00' : '6.00');
+        $facts = new \App\Finance\Facts\PLSnapshotFacts([
+            new \App\Finance\Application\DTO\PLRegisterRow('2026-01-01', $tree[0]->getId(), 'p', null, '100.00', '0.00'),
+            new \App\Finance\Application\DTO\PLRegisterRow('2026-02-01', $tree[0]->getId(), 'p', null, '200.00', '0.00'),
+        ]);
+        $calc = new PlReportCalculator($this->createMock(PLCategoryRepository::class), $facts, variables: new PlFormulaVariables($this->facade($profile)));
+        $report = $calc->withFacts($facts, true)->withTree($tree)->calculate($company, \App\Finance\Application\Service\PLImpact::period('2026-01', '2026-02'));
+        self::assertSame(17.0, $this->value($report, 'TAX'));
+        self::assertSame(0.0, $this->value($report, 'ZERO'));
+        $formatter = new \App\Finance\Engine\ValueFormatter();
+        self::assertSame('0.01', $formatter->difference(1.004, 1.006, PLValueFormat::MONEY));
+        self::assertSame('-8.0 п. п.', $formatter->difference(0.5, 0.42, PLValueFormat::PERCENT));
+    }
+
     /**
      * @return iterable<string, array{?CompanyTaxProfileDTO, string, float, float}>
      */

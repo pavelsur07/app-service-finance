@@ -33,6 +33,13 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class PLCategoryFlowChangeTest extends WebTestCaseBase
 {
+    public function testPreviewShowsOrderChange(): void
+    {
+        $preview = $this->preview('Расход', ['sortOrder' => '902']);
+        self::assertResponseIsSuccessful();
+        self::assertContains('Сортировка', $preview['changes']);
+    }
+
     public function testMoveKeepsCombinedResultAndUpdatesSubtotal(): void
     {
         $em = $this->em();

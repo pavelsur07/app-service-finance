@@ -9,7 +9,6 @@ use App\Finance\Application\DTO\PLRegisterRow;
 use App\Finance\Engine\ValueFormatter;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLCategoryType;
-use App\Finance\Enum\PLValueFormat;
 use App\Finance\Facts\PLSnapshotFacts;
 use App\Finance\Form\PLCategoryFormType;
 use App\Finance\Infrastructure\Query\PLCategoryUsageQuery;
@@ -56,6 +55,7 @@ final readonly class PLImpact
             }
         }
         $snapshot = $this->totals->findRowsForRange($companyId, $period->from, $period->to);
+        usort($snapshot, static fn (PLRegisterRow $a, PLRegisterRow $b): int => $a->key() <=> $b->key());
         $changed = $snapshot;
         if (null !== $current && $current->getFlow() !== $copy->draft->getFlow()) {
             $changed = array_merge(array_filter($snapshot, static fn (PLRegisterRow $row): bool => $row->categoryId !== $id), $this->register->previewFlow($copy->draft, $period->from, $period->to));
@@ -77,7 +77,7 @@ final readonly class PLImpact
                 throw new \DomainException('Число вне диапазона расчёта.');
             }
             $rows[] = ['name' => $graph['paths'][$row->id], 'before' => $previous->formatted ?? '—', 'after' => $row->formatted,
-                'delta' => null === $previous || $previous->format !== $row->format ? '—' : (PLValueFormat::PERCENT === $row->format ? number_format($delta * 100, 1, '.', ' ').' п. п.' : $this->formatter->format($delta, $row->format))];
+                'delta' => null === $previous || $previous->format !== $row->format ? '—' : $this->formatter->difference($previous->rawValue, $row->rawValue, $row->format)];
         }
         $used = null === $current ? null : ($this->usage)($companyId, $id)[$id] ?? null;
         $depends = [];
@@ -89,7 +89,7 @@ final readonly class PLImpact
 
         return ['rows' => $rows, 'operations' => $used->documentOperations ?? 0, 'depends' => $depends, 'period' => $period->label,
             'changes' => $this->changes($current, $copy->draft),
-            'revision' => hash('sha256', serialize([$companyId, $current?->getId(), $fields, $period->id, $this->exporter->fromEntities($tree), $snapshot, $before->rows, $rows, $depends]))];
+            'revision' => hash('sha256', serialize([$companyId, $current?->getId(), $fields, $period->id, $this->exporter->fromEntities($tree), $snapshot, $before->rows, $rows, $depends, $used?->documentOperations]))];
     }
 
     public static function period(string $from, string $to): PlReportPeriod
@@ -132,6 +132,10 @@ final readonly class PLImpact
             ->setType($values['type'])->setWeightInParent((string) $values['weightInParent'])->setFormula($values['formula'] ?? null)
             ->setSortOrder($values['sortOrder'])->setCalcOrder($values['calcOrder'] ?? null);
 
+        if (isset($values['expenseType'])) {
+            $copy->draft->setExpenseType($values['expenseType']);
+        }
+
         return $copy;
     }
 
@@ -142,7 +146,7 @@ final readonly class PLImpact
             return ['Новая строка «'.$draft->getName().'»'];
         }
         $changes = $old->getParent()?->getId() !== $draft->getParent()?->getId() ? ['Родитель'] : [];
-        foreach (['Тип' => 'getType', 'Движение' => 'getFlow', 'Код' => 'getCode', 'Формула' => 'getFormula', 'Формат' => 'getFormat', 'Вес' => 'getWeightInParent', 'Порядок расчёта' => 'getCalcOrder', 'Название' => 'getName'] as $label => $method) {
+        foreach (['Тип' => 'getType', 'Движение' => 'getFlow', 'Код' => 'getCode', 'Формула' => 'getFormula', 'Формат' => 'getFormat', 'Вес' => 'getWeightInParent', 'Порядок расчёта' => 'getCalcOrder', 'Название' => 'getName', 'Сортировка' => 'getSortOrder', 'Вид расхода' => 'getExpenseType'] as $label => $method) {
             $a = $old->$method();
             $b = $draft->$method();
             if ($a != $b) {

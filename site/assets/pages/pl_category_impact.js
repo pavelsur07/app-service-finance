@@ -78,6 +78,7 @@ export function initImpact(form) {
       }
     } catch (error) {
       if (signal.aborted) return;
+      revision = null;
       message.textContent = 'Влияние не рассчитано. ' + (error instanceof ApiError && error.status === 422
         ? error.message : 'Повторите проверку.');
       if (submit) message.scrollIntoView({ block: 'center' });
