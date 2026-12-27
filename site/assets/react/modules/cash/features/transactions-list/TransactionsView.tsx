@@ -83,7 +83,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                     <p className="vf-ops-head__lead">Все движения денег по счетам и кассам: загружайте выписки, разносите операции по статьям и формируйте ОПиУ.</p>
                 </div>
                 <div className="btn-list d-print-none">
-                    {props.canWrite && <a href={`${ROUTES.assign}${props.search}`} className="btn">Разнести</a>}
+                    <a href={`${ROUTES.assign}${props.search}`} className="btn">Разнести</a>
                     {props.canWrite && <a href={ROUTES.mcpDrafts} className="btn">Черновики MCP</a>}
                     <a href={`${ROUTES.export}${props.search}`} className="btn" data-testid="btn-export-xls">
                         <i className="ti ti-download me-1" aria-hidden="true" />

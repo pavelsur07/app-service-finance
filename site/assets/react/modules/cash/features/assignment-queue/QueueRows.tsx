@@ -23,6 +23,9 @@ function RowState({ row, openFrom }: { row: QueueRow; openFrom: string | null })
     if (row.status === 'parts') {
         return <a href={ROUTES.splits(row.id)}>Разбита на части — разнесите остаток</a>;
     }
+    if (row.status === 'document') {
+        return <span>Есть документ ОПиУ — сначала проверьте его в карточке операции</span>;
+    }
     if (row.suggestions.length === 0) {
         return <span>{row.processing ? 'ИИ подбирает статью…' : 'Предложений нет'}</span>;
     }

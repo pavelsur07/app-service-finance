@@ -75,7 +75,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
             </div>
 
             <NoticeBar notice={props.notice} onClose={props.onNoticeClose} />
-            {props.last !== null && !props.last.undone && canWrite && (
+            {!props.foreign && props.last !== null && !props.last.undone && canWrite && (
                 <div className="alert alert-success alert-dismissible mb-3" role="status">
                     <span>Последнее назначение: «{props.last.category.name}» · {props.last.count} {pluralRu(props.last.count, ['операция', 'операции', 'операций'])} · {totalsText(props.last.totals)}</span>
                     <button type="button" className="btn btn-link vf-ops-undo" disabled={props.busy} onClick={props.onUndo}>Отменить</button>
@@ -86,7 +86,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                 </div>
             )}
 
-            {props.last !== null && props.last.undone && props.last.rule_id !== null && canWrite && (
+            {!props.foreign && props.last !== null && props.last.undone && props.last.rule_id !== null && canWrite && (
                 <div className="alert alert-warning alert-dismissible mb-3" role="status">
                     <span>Назначение «{props.last.category.name}» отменено, но правило из него осталось.</span>
                     <a className="btn btn-link vf-ops-undo" href={RULES.edit(props.last.rule_id)}>Проверить или отключить</a>

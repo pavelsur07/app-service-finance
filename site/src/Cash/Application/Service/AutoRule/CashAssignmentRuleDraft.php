@@ -29,12 +29,22 @@ use App\Company\Entity\Counterparty;
 final readonly class CashAssignmentRuleDraft
 {
     private const int EXAMPLES = 5;
+    /** Сколько последних операций контрагента проверить черновиком. */
+    private const int CHECKED = 200;
 
     public function __construct(
         private CashAssignmentBatchStore $batches,
         private CashTransactionRepository $transactions,
         private CashAutoRuleMatcher $matcher,
     ) {
+    }
+
+    /** Назначение действует; null — у пользователя нет такого пакета. */
+    public function isApplied(string $companyId, string $actorId, string $id): ?bool
+    {
+        $batch = $this->batches->find($companyId, $actorId, $id);
+
+        return null === $batch ? null : null !== $batch['confirmed_at'] && null === $batch['undone_at'];
     }
 
     /**
@@ -82,7 +92,7 @@ final readonly class CashAssignmentRuleDraft
     }
 
     /**
-     * Операции того же контрагента вне статьи пакета: видно, не слишком ли широко условие.
+     * Операции того же контрагента вне статьи пакета, первыми — те, что правило взяло бы: видно, не слишком ли широко условие.
      *
      * @param non-empty-list<CashTransaction> $rows
      *
@@ -94,13 +104,16 @@ final readonly class CashAssignmentRuleDraft
             return [];
         }
 
-        return array_map(fn (CashTransaction $tx): array => [
+        $examples = array_map(fn (CashTransaction $tx): array => [
             'id' => (string) $tx->getId(),
             'occurred_at' => $tx->getOccurredAt()->format('Y-m-d'),
             'description' => $tx->getDescription(),
             'category_name' => $tx->getSingleSplitCategory()?->getName(),
             'matches' => $this->matcher->matches($rule, $tx),
-        ], $this->transactions->findOutsideCategory((string) $rule->getCompany()->getId(), (string) $party->getId(), $rows[0]->getDirection(), $categoryId, self::EXAMPLES));
+        ], $this->transactions->findOutsideCategory((string) $rule->getCompany()->getId(), (string) $party->getId(), $rows[0]->getDirection(), $categoryId, self::CHECKED));
+        usort($examples, static fn (array $a, array $b): int => $b['matches'] <=> $a['matches']);
+
+        return \array_slice($examples, 0, self::EXAMPLES);
     }
 
     /** @param non-empty-list<CashTransaction> $rows */

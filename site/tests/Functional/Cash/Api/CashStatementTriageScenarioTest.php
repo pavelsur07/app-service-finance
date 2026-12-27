@@ -116,6 +116,67 @@ final class CashStatementTriageScenarioTest extends WebTestCaseBase
         self::assertSame(1, $this->rules());
     }
 
+    public function testDeletedRuleCanBeCreatedAgain(): void
+    {
+        $batch = $this->assign('ads', ['03', '04']);
+        $this->saveRule($batch, 'disabled');
+        $this->send($this->client, 'DELETE', '/api/cash/auto-rules/'.$batch);
+        self::assertResponseIsSuccessful();
+        self::assertSame(0, $this->rules());
+
+        // Содержимое то же, подпись совпадает с прежней: «уже сохранено» здесь было бы неправдой.
+        $this->saveRule($batch, 'disabled');
+        self::assertSame(1, $this->rules());
+    }
+
+    public function testUndoBetweenCheckAndSaveStopsTheRule(): void
+    {
+        $batch = $this->assign('ads', ['03', '04']);
+        $values = $this->getJson($this->client, self::FORM.'?fromBatch='.$batch)['values'];
+        $checked = $this->send($this->client, 'POST', '/api/cash/auto-rules/preview', ['draft_id' => $batch, 'values' => $values]);
+        self::assertResponseIsSuccessful();
+        $this->send($this->client, 'POST', self::BATCHES.'/'.$batch.'/undo');
+        self::assertResponseIsSuccessful();
+
+        $this->send($this->client, 'POST', '/api/cash/auto-rules/save', ['draft_id' => $batch, 'confirmation' => $checked['confirmation'], 'values' => $values]);
+        self::assertResponseStatusCodeSame(422);
+        $this->send($this->client, 'POST', '/api/cash/auto-rules/preview', ['draft_id' => $batch, 'values' => $values]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(0, $this->rules());
+    }
+
+    public function testCheckTakesOnlyOwnBatchIdAndReportsExistingRule(): void
+    {
+        $batch = $this->assign('ads', ['03', '04']);
+        $values = $this->getJson($this->client, self::FORM.'?fromBatch='.$batch)['values'];
+        $this->login($this->client, $this->member($this->statement->company, 9891, 'write'), $this->statement->company);
+        $checked = $this->send($this->client, 'POST', '/api/cash/auto-rules/preview', ['draft_id' => $batch, 'values' => $values]);
+        self::assertResponseIsSuccessful();
+        self::assertNotSame($batch, $checked['draft_id'], 'Чужой ID пакета правилу не достаётся.');
+
+        $this->login($this->client, $this->statement->owner, $this->statement->company);
+        $this->saveRule($batch, 'disabled');
+        $error = $this->send($this->client, 'POST', '/api/cash/auto-rules/preview', ['draft_id' => $batch, 'values' => ['name' => 'Другое'] + $values]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('Правило по этому назначению уже создано.', $error['error']['message']);
+    }
+
+    public function testExamplesShowMatchesFirst(): void
+    {
+        $rows = [['old-ads', false, '100.00', 'Яндекс · реклама, старая', '7736207543', 'Яндекс']];
+        foreach (range(1, 6) as $n) {
+            $rows[] = ['other-'.$n, false, '10.00', 'Яндекс · подписка', '7736207543', 'Яндекс'];
+        }
+        $batch = $this->assign('ads', ['03', '04']);
+        $this->statement->import($rows);
+        $this->em()->getConnection()->executeStatement('UPDATE cash_transaction SET occurred_at = CURRENT_DATE - 30 WHERE id = ?', [$this->statement->id('old-ads')]);
+
+        $examples = $this->getJson($this->client, self::FORM.'?fromBatch='.$batch)['source_batch']['examples'];
+
+        self::assertCount(5, $examples);
+        self::assertSame([$this->statement->id('old-ads'), true], [$examples[0]['id'], $examples[0]['matches']]);
+    }
+
     public function testDraftNeedsOwnAppliedBatch(): void
     {
         $message = 'Назначение не найдено или отменено.';

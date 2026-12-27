@@ -12,11 +12,13 @@ export interface QueueGroupsProps extends Omit<QueueRowsProps, 'rows'> {
     /** Группа, строки которой сейчас загружаются для выбора. */
     loadingKey: string | null;
     rowsUrl: (key: string) => string;
+    /** Растёт с каждой записью: раскрытые группы перечитывают строки. */
+    revision: number;
     onToggleGroup: (part: QueueSubgroup, checked: boolean) => void;
 }
 
 /** Контрагент → группы одинаковых назначений платежа. */
-export function QueueGroups({ groups, loadingKey, rowsUrl, onToggleGroup, ...rows }: QueueGroupsProps): JSX.Element {
+export function QueueGroups({ groups, loadingKey, rowsUrl, revision, onToggleGroup, ...rows }: QueueGroupsProps): JSX.Element {
     const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
     const { selection, canWrite } = rows;
     const inGroup = (key: string): number => [...selection.values()].filter((row) => row.group === key).length;
@@ -72,10 +74,13 @@ export function QueueGroups({ groups, loadingKey, rowsUrl, onToggleGroup, ...row
                                         </div>
                                         <span className="vf-num text-nowrap">{totalsText([{ ...group, amount: part.amount, count: part.count }])}</span>
                                     </div>
-                                    {open && <GroupRows {...rows} url={rowsUrl(part.key)} />}
+                                    {open && <GroupRows key={revision} {...rows} url={rowsUrl(part.key)} />}
                                 </div>
                             );
                         })}
+                        {group.subgroups_total > group.subgroups.length && (
+                            <div className={styles.note}>Показаны {group.subgroups.length} крупнейших групп из {group.subgroups_total}. Остальные операции — в виде «Операции».</div>
+                        )}
                     </section>
                 );
             })}

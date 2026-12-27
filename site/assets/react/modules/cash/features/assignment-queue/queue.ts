@@ -62,7 +62,7 @@ export function tabCounts(summary: QueuePage['summary']): Record<Tab, number> {
         open: summary.open_count,
         suggested: count('suggested') - summary.conflicts,
         choice: count('unassigned') + summary.conflicts,
-        unavailable: count('locked') + count('parts'),
+        unavailable: count('locked') + count('parts') + count('document'),
     };
 }
 

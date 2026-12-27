@@ -48,6 +48,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
     const [loadingKey, setLoadingKey] = useState<string | null>(null);
     const [panelOpen, setPanelOpen] = useState(false);
     const [dialog, setDialog] = useState<{ plan: Plan; key: string; error: string | null } | null>(null);
+    const [revision, setRevision] = useState(0);
     const [busy, setBusy] = useState(false);
     const running = useRef(false);
 
@@ -75,6 +76,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
     const clear = (): void => setPicked({ scope, rows: EMPTY });
     const refresh = (): void => {
         clear();
+        setRevision((n) => n + 1);
         queue.reload();
         lastBatch.reload();
     };
@@ -166,7 +168,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
                 invalid={queue.invalid}
                 canWrite={props.canWrite}
                 busy={busy}
-                foreign={data !== null && data.company_id !== props.companyId}
+                foreign={[data?.company_id, last?.company_id].some((id) => id !== undefined && id !== props.companyId)}
                 applied={{
                     items: appliedChips(state.filters, { accounts: props.accounts, categories: props.categories, counterpartyName }).map((chip) => {
                         const filters = without(state.filters, chip.keys);
@@ -186,6 +188,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
                 onClear={clear}
                 rows={{
                     loadingKey,
+                    revision,
                     rowsUrl: (key) => groupUrl(state, key),
                     onToggle: toggle,
                     onToggleGroup: (part, checked) => {

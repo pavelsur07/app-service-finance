@@ -5450,6 +5450,8 @@ export interface components {
         CashAssignmentBatchResponse: {
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            company_id: string;
             category: {
                 /** Format: uuid */
                 id: string;
@@ -5512,7 +5514,7 @@ export interface components {
             summary: {
                 statuses: {
                     /** @enum {string} */
-                    status: "transfer" | "assigned" | "locked" | "parts" | "suggested" | "unassigned";
+                    status: "transfer" | "assigned" | "locked" | "parts" | "document" | "suggested" | "unassigned";
                     count: number;
                     totals: {
                         currency: string;
@@ -5558,6 +5560,8 @@ export interface components {
                 currency: string;
                 count: number;
                 amount: string;
+                /** @description В subgroups — до 50 самых крупных */
+                subgroups_total: number;
                 subgroups: {
                     key: string;
                     sample: string | null;
@@ -5584,7 +5588,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                status: "locked" | "parts" | "suggested" | "unassigned";
+                status: "locked" | "parts" | "document" | "suggested" | "unassigned";
                 /** Format: date */
                 occurred_at: string;
                 /** @enum {string} */

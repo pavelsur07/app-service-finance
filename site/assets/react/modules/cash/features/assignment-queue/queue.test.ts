@@ -64,8 +64,8 @@ it('одинаковые причины исключения — одной ст
 
 it('вкладки в сумме дают все операции без статьи', () => {
     const counts = tabCounts({
-        statuses: [['suggested', 5], ['unassigned', 3], ['locked', 1], ['parts', 1]].map(([status, count]) => ({ status: status as 'locked', count: count as number, totals: [] })),
-        open_count: 10, conflicts: 2, processing: 0, open_from: null,
+        statuses: [['suggested', 5], ['unassigned', 3], ['locked', 1], ['parts', 1], ['document', 1]].map(([status, count]) => ({ status: status as 'locked', count: count as number, totals: [] })),
+        open_count: 11, conflicts: 2, processing: 0, open_from: null,
     });
-    expect(counts).toEqual({ open: 10, suggested: 3, choice: 5, unavailable: 2 });
+    expect(counts).toEqual({ open: 11, suggested: 3, choice: 5, unavailable: 3 });
 });

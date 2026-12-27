@@ -21,23 +21,24 @@ final readonly class DealsFacade
     }
 
     /**
-     * Операции ДДС, привязанные к сделкам: действующая оплата или возврат.
+     * Связи операций ДДС со сделками: ID действующих оплат и возвратов. Одну операцию можно разнести по нескольким сделкам.
      *
      * @param list<string> $cashIds
      *
-     * @return list<string>
+     * @return array<string, list<string>> ID операции → ID связей по порядку
      */
-    public function linkedCashIds(string $companyId, array $cashIds): array
+    public function cashLinks(string $companyId, array $cashIds): array
     {
-        if ([] === $cashIds) {
-            return [];
-        }
-
-        return array_map('strval', $this->db->fetchFirstColumn(
-            'SELECT cash_id FROM deal_payments WHERE company_id = :company AND cash_id IN (:ids) AND detached_at IS NULL UNION SELECT cash_id FROM deal_refunds WHERE company_id = :company AND cash_id IN (:ids)',
+        $links = [];
+        foreach ([] === $cashIds ? [] : $this->db->fetchAllAssociative(
+            'SELECT cash_id, id FROM deal_payments WHERE company_id = :company AND cash_id IN (:ids) AND detached_at IS NULL UNION ALL SELECT cash_id, id FROM deal_refunds WHERE company_id = :company AND cash_id IN (:ids) ORDER BY id',
             ['company' => $companyId, 'ids' => $cashIds],
             ['ids' => ArrayParameterType::STRING],
-        ));
+        ) as $row) {
+            $links[(string) $row['cash_id']][] = (string) $row['id'];
+        }
+
+        return $links;
     }
 
     public function assertUnallocatedCash(string $companyId, string $cashId): void

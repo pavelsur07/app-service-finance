@@ -793,7 +793,7 @@ SQL,
      *
      * @param array<string, string|null> $filters
      *
-     * @return list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, openAmount: ?string}>
+     * @return list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, documents: int|string, openAmount: ?string}>
      */
     public function assignmentRows(Company $company, array $filters, bool $parts): array
     {
@@ -801,20 +801,21 @@ SQL,
         $parts ? $this->incompleteParts($qb) : $this->queue($qb);
         $qb->select('t.id AS id', 't.occurredAt AS occurredAt', 't.direction AS direction', 't.amount AS amount', 't.currency AS currency', 't.description AS description',
             'account.id AS accountId', 'account.name AS accountName', 'party.id AS counterpartyId', 'party.name AS counterpartyName', 'party.displayName AS counterpartyDisplayName', 'project.name AS projectName')
+            ->addSelect('(SELECT COUNT(od.id) FROM App\Finance\Entity\Document od WHERE od.cashTransaction = t AND od.deletedAt IS NULL) AS documents')
             ->addSelect('(SELECT SUM(os.amount) FROM App\Cash\Entity\Transaction\CashTransactionSplit os JOIN os.cashflowCategory oc WHERE os.cashTransaction = t AND oc.systemCode IN (:codes)) AS openAmount')
             ->innerJoin('t.moneyAccount', 'account')
             ->leftJoin('t.counterparty', 'party')
             ->leftJoin('t.projectDirection', 'project')
             ->orderBy('t.occurredAt', \SortDirection::Descending)->addOrderBy('t.id', \SortDirection::Descending);
 
-        /** @var list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, openAmount: ?string}> $rows */
+        /** @var list<array{id: string, occurredAt: \DateTimeImmutable, direction: CashDirection, amount: string, currency: string, description: ?string, accountId: string, accountName: string, counterpartyId: ?string, counterpartyName: ?string, counterpartyDisplayName: ?string, projectName: ?string, documents: int|string, openAmount: ?string}> $rows */
         $rows = $qb->getQuery()->getArrayResult();
 
         return $rows;
     }
 
     /**
-     * Последние за полгода операции контрагента, у которых другая статья или её нет.
+     * Последние за полгода операции контрагента, у которых другая статья или её нет: до $limit.
      *
      * @return list<CashTransaction>
      */

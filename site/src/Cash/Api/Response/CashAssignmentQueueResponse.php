@@ -13,7 +13,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'company_id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'summary', required: ['statuses', 'open_count', 'processing', 'conflicts', 'open_from'], properties: [
             new OA\Property(property: 'statuses', type: 'array', items: new OA\Items(required: ['status', 'count', 'totals'], properties: [
-                new OA\Property(property: 'status', type: 'string', enum: ['transfer', 'assigned', 'locked', 'parts', 'suggested', 'unassigned']),
+                new OA\Property(property: 'status', type: 'string', enum: ['transfer', 'assigned', 'locked', 'parts', 'document', 'suggested', 'unassigned']),
                 new OA\Property(property: 'count', type: 'integer'),
                 new OA\Property(property: 'totals', type: 'array', items: new OA\Items(required: ['currency', 'direction', 'count', 'amount'], properties: [
                     new OA\Property(property: 'currency', type: 'string'),
@@ -41,12 +41,13 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'skipped', type: 'integer'),
             new OA\Property(property: 'deleted_later', type: 'integer'),
         ], type: 'object', nullable: true),
-        new OA\Property(property: 'groups', type: 'array', items: new OA\Items(required: ['counterparty', 'direction', 'currency', 'count', 'amount', 'subgroups'], properties: [
+        new OA\Property(property: 'groups', type: 'array', items: new OA\Items(required: ['counterparty', 'direction', 'currency', 'count', 'amount', 'subgroups', 'subgroups_total'], properties: [
             new OA\Property(property: 'counterparty', required: ['id', 'name'], properties: [new OA\Property(property: 'id', type: 'string'), new OA\Property(property: 'name', type: 'string')], type: 'object', nullable: true),
             new OA\Property(property: 'direction', type: 'string', enum: ['INFLOW', 'OUTFLOW']),
             new OA\Property(property: 'currency', type: 'string'),
             new OA\Property(property: 'count', type: 'integer'),
             new OA\Property(property: 'amount', type: 'string'),
+            new OA\Property(property: 'subgroups_total', description: 'В subgroups — до 50 самых крупных', type: 'integer'),
             new OA\Property(property: 'subgroups', type: 'array', items: new OA\Items(required: ['key', 'sample', 'uniform', 'count', 'amount', 'selectable', 'suggestion'], properties: [
                 new OA\Property(property: 'key', type: 'string'),
                 new OA\Property(property: 'sample', type: 'string', nullable: true),
@@ -59,7 +60,7 @@ use OpenApi\Attributes as OA;
         ], type: 'object')),
         new OA\Property(property: 'rows', type: 'array', items: new OA\Items(required: ['id', 'status', 'occurred_at', 'direction', 'currency', 'amount', 'open_amount', 'description', 'account', 'counterparty', 'project_name', 'suggestions', 'conflict', 'processing', 'group'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
-            new OA\Property(property: 'status', type: 'string', enum: ['locked', 'parts', 'suggested', 'unassigned']),
+            new OA\Property(property: 'status', type: 'string', enum: ['locked', 'parts', 'document', 'suggested', 'unassigned']),
             new OA\Property(property: 'occurred_at', type: 'string', format: 'date'),
             new OA\Property(property: 'direction', type: 'string', enum: ['INFLOW', 'OUTFLOW']),
             new OA\Property(property: 'currency', type: 'string'),

@@ -124,8 +124,10 @@ final readonly class CashAssignmentWriter
                 $links[$id] = $pairs;
             }
         }
-        foreach ($this->deals->linkedCashIds($companyId, $ids) as $id) {
-            $links[$id][] = 'deal';
+        foreach ($this->deals->cashLinks($companyId, $ids) as $id => $dealLinks) {
+            foreach ($dealLinks as $link) {
+                $links[$id][] = 'deal:'.$link;
+            }
         }
         foreach ($rows as $id => $tx) {
             try {

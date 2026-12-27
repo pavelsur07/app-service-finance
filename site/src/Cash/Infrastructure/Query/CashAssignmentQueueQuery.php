@@ -21,10 +21,13 @@ use App\Shared\Domain\ValueObject\Money;
  * @phpstan-type Suggestion array{source: 'ai'|'rule', id: string, name: string|null, category_id: string, category_name: string, confidence_percent: int|null, needs_review: bool}
  * @phpstan-type Row array{id: string, status: string, occurred_at: string, direction: string, currency: string, amount: string, open_amount: string, description: string|null, account: array{id: string, name: string}, counterparty: array{id: string, name: string}|null, project_name: string|null, suggestions: list<Suggestion>, conflict: bool, processing: bool, group: string}
  * @phpstan-type Subgroup array{key: string, sample: string|null, uniform: bool, count: int, amount: string, selectable: int, suggestion: Suggestion|null}
- * @phpstan-type Group array{counterparty: array{id: string, name: string}|null, direction: string, currency: string, count: int, amount: string, subgroups: list<Subgroup>}
+ * @phpstan-type Group array{counterparty: array{id: string, name: string}|null, direction: string, currency: string, count: int, amount: string, subgroups: list<Subgroup>, subgroups_total: int}
  */
 final readonly class CashAssignmentQueueQuery
 {
+    /** Подгрупп одного контрагента в ответе; остальные видны строками. */
+    private const int SUBGROUPS = 50;
+
     public function __construct(
         private CashTransactionRepository $transactions,
         private CashCategorizationQuery $categorization,
@@ -44,7 +47,7 @@ final readonly class CashAssignmentQueueQuery
         $shown = array_values(array_filter($open, static fn (array $row): bool => match ($request->tab) {
             'suggested' => Status::SUGGESTED->value === $row['status'] && !$row['conflict'],
             'choice' => Status::UNASSIGNED->value === $row['status'] || (Status::SUGGESTED->value === $row['status'] && $row['conflict']),
-            'unavailable' => \in_array($row['status'], [Status::LOCKED->value, Status::PARTS->value], true),
+            'unavailable' => \in_array($row['status'], [Status::LOCKED->value, Status::PARTS->value, Status::DOCUMENT->value], true),
             default => true,
         }));
         if (null !== $request->group) {
@@ -91,7 +94,8 @@ final readonly class CashAssignmentQueueQuery
                 $id = $row['id'];
                 $locked = null !== $lock && $row['occurredAt']->format('Y-m-d') < $lock;
                 $suggestions = [];
-                if (!$locked && !$isParts) {
+                $documented = !$isParts && (int) $row['documents'] > 0;
+                if (!$locked && !$isParts && !$documented) {
                     foreach ($byRule[$id] ?? [] as $rule) {
                         $suggestions[] = ['source' => 'rule', 'id' => $rule['rule_id'], 'name' => $rule['rule_name'], 'category_id' => $rule['category_id'], 'category_name' => $rule['category_name'], 'confidence_percent' => null, 'needs_review' => false];
                     }
@@ -102,6 +106,7 @@ final readonly class CashAssignmentQueueQuery
                 $status = match (true) {
                     $locked => Status::LOCKED,
                     $isParts => Status::PARTS,
+                    $documented => Status::DOCUMENT,
                     [] !== $suggestions => Status::SUGGESTED,
                     default => Status::UNASSIGNED,
                 };
@@ -125,7 +130,8 @@ final readonly class CashAssignmentQueueQuery
                     'conflict' => $conflict,
                     'processing' => Status::UNASSIGNED === $status && isset($requested[$id]),
                     // Нет устойчивого признака — ключ общий, но группа помечается как неоднородная.
-                    'group' => sha1(json_encode([$party['id'] ?? null, $direction, $row['currency'], $purpose, $conflict ? 'conflict' : ($suggestions[0]['category_id'] ?? null)], \JSON_THROW_ON_ERROR)),
+                    // Недоступные — отдельно: группа выбирается либо целиком, либо никак.
+                    'group' => sha1(json_encode([$party['id'] ?? null, $direction, $row['currency'], $purpose, $status->isSelectable(), $conflict ? 'conflict' : ($suggestions[0]['category_id'] ?? null)], \JSON_THROW_ON_ERROR)),
                 ];
             }
         }
@@ -169,7 +175,8 @@ final readonly class CashAssignmentQueueQuery
                 'currency' => $all[0]['currency'],
                 'count' => \count($all),
                 'amount' => self::sum($all),
-                'subgroups' => $parts,
+                'subgroups' => \array_slice($parts, 0, self::SUBGROUPS),
+                'subgroups_total' => \count($parts),
             ];
         }
         usort($result, static fn (array $a, array $b): int => $b['count'] <=> $a['count']

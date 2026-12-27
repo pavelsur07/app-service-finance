@@ -231,6 +231,28 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         self::assertTrue($this->post($batch.'/undo')['undone']);
     }
 
+    public function testRefundMovedToAnotherOriginalStopsUndo(): void
+    {
+        $company = (string) $this->statement->company->getId();
+        $this->sql('INSERT INTO cash_refund (company_id, original_id, refund_id) VALUES (?, ?, ?)', [$company, $this->statement->id('04'), $this->statement->id('08')]);
+        $batch = $this->confirmed('bank', ['08']);
+        $this->sql('UPDATE cash_refund SET original_id = ? WHERE refund_id = ?', [$this->statement->id('02'), $this->statement->id('08')]);
+
+        self::assertSame(['У операции появилась новая связь.'], array_values($this->post($batch.'/undo', [], 409)['error']['fields']));
+    }
+
+    public function testSecondDealPaymentStopsUndo(): void
+    {
+        $this->dealPayment('08');
+        $batch = $this->confirmed('bank', ['08']);
+        $second = $this->dealPayment('08');
+        self::assertSame(['У операции появилась новая связь.'], array_values($this->post($batch.'/undo', [], 409)['error']['fields']));
+
+        // Связь, которая была до назначения, отмене не мешает.
+        $this->sql('DELETE FROM deal_payments WHERE id = ?', [$second]);
+        self::assertTrue($this->post($batch.'/undo')['undone']);
+    }
+
     public function testCategoryDirectionChangedAfterPreviewStopsConfirm(): void
     {
         $plan = $this->plan('ads', ['03']);
@@ -259,6 +281,8 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         self::assertNull($last());
         $batch = $this->confirmed('ads', ['03', '04']);
         self::assertSame([$batch, 2, false], [$last()['id'], $last()['count'], $last()['undone']]);
+        // Экран сверяет компанию: её могли сменить в соседней вкладке.
+        self::assertSame((string) $this->statement->company->getId(), $last()['company_id']);
     }
 
     public function testKeyBelongsToOnePlan(): void
@@ -269,6 +293,17 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         $this->post($first['id'].'/confirm', ['key' => $key, 'ids' => $this->ids(['03'])]);
         $this->post($second['id'].'/confirm', ['key' => $key, 'ids' => $this->ids(['04'])], 409);
         self::assertNull($this->row('04')['category']);
+    }
+
+    private function dealPayment(string $line): string
+    {
+        [$deal, $payment, $company] = [Uuid::uuid4()->toString(), Uuid::uuid4()->toString(), (string) $this->statement->company->getId()];
+        $this->sql("INSERT INTO deals (id, company_id, number, type, channel, recognized_at, created_at, updated_at) VALUES (?, ?, ?, 'sale', 'other', CURRENT_DATE, now(), now())", [$deal, $company, substr($deal, 0, 8)]);
+        $this->sql('INSERT INTO deal_payments (id, company_id, deal_id, cash_id, actor_id, paid_at, gross, advance_vat, settlement_id, item_id) VALUES (?, ?, ?, ?, ?, CURRENT_DATE, 100, 0, ?, ?)', [
+            $payment, $company, $deal, $this->statement->id($line), Uuid::uuid4()->toString(), Uuid::uuid4()->toString(), Uuid::uuid4()->toString(),
+        ]);
+
+        return $payment;
     }
 
     private function autoApplicable(): int

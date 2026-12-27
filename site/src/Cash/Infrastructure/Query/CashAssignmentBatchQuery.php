@@ -10,7 +10,7 @@ namespace App\Cash\Infrastructure\Query;
  * @phpstan-import-type Batch from CashAssignmentBatchStore
  * @phpstan-import-type Total from CashAssignmentBatchStore
  *
- * @phpstan-type View array{id: string, category: array{id: string, name: string}, count: int, totals: list<Total>, undone: bool, rule_id: string|null}
+ * @phpstan-type View array{id: string, company_id: string, category: array{id: string, name: string}, count: int, totals: list<Total>, undone: bool, rule_id: string|null}
  */
 final readonly class CashAssignmentBatchQuery
 {
@@ -44,6 +44,8 @@ final readonly class CashAssignmentBatchQuery
 
         return [
             'id' => $batch['id'],
+            // Экран сверяет её со своей: компанию могли сменить в соседней вкладке.
+            'company_id' => $companyId,
             'category' => ['id' => $batch['category_id'], 'name' => $batch['category_name']],
             'count' => array_sum(array_column($totals, 'count')),
             'totals' => $totals,

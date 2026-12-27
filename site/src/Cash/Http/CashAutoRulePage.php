@@ -118,6 +118,20 @@ final readonly class CashAutoRulePage
             ?? throw new CashAutoRuleNotFoundException('Назначение не найдено или отменено.');
     }
 
+    /** ID нового правила: пакет, если это своё действующее назначение без правила; иначе — новый UUID, чужой ID не принимаем. */
+    public function draftId(string $companyId, ?string $actorId, ?string $draftId): ?string
+    {
+        $applied = null === $draftId || null === $actorId ? null : $this->assignmentDraft->isApplied($companyId, $actorId, $draftId);
+        if (null === $applied) {
+            return null;
+        }
+        if (null !== $this->rules->findOneByIdAndCompanyId((string) $draftId, $companyId)) {
+            throw new CashAutoRuleNotFoundException('Правило по этому назначению уже создано.');
+        }
+
+        return $applied ? $draftId : throw new CashAutoRuleNotFoundException('Назначение не найдено или отменено.');
+    }
+
     public function addExclusion(CashTransactionAutoRule $rule, string $searchId): void
     {
         if (!$this->candidateDraft->addExclusion($rule, $searchId)) {

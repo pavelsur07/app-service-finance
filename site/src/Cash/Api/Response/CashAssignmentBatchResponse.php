@@ -8,9 +8,10 @@ use OpenApi\Attributes as OA;
 
 /** Контракт CashAssignmentBatchQuery: подтверждённый пакет. */
 #[OA\Schema(
-    required: ['id', 'category', 'count', 'totals', 'undone', 'rule_id'],
+    required: ['id', 'company_id', 'category', 'count', 'totals', 'undone', 'rule_id'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+        new OA\Property(property: 'company_id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'category', required: ['id', 'name'], properties: [new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string')], type: 'object'),
         new OA\Property(property: 'count', type: 'integer'),
         new OA\Property(property: 'totals', type: 'array', items: new OA\Items(required: ['currency', 'direction', 'count', 'amount'], properties: [

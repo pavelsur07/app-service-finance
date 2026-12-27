@@ -15,6 +15,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Facade\CashFacade;
+use App\Finance\Entity\Document;
 use App\Tests\Support\Cash\ControlStatement;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
@@ -101,6 +102,31 @@ final class CashAssignmentQueueApiTest extends WebTestCaseBase
             }
         }
         self::assertSame('138000.00', $total, 'Статусы вместе дают весь оборот выборки.');
+    }
+
+    public function testUnavailableRowsFormTheirOwnSubgroup(): void
+    {
+        $client = static::createClient();
+        $statement = $this->statement(9608);
+        $db = $this->em()->getConnection();
+        $db->executeStatement('DELETE FROM cash_category_suggestion WHERE company_id = ?', [$statement->company->getId()]);
+        $db->executeStatement('UPDATE cash_transaction SET occurred_at = CURRENT_DATE - 1 WHERE id = ?', [$statement->id('03')]);
+        $db->executeStatement('UPDATE companies SET finance_lock_before = CURRENT_DATE WHERE id = ?', [$statement->company->getId()]);
+        $tx = $statement->operation('05');
+        $this->em()->persist((new Document(Uuid::uuid4()->toString(), $tx->getCompany()))->setDate($tx->getOccurredAt())->setCashTransaction($tx));
+        $this->em()->flush();
+        $this->em()->clear();
+
+        $rows = array_column($this->get($client, $statement, ['view' => 'rows'])['rows'], null, 'id');
+        [$closed, $open, $documented] = [$rows[$statement->id('03')], $rows[$statement->id('04')], $rows[$statement->id('05')]];
+        self::assertSame(['locked', 'unassigned', 'document'], [$closed['status'], $open['status'], $documented['status']]);
+        self::assertNotSame($closed['group'], $open['group'], 'Выбор группы целиком не читает закрытые строки.');
+        foreach ($this->get($client, $statement, [])['groups'] as $group) {
+            foreach ($group['subgroups'] as $part) {
+                self::assertContains($part['selectable'], [0, $part['count']]);
+            }
+        }
+        self::assertSame(2, $this->get($client, $statement, ['tab' => 'unavailable', 'view' => 'rows'])['total']);
     }
 
     public function testRuleSuggestionJoinsTheQueueAndDisagreementNeedsAChoice(): void

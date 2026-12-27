@@ -147,7 +147,7 @@ final readonly class CashRefundQuery
         $pairs = [];
         foreach ($rows as $row) {
             foreach ([(string) $row['original_id'], (string) $row['refund_id']] as $id) {
-                $pairs[$id][] = 'refund:'.$row['refund_id'];
+                $pairs[$id][] = 'refund:'.$row['original_id'].':'.$row['refund_id'];
             }
         }
 
