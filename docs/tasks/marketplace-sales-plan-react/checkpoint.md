@@ -1,8 +1,12 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** Stage 1–3 закрыты; остались просмотр в браузере, полные гейты, внутреннее и внешнее ревью
+**Status:** done, ждёт «merge and deploy #3361»
 **Task base commit:** `fcb857d9e`
 
+### Review status
+- internal: 1 проход в свежей сессии, open: none
+- external: round 1, result: fixed without re-run
+
 ### Exact next action
-- просмотр обеих вкладок в браузере, затем полные гейты и ревью, `handoff.md`, PR → Ready
+- после «merge and deploy #3361» — merge, CI, деплой, приёмка
