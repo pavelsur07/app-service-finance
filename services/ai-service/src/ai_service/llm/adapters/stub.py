@@ -25,6 +25,10 @@ class StubAdapter:
                 text = json.dumps({"text": extract_data_block(request.user)}, ensure_ascii=False)
             case "categorize":
                 text = json.dumps(_categorize(json.loads(extract_data_block(request.user))))
+            case "pl-advice":
+                text = json.dumps(
+                    {"reason": "Недостаточно данных", "question": "Уточните назначение статьи."}, ensure_ascii=False
+                )
             case "pl-duplicates":
                 rows = json.loads(extract_data_block(request.user))["rows"]
                 names = [row["path"].split(" / ")[-1].casefold() for row in rows]

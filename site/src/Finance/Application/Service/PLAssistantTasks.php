@@ -16,6 +16,7 @@ final readonly class PLAssistantTasks implements AiTaskResultConsumerInterface
 {
     private const TTL = 1800;
     public const DUPLICATES = 'pl_duplicates';
+    public const ADVICE = 'pl_advice';
 
     public function __construct(
         private AiTaskFacadeInterface $ai,
@@ -28,7 +29,7 @@ final readonly class PLAssistantTasks implements AiTaskResultConsumerInterface
 
     public function supports(string $taskType): bool
     {
-        return self::DUPLICATES === $taskType;
+        return in_array($taskType, [self::DUPLICATES, self::ADVICE], true);
     }
 
     /**

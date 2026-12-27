@@ -6,6 +6,7 @@ from ai_service.tasks.categorize_transactions import task as categorize_transact
 from ai_service.tasks.echo import task as echo
 from ai_service.tasks.marketplace_source_type_draft import task as marketplace_source_type_draft
 from ai_service.tasks.moysklad_store_account_suggest import task as moysklad_store_account_suggest
+from ai_service.tasks.pl_advice import task as pl_advice
 from ai_service.tasks.pl_duplicates import task as pl_duplicates
 
 
@@ -18,5 +19,6 @@ def build_registry() -> TaskRegistry:
             marketplace_source_type_draft.build(),
             moysklad_store_account_suggest.build(),
             pl_duplicates.build(),
+            pl_advice.build(),
         ]
     )

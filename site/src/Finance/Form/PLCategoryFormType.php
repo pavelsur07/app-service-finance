@@ -69,6 +69,7 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('flow', ChoiceType::class, [
+                'choice_attr' => static fn (PLFlow $value): array => ['data-kind' => $value->value],
                 'label' => 'Движение',
                 'choices' => [
                     'Доход' => PLFlow::INCOME,
@@ -77,6 +78,7 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('expenseType', ChoiceType::class, [
+                'choice_attr' => static fn (PLExpenseType $value): array => ['data-kind' => $value->value],
                 'label' => 'Тип расхода',
                 'choices' => $options['expanded_choices'] ? [
                     'Переменные' => PLExpenseType::VARIABLE,
@@ -90,6 +92,7 @@ class PLCategoryFormType extends AbstractType
                 'help' => 'variable — переменные, opex — операционные, other — прочее',
             ])
             ->add('format', ChoiceType::class, [
+                'choice_attr' => static fn (PLValueFormat $value): array => ['data-kind' => $value->value],
                 'label' => 'Формат',
                 'choices' => [
                     'Деньги' => PLValueFormat::MONEY,

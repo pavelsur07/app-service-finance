@@ -1184,10 +1184,7 @@ manage — только владелец. Новые права автомати
 
 ### Budget: варианты бюджета ОПиУ и плановые суммы (`budget_*`)
 
-План задачи — `docs/tasks/pl-budget/TASK.md`, UI — `ui-ux.md`. Собственного
-Facade нет: план читает только сам модуль; Facade появится с первым
-потребителем (связка с ДДС). Доступ — модуль FINANCE (`ModuleAccessMap`
-`App\Budget\`), запись — `ModuleAccess::FINANCE_WRITE`.
+План задачи — `docs/tasks/pl-budget/TASK.md`, UI — `ui-ux.md`. `BudgetFacade::plannedCategoryIds` отдаёт Finance только идентификаторы статей с планом за период активной компании. Доступ — модуль FINANCE (`ModuleAccessMap` `App\Budget\`), запись — `ModuleAccess::FINANCE_WRITE`.
 
 - `BudgetVersion` (`budget_versions`): вариант на календарный год (2000–2100),
   `BudgetVersionStatus` `draft` / `approved` / `archived`, `copiedFromId` —
@@ -2959,6 +2956,8 @@ enum CounterpartyDisplayNameSource: string
 ## Модуль Finance
 
 ### Аудит статей ОПиУ
+
+usage — активные операции, связи и наличие планов за период, доля по модулю факта среди расходных листьев одного родителя. Режимы advice и advice-status (FINANCE_WRITE) — отдельная задача pl_advice по названию, запросу и максимум 150 строкам. На действующей статье код и направление из ответа не принимаются. Предложения не записывают финансовых данных.
 
 Режим impact (FINANCE_WRITE) сравнивает одну несохранённую карточку с деревом активной компании на снимке регистра за 1–12 календарных месяцев по компании в целом. Идентификаторы статей сохраняются. При смене движения PLRegisterUpdater классифицирует копии операций статьи без записи. Для ставки по месяцам и FX в withFacts передаётся followPeriod=true. При неполных данных или запрещённой правке возвращается 422.
 

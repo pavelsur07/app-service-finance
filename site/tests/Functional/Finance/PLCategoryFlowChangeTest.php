@@ -33,6 +33,16 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class PLCategoryFlowChangeTest extends WebTestCaseBase
 {
+    public function testDetailComparesSiblingExpensesForSelectedPeriod(): void
+    {
+        $this->client->jsonRequest('POST', '/pl-categories/assistant/usage', ['from' => '2026-03', 'to' => '2026-03'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertSame(['detail'], array_column($data['issues'], 'kind'));
+        self::assertSame('85.1', $data['issues'][0]['share']);
+        self::assertStringContainsString('dateFrom=2026-03-01', $data['issues'][0]['url']);
+    }
+
     public function testPreviewShowsOrderChange(): void
     {
         $preview = $this->preview('Расход', ['sortOrder' => '902']);
