@@ -82,6 +82,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -129,6 +130,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -177,6 +179,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
 
         $quality = self::getContainer()->get(CashAutoRuleQualityQuery::class);
@@ -281,6 +284,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -378,6 +382,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -443,6 +448,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -540,6 +546,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
         if ($confirmed) {
             $item = new CashCategoryReviewItem(
@@ -649,6 +656,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
             self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAssignmentBatchStore::class),
         );
         $handler(new ApplyAutoRulesForTransaction(
             (string) $transaction->getId(),

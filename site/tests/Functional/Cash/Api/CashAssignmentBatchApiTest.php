@@ -17,6 +17,7 @@ use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Cash\ControlStatement;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
@@ -77,6 +78,36 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         // Спорную строку можно исключить и подтвердить оставшиеся.
         self::assertSame(2, $this->post($plan['id'].'/confirm', ['key' => Uuid::uuid7()->toString(), 'ids' => $this->ids(['03', '05'])])['count']);
         self::assertNull($this->row('04')['category']);
+    }
+
+    #[DataProvider('laterChanges')]
+    public function testAnyLaterChangeStopsConfirmAndUndo(string $sql, string $reason): void
+    {
+        $id = $this->statement->id('04');
+        $change = fn () => $this->sql($sql, array_fill(0, substr_count($sql, '?'), $id));
+        $plan = $this->plan('ads', ['03', '04']);
+        $this->em()->getConnection()->executeStatement('SAVEPOINT preview');
+        $change();
+        $body = ['key' => Uuid::uuid7()->toString(), 'ids' => $this->ids(['03', '04'])];
+        self::assertSame([$id => $reason], $this->post($plan['id'].'/confirm', $body, 409)['error']['fields']);
+        self::assertNull($this->row('03')['category']);
+
+        $this->em()->getConnection()->executeStatement('ROLLBACK TO SAVEPOINT preview');
+        $this->em()->clear();
+        self::assertSame(2, $this->post($plan['id'].'/confirm', $body)['count']);
+        $change();
+        self::assertSame([$id => $reason], $this->post($plan['id'].'/undo', [], 409)['error']['fields']);
+        self::assertSame($this->category('ads'), $this->row('03')['category']);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function laterChanges(): iterable
+    {
+        yield 'сумма' => ['UPDATE cash_transaction SET amount = amount + 1 WHERE id = ?', 'Операция изменилась.'];
+        yield 'дата' => ['UPDATE cash_transaction SET occurred_at = occurred_at - INTERVAL \'1 day\' WHERE id = ?', 'Операция изменилась.'];
+        yield 'контрагент' => ['UPDATE cash_transaction SET counterparty_id = NULL WHERE id = ?', 'Операция изменилась.'];
+        yield 'удаление' => ['UPDATE cash_transaction SET deleted_at = now() WHERE id = ?', 'Операция удалена.'];
+        yield 'документ ОПиУ' => ["INSERT INTO documents (id, company_id, cash_transaction_id, date, type, status) SELECT gen_random_uuid(), company_id, id, occurred_at, 'OTHER', 'ACTIVE' FROM cash_transaction WHERE id = ?", 'По операции есть документ ОПиУ. Сначала проверьте его.'];
     }
 
     public function testPlanExcludesUnavailableRowsWithReasons(): void

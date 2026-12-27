@@ -117,6 +117,23 @@ final readonly class CashAssignmentBatchStore
         $this->db->executeStatement('UPDATE cash_assignment_batch SET undone_at = CURRENT_TIMESTAMP WHERE company_id = ? AND id = ? AND undone_at IS NULL', [$companyId, $id]);
     }
 
+    /**
+     * Человек снял статью с операции отменой пакета: задание автоматики, поставленное до этого, устарело.
+     *
+     * @param string|null $queuedAt когда поставлено задание (время БД или ISO 8601 с зоной); null — отмена в любое время
+     */
+    public function isUndoneSince(string $companyId, string $transactionId, ?string $queuedAt): bool
+    {
+        return false !== $this->db->fetchOne(
+            // undone_at хранится с точностью до секунды: внутри одной секунды прав человек.
+            "SELECT 1 FROM cash_assignment_batch_item i JOIN cash_assignment_batch b ON b.company_id = i.company_id AND b.id = i.batch_id
+             WHERE i.company_id = :company AND i.transaction_id = :transaction AND i.after_fingerprint IS NOT NULL AND b.undone_at IS NOT NULL
+               AND (CAST(:queued AS TIMESTAMPTZ) IS NULL OR b.undone_at >= date_trunc('second', CAST(:queued AS TIMESTAMPTZ)))
+             LIMIT 1",
+            ['company' => $companyId, 'transaction' => $transactionId, 'queued' => $queuedAt],
+        );
+    }
+
     /** @return list<string> статьи последних назначений пользователя, свежие сверху */
     public function recentCategoryIds(string $companyId, string $actorId): array
     {
