@@ -128,16 +128,11 @@ final class DealManager
         $this->assertDealAccess($deal, $company);
         $this->em->lock($company, LockMode::PESSIMISTIC_READ);
         $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
-        if ($deal->isCancelled() || null !== $request->header || null !== $request->charges) {
-            $this->assertDealEditable($deal);
-        }
+        $this->assertDealEditable($deal);
         if (null !== $request->header) {
             $this->applyHeader($request->header->toCommand(), $deal, $company);
         }
         if (null !== $request->terms) {
-            if ($deal->isConfirmed() && $this->em->getConnection()->fetchOne('SELECT 1 FROM deal_amendments WHERE company_id=? AND deal_id=?', [$company->getId(), $deal->getId()])) {
-                throw new InvalidDealState('Меняйте подписанные условия через дополнительное соглашение на вкладке «Договор».');
-            }
             $planning->save($deal, (string) $user->getId(), $request->terms);
         }
         if (null !== $request->charges) {
@@ -316,7 +311,7 @@ final class DealManager
 
                 return;
             }
-            $this->assertDealAllowsAdjustment($deal);
+            $this->assertDealEditable($deal);
             $this->assertNoSale($deal);
 
             $adjustment = new DealAdjustment(
@@ -615,7 +610,7 @@ final class DealManager
     private function assertDealEditable(Deal $deal): void
     {
         if ($deal->isConfirmed()) {
-            throw new InvalidDealState('Подтверждённую сделку нельзя изменить: можно только добавить корректировку.');
+            throw new InvalidDealState('После подтверждения меняйте условия через допсоглашение на вкладке «Договор». Для подписанного акта оформите корректировку.');
         }
 
         if ($deal->isCancelled()) {

@@ -15,12 +15,13 @@ use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
+use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
 final readonly class DealPlanning
 {
-    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales, private AmendmentHistory $history, private \Symfony\Component\Validator\Validator\ValidatorInterface $validator)
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales, private AmendmentHistory $history, private DealTotalsCalculator $totals, private \Symfony\Component\Validator\Validator\ValidatorInterface $validator)
     {
     }
 
@@ -163,13 +164,91 @@ final readonly class DealPlanning
         if (count($this->validator->validate($terms)) > 0) {
             throw new ValidationFailed('Проверьте даты, справочники и длину условий договора.');
         }
-        if (!$changed) {
+        if (!$changed && !$request->remainingAmounts) {
             throw new ValidationFailed('Укажите, какие условия изменились.');
         }
-        $before = ['terms' => $previous, 'gross' => $deal->getTotalAmount()];
+        $before = $this->snapshot($deal, $previous);
+        $protected = $this->reprice($deal, $request);
         $this->save($deal, $actor, $terms);
-        $after = ['terms' => $this->terms($companyId, $dealId), 'gross' => $deal->getTotalAmount()];
+        $after = $this->snapshot($deal, $this->terms($companyId, $dealId)) + ['protectedSales' => $protected];
         $this->history->append($companyId, $dealId, $actor, $payload, $before, $after);
+    }
+
+    /**
+     * @param array<string,mixed>|null $terms
+     *
+     * @return array<string,mixed>
+     */
+    private function snapshot(Deal $deal, ?array $terms): array
+    {
+        $items = [];
+        $vat = '0.00';
+        foreach ($deal->getItems() as $item) {
+            $items[$item->getId()] = ['gross' => $item->getAmount(), 'vat' => $item->getVatAmount()];
+            $vat = null === $vat || null === $item->getVatAmount() ? null : bcadd($vat, $item->getVatAmount(), 2);
+        }
+
+        return ['terms' => $terms, 'gross' => $deal->getTotalAmount(), 'plannedVat' => $vat, 'items' => $items];
+    }
+
+    /** @return list<string> */
+    private function reprice(Deal $deal, AmendDealRequest $request): array
+    {
+        $amounts = $request->remainingAmounts;
+        if (array_diff_key($request->expectedRemaining, $amounts) || array_diff_key($amounts, $request->expectedRemaining)) {
+            throw new ValidationFailed('Укажите прежний и новый остатки по каждой изменяемой позиции.');
+        }
+        if (!$amounts) {
+            return [];
+        }
+        if (!$deal->getAdjustments()->isEmpty() || 'RUB' !== ($deal->getCurrency() ?? 'RUB')) {
+            throw new ValidationFailed('Изменение стоимости доступно для рублёвых сделок без старых корректировок.');
+        }
+        $used = [];
+        $protected = [];
+        $sales = $this->db->fetchAllAssociative('SELECT id,breakdown,greatest(recognized_at,signed_at,tax_date) AS day FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()]);
+        foreach ($sales as $sale) {
+            if (null === $sale['breakdown']) {
+                throw new ValidationFailed('По договору уже проведена полная реализация.');
+            }
+            $lines = json_decode($sale['breakdown'], true, 512, \JSON_THROW_ON_ERROR)['lines'];
+            if ($parts = array_intersect_key($lines, $amounts)) {
+                if ($sale['day'] > $request->signedAt) {
+                    throw new ValidationFailed('Проверьте дату соглашения. По позиции уже есть более поздний акт.');
+                }
+                $protected[] = $sale['id'];
+                foreach ($parts as $id => $part) {
+                    foreach (['gross', 'vat'] as $field) {
+                        $used[$id][$field] = bcadd($used[$id][$field] ?? '0', $part[$field], 2);
+                    }
+                }
+            }
+        }
+        foreach ($deal->getItems() as $item) {
+            $id = (string) $item->getId();
+            if (!isset($amounts[$id])) {
+                continue;
+            }
+            $done = $used[$id]['gross'] ?? '0';
+            $left = bcsub($item->getAmount(), $done, 2);
+            $new = $amounts[$id];
+            if (null === $item->getVatAmount() || bccomp($left, '0', 2) <= 0 || bccomp($new, '0', 2) <= 0 || 0 === bccomp($new, $left, 2)) {
+                throw new ValidationFailed('Проверьте НДС и новую стоимость невыполненной части позиции.');
+            }
+            if (0 !== bccomp($request->expectedRemaining[$id], $left, 2)) {
+                throw new InvalidDealState('Остаток по позиции изменился. Обновите карточку.');
+            }
+            $vat = Money::fromString($new, 'RUB')->includedVat((int) $item->getVatRate());
+            $item->setAmount(bcadd($done, $new, 2));
+            $item->setPricing($item->getVatMode(), $item->getVatRate(), bcadd($used[$id]['vat'] ?? '0', $vat->toDecimalString(), 2), $item->getPlannedCost());
+            unset($amounts[$id]);
+        }
+        if ($amounts) {
+            throw new ValidationFailed('Позиция не найдена в договоре.');
+        }
+        $this->totals->recalc($deal);
+
+        return $protected;
     }
 
     public function save(Deal $deal, string $actor, TermsRequest|ScheduleRequest $request): void

@@ -39,7 +39,8 @@ final readonly class DealFinancials
         };
         $sql = <<<'SQL'
             WITH target AS (
-                SELECT d.id,d.number,d.title,d.counterparty_id,d.status,d.total_amount AS gross,d.total_direct_cost,
+                SELECT d.id,d.number,d.title,d.counterparty_id,d.status,coalesce((future.before_state->>'gross')::numeric,d.total_amount) AS gross,
+                    (future.before_state->>'plannedVat')::numeric AS previous_vat,d.total_direct_cost,
                     t.contract_number,t.manager_id,t.project_id
                 FROM deals d LEFT JOIN deal_terms latest ON latest.company_id=d.company_id AND latest.deal_id=d.id
                 LEFT JOIN LATERAL (
@@ -146,7 +147,7 @@ final readonly class DealFinancials
                     coalesce(p.advance_vat,0.00)-coalesce(r.refund_vat,0.00) AS advance_vat,coalesce(r.refund_vat,0.00) AS refund_vat,
                     coalesce(p.unallocated,0.00) AS unallocated, coalesce(p.received,0.00)-coalesce(b.applied,0.00)-coalesce(p.unallocated,0.00)-coalesce(r.returned_advance,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
-                    e.planned,e.planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
+                    e.planned,coalesce(d.previous_vat,e.planned_vat) AS planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
                     coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
                     e.planned_vat IS NULL AS missing_vat_terms,
                     coalesce(s.revenue,0.00)+coalesce(x.revenue,0.00) AS revenue,coalesce(s.cost,0.00) AS cost,

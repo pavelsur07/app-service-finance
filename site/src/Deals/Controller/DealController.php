@@ -64,6 +64,9 @@ final class DealController extends AbstractController
         $deal = null;
         if (null !== $id) {
             $deal = $deals->findOneByIdForCompany(Uuid::fromString($id), $company) ?? throw $this->createNotFoundException();
+            if ($deal->isConfirmed()) {
+                return $this->redirectToRoute('deal_show', ['id' => $id, 'section' => 'contract']);
+            }
         }
         $write = $this->isGranted(ModuleAccess::FINANCE_WRITE);
         $read = $write || $this->isGranted(ModuleAccess::FINANCE_READ);
