@@ -67,7 +67,7 @@ export function FinancialRegistry(): JSX.Element {
                 : data && totals && <>
                     <h3>Обороты за период и остатки на {formatDateRu(data.asOf)}</h3>
                     <Metrics entries={[
-                        ['Договоры с НДС', totals.gross], ['Поступило за период', totals.inflow], ['Долг', totals.debt], ['Аванс', totals.advance],
+                        ['Договоры с НДС', totals.gross], ['Поступления за вычетом возвратов', totals.inflow], ['Долг', totals.debt], ['Аванс', totals.advance],
                         ['Выручка без НДС', totals.revenue], ['НДС реализации', totals.vat], ['Прямые затраты', totals.cost], ['Прибыль', totals.profit],
                     ]} />
                     <p>Рентабельность {totals.margin == null ? '—' : totals.margin + '%'} · Сделок {data.total}</p>
@@ -77,7 +77,7 @@ export function FinancialRegistry(): JSX.Element {
                             <tbody>{data.items.map(row => <tr key={row.id}>
                                 <td><a href={'/deals/' + row.id}>{row.customer ?? 'Без клиента'} · {row.number}</a><div>{row.contract_number}</div><div className="small">Реализовано {row.completion ?? 0}% · Остаток <Amount value={row.unrealized} /></div>{reviewNotes(row).map(note => <div key={note} className="small text-warning text-wrap">{note}</div>)}</td>
                                 <td><Amount value={row.gross} /></td>
-                                <td><Amount value={row.received} /><div className="text-secondary">{paidLabel(row.received, row.gross, row.unallocated)}</div></td>
+                                <td><Amount value={row.received} /><div className="text-secondary">{paidLabel(row.received, row.gross, row.unallocated, row.adjustment, row.refund_due)}</div></td>
                                 <td><Amount value={row.debt} /> / <Amount value={row.advance} /></td>
                                 <td><Amount value={row.revenue} /><div className="text-secondary">{row.sale ? 'Проведено' : 'Нет акта'}</div></td>
                                 <td className="d-none d-md-table-cell"><Amount value={row.vat} /></td>

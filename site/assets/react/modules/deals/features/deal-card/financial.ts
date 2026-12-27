@@ -8,6 +8,10 @@ export function financialBody(values: Iterable<[string, FormDataEntryValue]>): B
     const maps: Record<string, Record<string, string>> = {};
     for (const [key, raw] of values) {
         const value = String(raw).trim();
+        if (key === 'increase') {
+            body.increase = value === 'true';
+            continue;
+        }
         const [field, id] = key.split('.');
         if (id && ['saleAmounts', 'advances', 'expenseCategory', 'quantities', 'lineAmounts', 'costAmounts', 'costItems'].includes(field)) {
             const group = field === 'expenseCategory' ? 'expenseCategories' : field;
@@ -29,6 +33,11 @@ export interface Summary {
     number: string;
     contract_number: string | null;
     gross: string;
+    adjustment: string;
+    adjusted_realized: string;
+    refund_due: string;
+    refunded: string;
+    refund_vat: string;
     received: string;
     remaining: string;
     inflow: string;
@@ -71,6 +80,7 @@ export type ExpenseLine = Omit<CostPage['items'][number], 'available'>;
 
 export function reviewNotes(row: Summary): string[] {
     const notes = [];
+    if (row.refund_due && row.refund_due !== '0.00') notes.push('К возврату покупателю ' + row.refund_due + ' ₽');
     if (row.missing_vat_terms) notes.push('Проверьте условия НДС по позициям');
     if (row.possible_duplicate) notes.push('Есть ручные расходы с одинаковыми типом, датой и суммой');
     if (row.date_difference) notes.push('Проверьте даты признания расходов и распределения поступлений');
@@ -90,6 +100,15 @@ export interface Breakdown {
 }
 
 export interface FinancialCard {
+    corrections: {
+        id: string; sale_id: string; signed_at: string; number: string; finance_id: string | null;
+        reason: string; gross: string; vat: string; payable: string; available: string; credit_used: string;
+        lines: Record<string, {gross: string; vat: string; rate: number | null}>;
+    }[];
+    refunds: {
+        id: string; cash_id: string; payment_id: string | null; correction_id: string | null;
+        paid_at: string; gross: string; vat: string; reason: string;
+    }[];
     allocations: (ExpenseLine & {
         id: string; recognized_on: string | null; detached_at: string | null; reason: string | null;
     })[];
@@ -101,6 +120,7 @@ export interface FinancialCard {
         categories: (Choice & { flow: string })[];
         expenseMappings: Record<string, string>;
         cashCategories: Choice[];
+        outflows: { id: string; occurred_at: string; amount: string }[];
         receipts: { id: string; occurred_at: string; amount: string; available: string }[];
         paymentTargets: { id: string; number: string; title: string | null; sale_id: string | null; sale_number: string | null; recognized_at: string | null; due: string | null }[];
     };
@@ -117,6 +137,7 @@ export interface FinancialCard {
     } | null;
     payments: {
         id: string; paid_at: string; cash_id: string; gross: string; advance_vat: string;
+        available: string | null; protected?: boolean;
         assigned_at: string; reassigned: string; distribution_version: string | null;
         shares: { id: string; number: string; amount: string; unallocated: string; offsets: { number: string; amount: string }[] }[];
         unallocated: string; detached_at: string | null; detach_reason: string | null;
@@ -135,9 +156,11 @@ export interface FinancialCard {
 }
 
 /** Обе суммы из NUMERIC с двумя знаками после точки. */
-export function paidLabel(received: string, gross: string, unallocated = '0.00'): string {
+export function paidLabel(received: string, gross: string, unallocated = '0.00', adjustment = '0.00', refundDue = '0.00'): string {
+    if (units(refundDue, 2) > 0n) return 'К возврату';
     const paid = BigInt(received.replace('.', '')) - BigInt(unallocated.replace('.', ''));
-    const due = BigInt(gross.replace('.', ''));
+    const due = units(gross, 2) + units(adjustment, 2);
+    if (paid === 0n && due === 0n && adjustment !== '0.00') return 'Расчёты закрыты';
     if (paid === 0n) return 'Не оплачено';
     if (paid > due) return 'Переплата';
     return paid === due ? 'Оплачено' : 'Частично';

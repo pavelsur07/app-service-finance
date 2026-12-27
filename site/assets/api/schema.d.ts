@@ -1276,6 +1276,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/{id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести подписанную корректировку */
+        post: operations["post_api_deal_correction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/{id}/cost-sources": {
         parameters: {
             query?: never;
@@ -1442,6 +1459,23 @@ export interface paths {
         put?: never;
         /** Отвязать платёж */
         post: operations["post_api_deal_payment_detach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вернуть деньги покупателю */
+        post: operations["post_api_deal_refund"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3295,6 +3329,17 @@ export interface components {
             /** @default null */
             deductibleVat: string | null;
         };
+        CorrectSaleRequest: {
+            requestId: string;
+            reason: string;
+            saleId: string;
+            number: string;
+            signedAt: string;
+            increase: boolean;
+            lineAmounts: {
+                [key: string]: string;
+            };
+        };
         TermsRequest: {
             version: number;
             /** @default null */
@@ -3524,6 +3569,15 @@ export interface components {
             reason: string;
             /** @default null */
             distributionVersion: string | null;
+        };
+        RefundDealRequest: {
+            requestId: string;
+            reason: string;
+            cashId: string;
+            /** @default null */
+            paymentId: string | null;
+            /** @default null */
+            correctionId: string | null;
         };
         CancelSaleRequest: {
             requestId: string;
@@ -9372,6 +9426,60 @@ export interface operations {
             };
         };
     };
+    post_api_deal_correction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_deal_cost_sources: {
         parameters: {
             query?: {
@@ -9884,6 +9992,60 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DetachPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundDealRequest"];
             };
         };
         responses: {
