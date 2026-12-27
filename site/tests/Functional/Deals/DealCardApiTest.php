@@ -1446,6 +1446,41 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
     }
 
+    public function testAgreementHistoryIsScopedAndRetriesBeforeCheckingVersion(): void
+    {
+        $this->open(9733);
+        $history = new \App\Deals\Service\AmendmentHistory($this->em()->getConnection());
+        $company = (string) $this->company->getId();
+        $request = ['requestId' => Uuid::uuid7()->toString(), 'version' => 0, 'number' => 'ДС-01', 'signedAt' => '2026-03-01', 'reason' => 'Изменение сроков'];
+        $before = ['terms' => null, 'gross' => '100.00'];
+        $after = ['terms' => ['version' => 1, 'planned_date' => '2026-04-20'], 'gross' => '100.00'];
+        self::assertFalse($history->isReplay($company, self::DEAL, $request, 0));
+        $history->append($company, self::DEAL, (string) $this->owner->getId(), $request, $before, $after);
+        self::assertTrue($history->isReplay($company, self::DEAL, array_reverse($request, true), 1));
+        self::assertSame([], $history->forDeal(self::UNKNOWN, self::DEAL));
+        self::assertSame([], $history->forDeal($company, self::UNKNOWN));
+        $entries = $history->forDeal($company, self::DEAL);
+        self::assertCount(1, $entries);
+        self::assertEquals($before, $entries[0]['previous']);
+        self::assertEquals($after, $entries[0]['current']);
+        foreach ([['reason' => 'Подмена'], ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-02'], ['requestId' => Uuid::uuid7()->toString(), 'version' => 1, 'number' => 'ДС-03', 'signedAt' => '2026-02-28']] as $override) {
+            try {
+                $history->isReplay($company, self::DEAL, $override + $request, 1);
+                self::fail('Ожидался конфликт повтора, версии или даты.');
+            } catch (\App\Deals\Exception\InvalidDealState|\App\Deals\Exception\ValidationFailed $e) {
+                self::assertNotEmpty($e->getMessage());
+            }
+        }
+
+        $file = dirname(__DIR__, 3).'/migrations/Version20261227070000.php';
+        require_once $file;
+        $class = 'DoctrineMigrations\\'.basename($file, '.php');
+        self::assertTrue(is_subclass_of($class, \Doctrine\Migrations\AbstractMigration::class));
+        $migration = new $class($this->em()->getConnection(), new \Psr\Log\NullLogger());
+        $this->expectException(\Doctrine\Migrations\Exception\AbortMigration::class);
+        $migration->down(new \Doctrine\DBAL\Schema\Schema());
+    }
+
     private function open(int $index): void
     {
         $this->client = static::createClient();
