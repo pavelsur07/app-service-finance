@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countReasons, groupBlock, queueSearch, queueUrl, readQueue, selectionFlow, suggestedCategories, tabCounts, totalsOf, totalsText } from './queue';
+import { countReasons, groupBlock, queueSearch, queueUrl, readQueue, selectionFlow, suggestedCategories, tabCounts, toggled, totalsOf, totalsText } from './queue';
 import type { QueueRow } from './queue.types';
 
 const NBSP = '\xa0';
@@ -43,6 +43,28 @@ describe('выбор статьи', () => {
     it('подходящие статьи — без повторов, частые первыми', () => {
         const s = (id: string): QueueRow['suggestions'][number] => ({ source: 'ai', id: 's', name: null, category_id: id, category_name: id.toUpperCase(), confidence_percent: 90, needs_review: false });
         expect(suggestedCategories(map(row('1', { suggestions: [s('a')] }), row('2', { suggestions: [s('b'), s('b')] }), row('3', { suggestions: [s('b')] })))).toEqual([{ id: 'b', name: 'B' }, { id: 'a', name: 'A' }]);
+    });
+});
+
+describe('отметка строк', () => {
+    const rows = (from: number, count: number, group = 'g'): QueueRow[] => Array.from({ length: count }, (_, i) => row(String(from + i), { group }));
+
+    it('20 операций минус 3 — ровно 17 остальных', () => {
+        const all = rows(1, 20);
+        const left = toggled(map(...all), all.slice(0, 3), false);
+        expect([...(left?.keys() ?? [])]).toEqual(all.slice(3).map((r) => r.id));
+    });
+    it('несколько групп складываются, повторная отметка не удваивает', () => {
+        const first = toggled(new Map(), rows(1, 2, 'a'), true) ?? new Map();
+        const both = toggled(first, [...rows(1, 2, 'a'), ...rows(10, 3, 'b')], true);
+        expect(both?.size).toBe(5);
+        expect(first.size).toBe(2);
+    });
+    it('500 можно, 501 — нет, и прежний выбор цел', () => {
+        const full = toggled(new Map(), rows(1, 500), true);
+        expect(full?.size).toBe(500);
+        expect(toggled(full ?? new Map(), rows(501, 1), true)).toBeNull();
+        expect(full?.size).toBe(500);
     });
 });
 

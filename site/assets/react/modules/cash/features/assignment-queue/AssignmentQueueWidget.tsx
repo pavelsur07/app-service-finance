@@ -14,10 +14,11 @@ import { ROUTES } from '../transactions-list/transactions.api';
 import { AssignmentQueueView } from './AssignmentQueueView';
 import { CategoryPanel } from './CategoryPanel';
 import { PlanDialog } from './PlanDialog';
-import { BATCH_LIMIT, countReasons, queueSearch, queueUrl, readQueue, selectionFlow, suggestedCategories } from './queue';
+import { BATCH_LIMIT, countReasons, queueSearch, queueUrl, readQueue, selectionFlow, suggestedCategories, toggled } from './queue';
 import type { Selection } from './queue';
-import { LAST_BATCH_URL, assignmentApi, groupRows, groupUrl } from './queue.api';
+import { LAST_BATCH_URL, assignmentApi, groupUrl } from './queue.api';
 import type { AssignmentPageProps, Batch, Plan, QueuePage, QueueRow } from './queue.types';
+import { useGroupLoad } from './useGroupLoad';
 
 const EMPTY: Selection = new Map();
 
@@ -36,16 +37,10 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
     const scope = toSearch(state.filters, 1) + state.tab;
     const [picked, setPicked] = useState<{ scope: string; rows: Selection }>({ scope, rows: EMPTY });
     const selection = picked.scope === scope ? picked.rows : EMPTY;
-    // Строки группы приходят позже клика: добавляем их к выбору на момент ответа, а не клика.
-    const current = useRef({ scope, selection });
-    useEffect(() => {
-        current.current = { scope, selection };
-    });
 
     const [recentIds, setRecentIds] = useState(props.recentCategoryIds);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [hiddenBatch, setHiddenBatch] = useState<string | null>(null);
-    const [loadingKey, setLoadingKey] = useState<string | null>(null);
     const [panelOpen, setPanelOpen] = useState(false);
     const [dialog, setDialog] = useState<{ plan: Plan; key: string; error: string | null } | null>(null);
     const [revision, setRevision] = useState(0);
@@ -61,12 +56,8 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
     }, [data, loading, state, navigate]);
 
     const toggle = (rows: readonly QueueRow[], checked: boolean): void => {
-        const next = new Map(current.current.selection);
-        for (const row of rows) {
-            if (checked) next.set(row.id, row);
-            else next.delete(row.id);
-        }
-        if (next.size > BATCH_LIMIT) {
+        const next = toggled(selection, rows, checked);
+        if (next === null) {
             setNotice({ variant: 'warning', text: `За раз — до ${BATCH_LIMIT} операций. Назначьте статью выбранным и продолжите.` });
 
             return;
@@ -80,6 +71,12 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
         queue.reload();
         lastBatch.reload();
     };
+
+    const { loadingKey, load } = useGroupLoad(state, scope, {
+        // Группы больше нет: её разнесли или компанию сменили в соседней вкладке.
+        onRows: (rows) => (rows.length === 0 ? refresh() : toggle(rows, true)),
+        onError: (e) => setNotice({ variant: 'danger', text: errorText(e) }),
+    });
 
     /** Одна запись за раз: второй клик не отправит второй запрос. */
     const run = async (job: () => Promise<void>): Promise<void> => {
@@ -192,22 +189,8 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
                     rowsUrl: (key) => groupUrl(state, key),
                     onToggle: toggle,
                     onToggleGroup: (part, checked) => {
-                        if (!checked) {
-                            toggle([...selection.values()].filter((row) => row.group === part.key), false);
-
-                            return;
-                        }
-                        setLoadingKey(part.key);
-                        groupRows(state, part.key).then(
-                            // Пока грузили, отбор могли сменить: строки прежнего отбора не выбираем.
-                            (rows) => {
-                                if (current.current.scope !== scope) return;
-                                // Группы больше нет: её разнесли или компанию сменили в соседней вкладке.
-                                if (rows.length === 0) refresh();
-                                else toggle(rows, true);
-                            },
-                            (e: unknown) => setNotice({ variant: 'danger', text: errorText(e) }),
-                        ).finally(() => setLoadingKey(null));
+                        if (checked) load(part.key);
+                        else toggle([...selection.values()].filter((row) => row.group === part.key), false);
                     },
                 }}
                 panel={panel}

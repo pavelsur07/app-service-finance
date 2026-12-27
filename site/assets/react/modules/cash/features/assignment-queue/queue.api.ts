@@ -10,10 +10,10 @@ export const LAST_BATCH_URL = `${BATCHES}/last`;
 export const groupUrl = (state: QueueState, group: string, page = 1): string => queueUrl({ ...state, page }, GROUP_PAGE, group);
 
 /** Все доступные строки группы: сервер отдаёт не больше 200 за раз. */
-export async function groupRows(state: QueueState, group: string): Promise<QueueRow[]> {
+export async function groupRows(state: QueueState, group: string, signal?: AbortSignal): Promise<QueueRow[]> {
     const rows: QueueRow[] = [];
     for (let page = 1; (page - 1) * GROUP_PAGE <= BATCH_LIMIT; page += 1) {
-        const part = await apiFetch<QueuePage>(groupUrl(state, group, page));
+        const part = await apiFetch<QueuePage>(groupUrl(state, group, page), { signal });
         rows.push(...part.rows);
         if (rows.length >= part.total || part.rows.length === 0) break;
     }

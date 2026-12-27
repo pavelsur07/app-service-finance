@@ -555,11 +555,10 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 | Назначение | DSN |
 |---|---|
-| Сессии | `REDIS_DSN` (`redis://site-redis:6379`, prefix `sess_`, TTL 14 дней) |
+| Сессии | `REDIS_DSN` (`redis://site-redis:6379`, prefix `sess_`, TTL 14 дней), без блокировки: изменивший сессию запрос перезаписывает её целиком. Читающий запрос не меняет ничего: `User::__serialize()` не кладёт компании, `metadata_update_threshold` — 3600, срок продлевает `EXPIRE` (`SessionStabilityTest`) |
 | Messenger | свой поток на транспорт: `MESSENGER_TRANSPORT_DSN_SYNC` (`…/messages_sync`), `_PIPELINE` (`…/messages_pipeline`), `_ADS` (`…/messages_ads`), `_WB_FINANCE` (`…/messages_wb_finance`) |
 | Lock | `REDIS_DSN` + `?prefix=symfony-locks` (`config/packages/lock.yaml`) |
 | Кэш-пулы | `REDIS_DSN`: `cache.rate_limiter` (в том числе троттлинг WB finance), `cache.project_direction_import`, `cache.mcp_sessions` (`config/packages/cache.yaml`) |
-| Сессии | `RedisSessionHandler` (`sess_`, 14 дней) без блокировки: запрос, изменивший сессию, перезаписывает её целиком. Читающий запрос не меняет ничего: `User::__serialize()` не кладёт компании, `metadata_update_threshold` — 3600, срок продлевает `EXPIRE`. Держит `SessionStabilityTest` |
 
 ## Cron-задачи
 

@@ -118,6 +118,17 @@ export function countReasons(messages: Iterable<string>): { message: string; cou
     return [...counts].map(([message, count]) => ({ message, count }));
 }
 
+/** Выбор после отметки строк; null — больше предела, выбор остаётся прежним. */
+export function toggled(selection: Selection, rows: readonly QueueRow[], checked: boolean): Selection | null {
+    const next = new Map(selection);
+    for (const row of rows) {
+        if (checked) next.set(row.id, row);
+        else next.delete(row.id);
+    }
+
+    return next.size > BATCH_LIMIT ? null : next;
+}
+
 /** Почему группу нельзя выбрать целиком; null — можно. */
 export function groupBlock(part: Pick<QueueSubgroup, 'uniform' | 'selectable'>, selected: number): string | null {
     if (part.selectable === 0) return 'Нет доступных операций';
