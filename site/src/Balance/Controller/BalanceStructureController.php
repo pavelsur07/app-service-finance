@@ -36,9 +36,8 @@ final class BalanceStructureController extends AbstractController
         $permissions = $this->access->permissions($companyId);
         ($this->ensureStructure)($companyId);
 
-        $items = $this->query->categories($companyId);
         $articles = [];
-        foreach ($items as $item) {
+        foreach ($this->query->categories($companyId) as $item) {
             $id = (string) $item['id'];
             $articles[] = [
                 'id' => $id,
@@ -59,7 +58,6 @@ final class BalanceStructureController extends AbstractController
         }
 
         return $this->render('balance_structure/index.html.twig', [
-            'items' => $items,
             'permissions' => $permissions,
             'book' => $this->query->book($companyId),
             'props' => [

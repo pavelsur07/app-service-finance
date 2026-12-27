@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { isSearch } from './tree';
 import type { TreeItem, TreeRow } from './tree';
-import type { CategoryTree } from './useCategoryTree';
+import type { CategoryTree, CategoryTreeView } from './useCategoryTree';
 
 /** Уведомление, ошибка загрузки и сама загрузка — над таблицей. */
 export function CategoryTreeStatus<T extends TreeItem>({ tree }: { tree: CategoryTree<T> }): JSX.Element {
@@ -29,7 +29,7 @@ export function CategoryTreeStatus<T extends TreeItem>({ tree }: { tree: Categor
 }
 
 export interface CategoryTreeCardProps<T extends TreeItem> {
-    tree: CategoryTree<T>;
+    tree: CategoryTreeView<T> & { busy: boolean };
     label: string;
     /** Пять колонок до меню действий: 3-я скрывается до 1280 px, 5-я — до 1024 px. */
     columns: readonly [string, string, string, string, string];

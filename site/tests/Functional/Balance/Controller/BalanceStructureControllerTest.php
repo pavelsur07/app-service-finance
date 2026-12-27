@@ -41,9 +41,10 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertSame($root['id'], $props['items'][1]['parentId']);
         self::assertSame('/balance/articles/'.$root['id'].'/card', $root['cardUrl']);
         self::assertFalse($root['archived']);
-        $client->request('POST', $root['actions']['archiveUrl'], [
-            '_token' => $root['actions']['archiveToken'],
-            'archive' => '0',
+        $client->request('POST', $props['moveUrl'], [
+            '_token' => $root['actions']['moveToken'],
+            'category_id' => $root['id'],
+            'direction' => 'down',
         ]);
         self::assertResponseRedirects('/balance/structure/');
         self::assertSame(34, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id = ?', [$company->getId()]));
@@ -257,7 +258,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         return $company;
     }
 
-    public function testIndex(): void
+    public function testIndexProvidesArchiveAndRestoreActions(): void
     {
         $client = static::createClient();
         $container = static::getContainer();
@@ -282,6 +283,21 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $client->request('GET', '/balance/structure/');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root] h1.page-title', 'Статьи баланса');
+        self::assertSelectorNotExists('[data-balance-root] table');
+        $raw = $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props');
+        self::assertNotNull($raw);
+        $leaf = json_decode($raw, true, flags: JSON_THROW_ON_ERROR)['items'][0];
+        self::assertSame($category->getId(), $leaf['id']);
+        foreach (['1', '0'] as $archive) {
+            $client->request('POST', $leaf['actions']['archiveUrl'], [
+                '_token' => $leaf['actions']['archiveToken'],
+                'archive' => $archive,
+            ]);
+            self::assertResponseRedirects('/balance/structure/');
+            self::assertSame('1' === $archive, $this->em()->getConnection()->fetchOne(
+                'SELECT is_archived FROM balance_articles WHERE company_id = ? AND id = ?',
+                [$company->getId(), $leaf['id']],
+            ));
+        }
     }
 }
