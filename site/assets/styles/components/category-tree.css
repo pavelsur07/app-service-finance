@@ -56,6 +56,7 @@ button.vf-cat-toggle:focus-visible{outline:2px solid var(--vf-primary);outline-o
 .vf-cat-empty h2{margin:0 0 4px;font-size:18px}
 .vf-cat-empty p{max-width:480px;color:var(--vf-text-muted)}
 
+@media (min-width:1280px){.vf-cat-compact-kind{display:none}}
 @media (max-width:1279.98px){.vf-cat-table th:nth-child(3),.vf-cat-table td:nth-child(3){display:none}}
 @media (max-width:1023.98px){.vf-cat-table th:nth-child(5),.vf-cat-table td:nth-child(5){display:none}}
 @media (max-width:767.98px){

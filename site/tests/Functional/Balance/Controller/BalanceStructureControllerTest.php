@@ -7,9 +7,11 @@ namespace App\Tests\Functional\Balance\Controller;
 use App\Balance\Entity\BalanceCategory;
 use App\Balance\Enum\BalanceCategoryType;
 use App\Company\Entity\Company;
+use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
 use App\Tests\Builders\Balance\BalanceCategoryBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -27,8 +29,52 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $client->request('GET', '/balance/structure/');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('body', 'Оборотные активы');
+        $raw = $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props');
+        self::assertNotNull($raw);
+        $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($company->getId(), $props['companyId']);
+        self::assertSame('/balance/structure/new', $props['newUrl']);
+        self::assertCount(34, $props['items']);
+        self::assertContains('Оборотные активы', array_column($props['items'], 'name'));
+        $root = $props['items'][0];
+        self::assertNull($root['parentId']);
+        self::assertSame($root['id'], $props['items'][1]['parentId']);
+        self::assertSame('/balance/articles/'.$root['id'].'/card', $root['cardUrl']);
+        self::assertFalse($root['archived']);
+        $client->request('POST', $props['moveUrl'], [
+            '_token' => $root['actions']['moveToken'],
+            'category_id' => $root['id'],
+            'direction' => 'down',
+        ]);
+        self::assertResponseRedirects('/balance/structure/');
         self::assertSame(34, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id = ?', [$company->getId()]));
+    }
+
+    public function testMemberCannotManageStructure(): void
+    {
+        $client = static::createClient();
+        $company = $this->loginOwner($client);
+        $user = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('reader@example.test')->build();
+        $role = new CompanyRole(Uuid::uuid7()->toString(), 'Финансы', ['finance' => 'read'], $company);
+        $member = CompanyMemberBuilder::aMember()->withCompany($company)->withUser($user)->withAccessRole($role)->build();
+        foreach ([$user, $role, $member] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $crawler = $client->request('GET', '/balance/structure/');
+        self::assertResponseIsSuccessful();
+        $raw = $crawler->filter('[data-island="balance-structure"]')->attr('data-props');
+        self::assertNotNull($raw);
+        $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
+        self::assertNull($props['newUrl']);
+        self::assertNull($props['moveUrl']);
+        self::assertNotEmpty($props['items']);
+        foreach ($props['items'] as $item) {
+            self::assertNull($item['actions']);
+        }
     }
 
     public function testCreatePersistsSubmittedCategory(): void
@@ -212,7 +258,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         return $company;
     }
 
-    public function testIndex(): void
+    public function testIndexProvidesArchiveAndRestoreActions(): void
     {
         $client = static::createClient();
         $container = static::getContainer();
@@ -237,6 +283,21 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $client->request('GET', '/balance/structure/');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root] h1.page-title', 'Статьи баланса');
+        self::assertSelectorNotExists('[data-balance-root] table');
+        $raw = $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props');
+        self::assertNotNull($raw);
+        $leaf = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR)['items'][0];
+        self::assertSame($category->getId(), $leaf['id']);
+        foreach (['1', '0'] as $archive) {
+            $client->request('POST', $leaf['actions']['archiveUrl'], [
+                '_token' => $leaf['actions']['archiveToken'],
+                'archive' => $archive,
+            ]);
+            self::assertResponseRedirects('/balance/structure/');
+            self::assertSame('1' === $archive, $this->em()->getConnection()->fetchOne(
+                'SELECT is_archived FROM balance_articles WHERE company_id = ? AND id = ?',
+                [$company->getId(), $leaf['id']],
+            ));
+        }
     }
 }
