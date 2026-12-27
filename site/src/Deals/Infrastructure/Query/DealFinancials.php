@@ -231,21 +231,23 @@ final readonly class DealFinancials
         // План относится к выполненному объёму. Корректировки меняют выручку, затраты остаются на акте.
         $sql .= <<<SQL
             , events AS (
-                SELECT deal_id,recognized_at AS day,number,finance_id,cost_document_id,gross-vat AS net,sale_cost AS expense,false AS correction
+                SELECT id AS event_id,deal_id,signed_at,recognized_at AS day,number,finance_id,cost_document_id,gross-vat AS net,sale_cost AS expense,false AS correction
                 FROM documents WHERE in_period
                 UNION ALL
-                SELECT c.deal_id,c.signed_at,c.number,c.finance_id,NULL,c.gross-c.vat,0.00,true
+                SELECT c.id,c.deal_id,c.signed_at,c.signed_at,c.number,c.finance_id,NULL,c.gross-c.vat,0.00,true
                 FROM deal_corrections c JOIN target t ON t.id=c.deal_id
                 WHERE c.company_id=:company AND c.signed_at BETWEEN :start AND :day
             ), selected AS (
-                SELECT f.*,coalesce(f.{$key}::text,'none') AS bucket_id
-                FROM filtered f WHERE EXISTS (SELECT 1 FROM events e WHERE e.deal_id=f.id)
-                  AND (CAST(:bucket AS text) IS NULL OR coalesce(f.{$dimension}::text,'none')=:bucket)
+                SELECT f.*,coalesce(f.{$key}::text,'none') AS bucket_id,
+                    CASE WHEN activity.has_sale THEN f.period_plan ELSE 0.00 END AS comparable_plan
+                FROM filtered f JOIN (SELECT deal_id,bool_or(NOT correction) AS has_sale FROM events GROUP BY deal_id) activity
+                  ON activity.deal_id=f.id
+                WHERE (CAST(:bucket AS text) IS NULL OR coalesce(f.{$dimension}::text,'none')=:bucket)
             ), grouped AS (
                 SELECT bucket_id AS key,count(*) AS deals,count(*) FILTER (WHERE profit<0) AS losses,
                     count(*) FILTER (WHERE preliminary) AS preliminary,
-                    count(*) FILTER (WHERE period_plan IS NULL) AS missing,
-                    CASE WHEN count(*)=count(period_plan) THEN sum(period_plan) END AS plan,
+                    count(*) FILTER (WHERE comparable_plan IS NULL) AS missing,
+                    CASE WHEN count(*)=count(comparable_plan) THEN sum(comparable_plan) END AS plan,
                     coalesce(sum(revenue),0.00) AS revenue,coalesce(sum(cost),0.00) AS cost,
                     coalesce(sum(profit),0.00) AS profit,
                     round(100*sum(profit)/nullif(greatest(sum(revenue),0),0),2) AS margin
@@ -262,9 +264,9 @@ final readonly class DealFinancials
             SELECT r.*,d.number,d.counterparty_id,
                 CASE WHEN r.key IS NULL THEN (SELECT jsonb_agg(m ORDER BY month) FROM months m) END AS months,
                 CASE WHEN d.id IS NOT NULL THEN (
-                    SELECT jsonb_agg(jsonb_build_object('number',e.number,'day',e.day,'financeId',e.finance_id,
+                    SELECT jsonb_agg(jsonb_build_object('id',e.event_id,'signedAt',e.signed_at,'number',e.number,'day',e.day,'financeId',e.finance_id,
                         'costId',e.cost_document_id,'correction',e.correction,'revenue',e.net::text,'cost',e.expense::text)
-                        ORDER BY e.day,e.finance_id) FROM events e WHERE e.deal_id=d.id
+                        ORDER BY e.day,e.event_id) FROM events e WHERE e.deal_id=d.id
                 ) END AS documents
             FROM ranked r LEFT JOIN selected d ON CAST(:detail AS integer)=1 AND d.id::text=r.key
             WHERE r.key IS NULL OR (rn>:off AND rn<=:last) ORDER BY rn

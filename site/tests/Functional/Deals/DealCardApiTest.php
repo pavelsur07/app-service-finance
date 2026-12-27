@@ -44,10 +44,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class DealCardApiTest extends WebTestCaseBase
 {
-    private function loginMember(AccessLevel $access): void
+    private function loginMember(AccessLevel $access, bool $finance = false): void
     {
         $member = UserBuilder::aUser()->withIndex(9590)->withRoles(['ROLE_COMPANY_USER'])->build();
-        $role = new CompanyRole('77777777-7777-4777-8777-777777779589', 'Чтение сделок', [Module::DEALS->value => $access->value], $this->company);
+        $role = new CompanyRole('77777777-7777-4777-8777-777777779589', 'Чтение сделок', [Module::DEALS->value => $access->value] + ($finance ? [Module::FINANCE->value => AccessLevel::READ->value] : []), $this->company);
         $membership = CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withStatus(CompanyMember::STATUS_ACTIVE)->withAccessRole($role)->build();
         foreach ([$member, $role, $membership] as $entity) {
             $this->em()->persist($entity);
@@ -188,6 +188,8 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         $this->em()->flush();
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $original = $this->deal;
+        $firstCorrection = [];
         foreach ([$this->deal, $other] as $i => $deal) {
             $this->deal = $deal;
             $day = $i ? '2026-03-10' : '2026-02-01';
@@ -200,6 +202,9 @@ final class DealCardApiTest extends WebTestCaseBase
             }
             $this->call('POST', '/confirm');
             $this->call('POST', '/sales', ['requestId' => $sale = Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => 'А-'.$i, 'signedAt' => $day, 'recognizedAt' => $day, 'taxDate' => $day, 'dueDate' => $day, 'categoryId' => $income->getId(), 'gross' => $price, 'expenseCategoryId' => $expense->getId(), 'confirmedCost' => $cost]);
+            if (0 === $i) {
+                $firstCorrection = ['saleId' => $sale, 'lineAmounts' => [$line => '12.20']];
+            }
         }
         $this->call('POST', '/corrections', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $sale, 'number' => 'К', 'signedAt' => '2026-04-01', 'reason' => 'Скидка', 'increase' => false, 'lineAmounts' => [$line => '24.40']]);
         $get = function (string $query): array {
@@ -230,7 +235,8 @@ final class DealCardApiTest extends WebTestCaseBase
         $april = $get('deal&from=2026-04-01');
         self::assertSame('-20.00', $april['totals']['profit']);
         self::assertNull($april['totals']['margin']);
-        self::assertNull($april['totals']['plan']);
+        self::assertSame(['0.00', '-20.00', '0.00', 0], [$april['totals']['plan'], $april['totals']['plannedProfit'], $april['totals']['variance'], $april['totals']['missing']]);
+        self::assertSame('2026-04-01', $april['items'][0]['documents'][0]['signedAt']);
         self::assertSame(['К'], array_column($april['items'][0]['documents'], 'number'));
         self::assertSame(0, $get('deal&asOf=2026-01-01')['total']);
         $this->call('POST', '/amendments', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС', 'signedAt' => '2026-05-01', 'reason' => 'Смена', 'version' => 1, 'changes' => ['managerId' => '']]);
@@ -239,6 +245,18 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->client->request('GET', '/api/deals/financials?groupBy=bogus');
         self::assertResponseStatusCodeSame(422);
         $this->call('GET', '/financials?groupBy=customer', null, 422);
+        self::assertContains($this->owner->getEmail(), array_column($get('manager&asOf=2026-04-30')['items'], 'label'));
+        $this->deal = $original;
+        $this->call('POST', '/corrections', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'К-2', 'signedAt' => '2026-03-20', 'reason' => 'Скидка', 'increase' => false] + $firstCorrection);
+        $march = $get('customer&from=2026-03-01&asOf=2026-03-31')['totals'];
+        self::assertSame(['200.00', '90.00', '110.00', '20.00'], [$march['plan'], $march['plannedProfit'], $march['profit'], $march['variance']]);
+        $company = $this->em()->getReference(Company::class, $companyId);
+        self::assertInstanceOf(Company::class, $company);
+        $this->company = $company;
+        $this->loginMember(AccessLevel::READ, true);
+        $reader = $get('manager&asOf=2026-04-30');
+        self::assertCount(2, $reader['items']);
+        self::assertNotContains($this->owner->getEmail(), array_column($reader['items'], 'label'));
     }
 
     public function testInputVatStaysInCostUntilDeductionIsConfirmed(): void
@@ -1603,6 +1621,12 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', ['termsVersion' => 0] + $next, 409);
         $this->call('POST', '/sales', ['termsVersion' => 2] + $next);
         self::assertSame('300.00', $this->call('GET', '/financials')['summary']['revenue']);
+        $this->client->request('GET', '/api/deals/financials?groupBy=deal');
+        self::assertResponseIsSuccessful();
+        $analytics = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame(1, $analytics['totals']['missing']);
+        self::assertNull($analytics['totals']['plan']);
+        self::assertCount(2, $analytics['items'][0]['documents']);
         $this->call('POST', '/amendments', ['version' => 2, 'signedAt' => '2026-03-11', 'requestId' => Uuid::uuid7()->toString()] + $request, 422);
     }
 

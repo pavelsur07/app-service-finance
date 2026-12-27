@@ -23,7 +23,9 @@ interface Indicators extends Result {
 interface Basis {
     number: string;
     day: string;
-    financeId: string;
+    id: string;
+    signedAt: string;
+    financeId: string | null;
     costId: string | null;
     correction: boolean;
     revenue: string;
@@ -43,31 +45,38 @@ export interface ProfitReport {
     })[];
 }
 
-function Money({ value }: { value: string | null }): JSX.Element {
+interface MoneyProps { value: string | null }
+interface DocumentsProps { rows: Basis[] }
+
+function Money({ value }: MoneyProps): JSX.Element {
     return value == null ? <>—</> : <Amount value={value} />;
 }
 
-function Documents({ rows }: { rows: Basis[] }): JSX.Element {
+function Documents({ rows }: DocumentsProps): JSX.Element {
     return <details className="mt-1">
         <summary>Документы ({rows.length})</summary>
-        {rows.map(row => <div key={row.financeId} className="mt-2 text-wrap">
-            <a href={'/documents/' + row.financeId} target="_blank" rel="noreferrer">
-                {row.correction ? 'Корректировка' : 'Реализация'} № {row.number} от {formatDateRu(row.day)}
-            </a>
-            <div>Выручка <Money value={row.revenue} /></div>
-            {!row.correction && <div>
-                {row.costId ? <a href={'/documents/' + row.costId} target="_blank" rel="noreferrer">Документ затрат</a> : 'Затраты'} · <Money value={row.cost} />
-            </div>}
-        </div>)}
+        {rows.map(row => {
+            const label = (row.correction ? 'Корректировка' : 'Реализация') + ' № ' + row.number + ' от ' + formatDateRu(row.signedAt);
+            return <div key={row.id} className="mt-2 text-wrap">
+                {row.financeId ? <a href={'/documents/' + row.financeId} target="_blank" rel="noreferrer">{label}</a> : label}
+                {row.signedAt !== row.day && <div>Признано {formatDateRu(row.day)}</div>}
+                <div>Выручка <Money value={row.revenue} /></div>
+                {!row.correction && <div>
+                    {row.costId ? <a href={'/documents/' + row.costId} target="_blank" rel="noreferrer">Документ затрат</a> : 'Затраты'} · <Money value={row.cost} />
+                </div>}
+            </div>;
+        })}
     </details>;
 }
 
-export function Profitability({ report, detail, open, from }: {
+interface ProfitabilityProps {
     report: ProfitReport;
     detail: boolean;
     open: (key: string, label: string) => void;
     from: string | null;
-}): JSX.Element {
+}
+
+export function Profitability({ report, detail, open, from }: ProfitabilityProps): JSX.Element {
     const { totals, items, months, asOf } = report;
     return <>
         <h3>Валовая прибыль {from ? 'с ' + formatDateRu(from) : 'с начала учёта'} по {formatDateRu(asOf)}</h3>
