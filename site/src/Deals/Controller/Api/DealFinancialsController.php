@@ -29,7 +29,9 @@ final class DealFinancialsController extends AbstractController
     {
         $companyId = (string) $active->getActiveCompany()->getId();
         if (null === $id) {
-            return $this->json($query->report($companyId, $request));
+            $showMembers = $this->isGranted(ModuleAccess::FINANCE_WRITE) && $this->isGranted(ModuleAccess::DEALS_WRITE);
+
+            return $this->json($query->report($companyId, $request, showMembers: $showMembers));
         }
         $result = $query->card($companyId, $id, $request);
         if (null === $result['summary']) {

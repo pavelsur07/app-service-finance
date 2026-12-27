@@ -3842,6 +3842,13 @@ export interface components {
              * @enum {string}
              */
             rate: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
+            /**
+             * @default
+             * @enum {string}
+             */
+            groupBy: "" | "deal" | "customer" | "manager" | "project" | "center";
+            /** @default null */
+            bucket: string | null;
         };
         AddItemRequest: {
             /**
@@ -10970,6 +10977,8 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 rate?: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
+                groupBy?: "" | "deal" | "customer" | "manager" | "project" | "center";
+                bucket?: string | null;
             };
             header?: never;
             path?: never;
@@ -10999,6 +11008,8 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 rate?: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
+                groupBy?: "" | "deal" | "customer" | "manager" | "project" | "center";
+                bucket?: string | null;
             };
             header?: never;
             path: {
