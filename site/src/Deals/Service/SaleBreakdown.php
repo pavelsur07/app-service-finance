@@ -27,7 +27,26 @@ final readonly class SaleBreakdown
                 throw new InvalidDealState('Подписано дополнительное соглашение. Обновите карточку и проверьте условия акта.');
             }
             if (min($request->recognizedAt, $request->signedAt, $request->taxDate) < $amendment['signed_at']) {
-                throw new ValidationFailed('Новые условия не действовали на дату акта. Проверьте даты документа.');
+                $selected = ($request->quantities ?? []) + ($request->lineAmounts ?? []);
+                $later = $this->db->fetchAllAssociative(<<<'SQL'
+                    SELECT signed_at,request->'remainingAmounts' AS amounts,before_state->'terms' AS terms
+                    FROM deal_amendments WHERE company_id=? AND deal_id=? AND signed_at>? ORDER BY version
+                    SQL, [...$args, min($request->recognizedAt, $request->signedAt, $request->taxDate)]);
+                foreach ($later as $entry) {
+                    $prices = json_decode($entry['amounts'], true, 512, \JSON_THROW_ON_ERROR);
+                    if ($prices && (!$selected || array_intersect_key($prices, $selected))) {
+                        throw new ValidationFailed('Новая стоимость позиции не действовала на дату акта. Проверьте даты документа.');
+                    }
+                }
+                foreach ($later as $entry) {
+                    if ($entry['signed_at'] > $request->recognizedAt) {
+                        $terms = json_decode($entry['terms'], true, 512, \JSON_THROW_ON_ERROR);
+                        if ($request->projectId !== ($terms['project_id'] ?? null) || $request->centerId !== ($terms['center_id'] ?? null)) {
+                            throw new ValidationFailed('Проверьте проект и ЦФО на дату признания.');
+                        }
+                        break;
+                    }
+                }
             }
         }
         $partial = null !== $request->quantities || null !== $request->lineAmounts;

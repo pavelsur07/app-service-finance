@@ -32,6 +32,8 @@ final class Version20261227070000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        // Не допускаем первую запись между проверкой и удалением таблицы.
+        $this->connection->executeStatement('LOCK TABLE deal_amendments IN ACCESS EXCLUSIVE MODE');
         $this->abortIf((bool) $this->connection->fetchOne('SELECT 1 FROM deal_amendments LIMIT 1'), 'Есть история дополнительных соглашений.');
         $this->addSql('DROP TABLE deal_amendments');
     }

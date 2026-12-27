@@ -232,7 +232,17 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
             <input type="checkbox" className="form-check-input" checked={split} onChange={event => setSplit(event.target.checked)} />
             <span className="form-check-label">Частичная реализация по позициям</span>
         </label>}
-        {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save} extra={{ ...(data.amendments.length ? { termsVersion: t?.version ?? 0 } : {}), projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
+        {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save}
+            serialize={values => {
+                const day = String(values.get('recognizedAt'));
+                let terms = t;
+                for (const entry of data.amendments) {
+                    if (entry.signed_at <= day) break;
+                    terms = entry.previous.terms;
+                }
+                return { ...financialBody(values), ...(data.amendments.length ? { termsVersion: t?.version ?? 0 } : {}),
+                    projectId: terms?.project_id ?? null, centerId: terms?.center_id ?? null };
+            }}>
             <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Вручную <Money value={card.total_direct_cost} /> · Из ОПиУ <Money value={s.allocated_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
             {partial && <SaleFields card={card} data={data} />}
             <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
@@ -453,6 +463,10 @@ function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> & { data
         ? formatDateRu(value) : options[key]?.find(o => o.id === value)?.name ?? value;
     const fields = contractFields.map(([key, column, label]) => {
         const value = t?.[column];
+        if (key === 'paymentTerms' || key === 'comment') return <label key={key} className="col-12 col-md-6">
+            <span className="form-label">{label}</span>
+            <textarea className="form-control" rows={3} name={(draft ? '' : 'changes.') + key} defaultValue={value ?? ''} />
+        </label>;
         const list = options[key];
         const missing = list && value && !list.some(o => o.id === value);
         return <Field key={key} label={label} name={(draft ? '' : 'changes.') + key} date={key === 'plannedDate'}
@@ -475,7 +489,7 @@ function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> & { data
         <h3>Договор № {t?.contract_number ?? '—'} {t?.contract_date && 'от ' + formatDateRu(t.contract_date)}</h3>
         <Metrics entries={[['Стоимость с НДС', s.gross], ['Не выполнено', s.unrealized], ['Аванс', s.advance]]} />
         <dl className="row">{contractFields.map(([key, column, label]) => <div key={key} className="col-12 col-md-4">
-            <dt className="text-secondary fw-normal">{label}</dt><dd>{display(key, t?.[column])}</dd>
+            <dt className="text-secondary fw-normal">{label}</dt><dd>{display(key, t?.[column]).split(/\r?\n/).map((line, i) => <span key={i}>{i > 0 && <br />}{line}</span>)}</dd>
         </div>)}</dl>
         {excess !== '0.00' && <p className="alert alert-warning">Оплачено сверх договора на <Money value={excess} />. Аванс сохранён. Оформите возврат отдельно на вкладке «Деньги».</p>}
         {amendments.length > 0 && data.schedule.some(row => row.calendar && !['CANCELED','PAID'].includes(row.calendar.status)) &&

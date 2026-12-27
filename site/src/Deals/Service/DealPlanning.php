@@ -156,8 +156,11 @@ final readonly class DealPlanning
         $changed = false;
         foreach ($fields as $key => $column) {
             $old = $previous[$column] ?? null;
-            $value = array_key_exists($key, $request->changes) ? trim($request->changes[$key] ?? '') : $old;
-            $values[$key] = '' === $value ? null : $value;
+            $values[$key] = $old;
+            if (array_key_exists($key, $request->changes)) {
+                $value = trim($request->changes[$key] ?? '');
+                $values[$key] = '' === $value ? null : $value;
+            }
             $changed = $changed || $values[$key] !== $old;
         }
         $terms = new TermsRequest($request->version, $previous['contract_number'] ?? null, $previous['contract_date'] ?? null, ...$values);
@@ -171,6 +174,7 @@ final readonly class DealPlanning
         $protected = $this->reprice($deal, $request);
         $this->save($deal, $actor, $terms);
         $after = $this->snapshot($deal, $this->terms($companyId, $dealId)) + ['protectedSales' => $protected];
+        $deal->setUpdatedAt(new \DateTimeImmutable());
         $this->history->append($companyId, $dealId, $actor, $payload, $before, $after);
     }
 
@@ -257,13 +261,15 @@ final readonly class DealPlanning
         $id = (string) $deal->getId();
 
         if ($request instanceof TermsRequest) {
-            if ((null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
-                || (null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
-                || (null !== $request->centerId && (null === $request->projectId || !$this->centers->isProjectAllowed($companyId, $request->projectId, $request->centerId)))) {
-                throw new ValidationFailed('Проверьте менеджера, проект и ЦФО компании.');
-            }
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
+            $managerChanged = !$deal->isConfirmed() || $request->managerId !== ($previous['manager_id'] ?? null);
+            $pairChanged = !$deal->isConfirmed() || $request->projectId !== ($previous['project_id'] ?? null) || $request->centerId !== ($previous['center_id'] ?? null);
+            if (($managerChanged && null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
+                || ($pairChanged && null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
+                || ($pairChanged && null !== $request->centerId && (null === $request->projectId || !$this->centers->isProjectAllowed($companyId, $request->projectId, $request->centerId)))) {
+                throw new ValidationFailed('Проверьте менеджера, проект и ЦФО компании.');
+            }
             $version = (int) ($previous['version'] ?? 0);
             $data = $this->termsData($request);
             if ($version !== $request->version) {

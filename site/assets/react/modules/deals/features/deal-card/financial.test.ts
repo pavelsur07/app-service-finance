@@ -105,3 +105,8 @@ it('не включает нераспределённую оплату и су�
     const { excessAdvance } = await import('./financial');
     expect(excessAdvance({ received: '210.12', unallocated: '60.00', refund_due: '10.00', gross: '150.00', adjustment: '-10.00' })).toBe('0.12');
 });
+
+it('сохраняет пробелы и переносы строк нетронутых условий договора', async () => {
+    const { amendmentBody } = await import('./financial');
+    expect(amendmentBody([['changes.paymentTerms', ' Аванс\nОстаток ']], { paymentTerms: ' Аванс\r\nОстаток ' }, {})).toEqual({});
+});

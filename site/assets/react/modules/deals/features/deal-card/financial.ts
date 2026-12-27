@@ -246,7 +246,8 @@ export function amendmentBody(values: Iterable<[string, FormDataEntryValue]>, pr
         const [group, id] = key.split('.');
         const value = String(raw).trim();
         if (group === 'changes') {
-            if (value !== (previous[id] ?? '')) changes[id] = value;
+            const original = (previous[id] ?? '').replace(/\r\n?/g, '\n');
+            if (value !== original.trim()) changes[id] = value;
         } else if (group === 'remainingAmounts') {
             if (value) {
                 remainingAmounts[id] = toDecimal(value);

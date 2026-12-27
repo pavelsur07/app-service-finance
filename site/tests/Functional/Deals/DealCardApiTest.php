@@ -1463,12 +1463,15 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/items', ['requestId' => $line = Uuid::uuid7()->toString(), 'name' => 'Сервис', 'kind' => 'service', 'qty' => '1', 'price' => '200', 'vatMode' => 'extra', 'vatRate' => 22]);
         $this->call('POST', '/confirm');
         $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId()]);
+        $this->em()->getConnection()->insert('deal_terms', ['company_id' => $companyId, 'deal_id' => self::DEAL, 'manager_id' => self::UNKNOWN, 'comment' => '', 'version' => 1]);
         $before = $this->call('GET', '/financials');
-        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-2', 'remainingAmounts' => [$line => '122'], 'expectedRemaining' => [$line => '244.00'], 'signedAt' => '2026-02-01', 'reason' => 'Скидка', 'version' => 0];
+        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-2', 'remainingAmounts' => [$line => '122'], 'expectedRemaining' => [$line => '244.00'], 'signedAt' => '2026-02-01', 'reason' => 'Скидка', 'version' => 1];
         $this->call('POST', '/amendments', $request);
         $this->call('POST', '/amendments', $request);
         $after = $this->call('GET', '/financials');
         self::assertSame($before['payments'], $after['payments']);
+        self::assertSame('', $after['terms']['comment']);
+        self::assertSame(self::UNKNOWN, $after['terms']['manager_id']);
         self::assertSame('244.00', $after['summary']['advance']);
         self::assertSame('44.00', $after['summary']['advance_vat']);
         self::assertSame('122.00', $after['summary']['gross']);
@@ -1494,8 +1497,12 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/confirm');
         $first = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-01-15', 'recognizedAt' => '2026-01-15', 'taxDate' => '2026-01-15', 'dueDate' => '2026-01-31', 'categoryId' => $category->getId(), 'gross' => '122.00', 'quantities' => [$line => '1']];
         $this->call('POST', '/sales', $first);
+        $this->call('POST', '/amendments', ['requestId' => Uuid::uuid7()->toString(), 'version' => 0, 'number' => 'Срок', 'reason' => 'Перенос', 'signedAt' => '2026-02-01', 'changes' => ['plannedDate' => '2026-03-01']]);
+        $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $first['requestId'], 'reason' => 'Уточнение']);
+        $first = ['termsVersion' => 1, 'requestId' => Uuid::uuid7()->toString()] + $first;
+        $this->call('POST', '/sales', $first);
         $before = $this->call('GET', '/financials');
-        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-01', 'remainingAmounts' => [$line => '244'], 'expectedRemaining' => [$line => '122.00'], 'signedAt' => '2026-02-01', 'reason' => 'Перенос', 'version' => 0, 'changes' => ['plannedDate' => '2026-03-10']];
+        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-01', 'remainingAmounts' => [$line => '244'], 'expectedRemaining' => [$line => '122.00'], 'signedAt' => '2026-02-01', 'reason' => 'Перенос', 'version' => 1, 'changes' => ['plannedDate' => '2026-03-10']];
         $db->update('companies', ['finance_lock_before' => '2026-02-02'], ['id' => $companyId]);
         $this->call('POST', '/amendments', $request, 422);
         $db->update('companies', ['finance_lock_before' => '2026-02-01'], ['id' => $companyId]);
@@ -1505,7 +1512,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', $first);
         $after = $this->call('GET', '/financials');
         self::assertSame($before['sales'], $after['sales']);
-        self::assertSame(1, $after['terms']['version']);
+        self::assertSame(2, $after['terms']['version']);
         $past = $this->call('GET', '/financials?asOf=2026-01-31');
         self::assertNull($past['terms']);
         self::assertSame('244.00', $past['summary']['gross']);
@@ -1516,13 +1523,15 @@ final class DealCardApiTest extends WebTestCaseBase
             self::assertSame($before['summary'][$name], $after['summary'][$name]);
         }
         $db->update('companies', ['finance_lock_before' => null], ['id' => $companyId]);
-        $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $after['sales'][0]['id'], 'reason' => 'Отмена'], 422);
+        $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $first['requestId'], 'reason' => 'Отмена'], 422);
         $next = ['gross' => '244.00', 'requestId' => Uuid::uuid7()->toString(), 'number' => '2', 'signedAt' => '2026-03-10', 'recognizedAt' => '2026-03-10', 'taxDate' => '2026-03-10', 'dueDate' => '2026-04-01'] + $first;
+        unset($next['termsVersion']);
         $this->call('POST', '/sales', $next, 409);
+        $this->call('POST', '/sales', ['termsVersion' => 2, 'signedAt' => '2026-01-30'] + $next, 422);
         $this->call('POST', '/sales', ['termsVersion' => 0] + $next, 409);
-        $this->call('POST', '/sales', ['termsVersion' => 1] + $next);
+        $this->call('POST', '/sales', ['termsVersion' => 2] + $next);
         self::assertSame('300.00', $this->call('GET', '/financials')['summary']['revenue']);
-        $this->call('POST', '/amendments', ['version' => 1, 'signedAt' => '2026-03-11', 'requestId' => Uuid::uuid7()->toString()] + $request, 422);
+        $this->call('POST', '/amendments', ['version' => 2, 'signedAt' => '2026-03-11', 'requestId' => Uuid::uuid7()->toString()] + $request, 422);
     }
 
     public function testSignedAmendmentsKeepVersionsAndDoNotCreateRevenue(): void
