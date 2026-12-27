@@ -161,6 +161,9 @@ final class CashFileImportService
                         $current = $job->getOptions();
                         $current['creation_conflicts']['r'.$item['rowNumber']] = 'Данные строки изменились после предпросмотра';
                         $job->setOptions($current);
+                        if ($importLog) {
+                            $this->importLogger->incSkipped($importLog);
+                        }
                         continue;
                     }
 
@@ -214,6 +217,9 @@ final class CashFileImportService
                     );
                     $transaction->setDedupeHash($dedupeHash);
                     $transaction->setImportSource(self::IMPORT_SOURCE);
+                    if ($importLog) {
+                        $transaction->attachImport($importLog->getId());
+                    }
                     $transaction->setDocNumber($docNumber);
                     $transaction->setDescription($description);
                     $transaction->setCardPayment($this->cardPurchasePayeePolicy->extract($description, $direction));

@@ -15,7 +15,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  */
 #[OA\Schema(schema: 'CashAutoRuleFormRequest', required: ['values'], properties: [
     new OA\Property(property: 'rule_id', description: 'Правило для правки; нет — новое правило', type: 'string', format: 'uuid', nullable: true),
-    new OA\Property(property: 'draft_id', description: 'Сохранение нового правила: draft_id из ответа проверки', type: 'string', format: 'uuid', nullable: true),
+    new OA\Property(property: 'draft_id', description: 'Новое правило: в проверке — ID назначения (fromBatch), в сохранении — draft_id из ответа проверки', type: 'string', format: 'uuid', nullable: true),
     new OA\Property(property: 'confirmation', description: 'Сохранение: подпись из ответа проверки', type: 'string', nullable: true),
     new OA\Property(property: 'values', ref: new Model(type: CashAutoRuleFormValues::class)),
 ])]

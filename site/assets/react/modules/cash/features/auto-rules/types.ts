@@ -61,6 +61,8 @@ export interface FormPageProps extends AutoRulesBaseProps {
         candidate?: string;
         /** new: операция-источник. */
         fromTransaction?: string;
+        /** new: подтверждённое назначение статьи пакетом. */
+        fromBatch?: string;
         /** edit: id поиска фразы-исключения. */
         exclusion?: string;
     };

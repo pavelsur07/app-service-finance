@@ -149,6 +149,8 @@ final readonly class ApplyCashFileDescriptionsAction
         $current = $job->getOptions();
         $job->getImportLog()?->setErrorsCount($summary['invalid']);
         $job->getImportLog()?->setSkippedDuplicates($summary['unchanged'] + $alreadyPresent);
+        $job->getImportLog()?->setMatchedCount($summary['update_description']);
+        $job->getImportLog()?->setSkippedCount($summary['conflict'] + count($creationConflicts));
         $current['description_summary'] = $summary;
         $current['description_skipped_by_user'] = $summary['update_description'] - count(array_unique($selected));
         $current['creation_conflicts'] = $creationConflicts;

@@ -10,6 +10,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Infrastructure\Query\CashAssignmentBatchStore;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\Company;
 use App\Shared\Entity\AuditLog;
@@ -26,6 +27,7 @@ final readonly class SaveCashTransactionAutoRuleAction
         private CashAutoRuleConfirmation $confirmation,
         private CashTransactionAutoRuleTargetValidator $targetValidator,
         private CashflowCategoryRepository $categories,
+        private CashAssignmentBatchStore $batches,
     ) {
     }
 
@@ -71,7 +73,9 @@ final readonly class SaveCashTransactionAutoRuleAction
                 'SELECT id, revision, CASE WHEN is_active THEN revision END AS active_revision FROM cash_transaction_auto_rule WHERE company_id = ? ORDER BY id FOR UPDATE',
                 [$companyId],
             );
-            if (false !== $db->fetchOne(
+            // Квитанция удалённого правила — не повтор: у правила из назначения ID и подпись те же, что в прошлый раз.
+            $exists = \in_array($ruleId, array_column($rows, 'id'), true);
+            if ((null !== $original || $exists) && false !== $db->fetchOne(
                 "SELECT id FROM audit_log WHERE company_id = ? AND entity_class = ? AND entity_id = ? AND actor_user_id = ? AND diff::jsonb ->> 'ruleConfirmation' = ? LIMIT 1",
                 [$companyId, CashTransactionAutoRule::class, $ruleId, $actorId, $receipt],
             )) {
@@ -104,6 +108,10 @@ final readonly class SaveCashTransactionAutoRuleAction
             }
 
             if (null === $original) {
+                // Назначение отменили после проверки; отмена ждёт ту же блокировку компании.
+                if (null !== ($this->batches->find($companyId, $actorId, $ruleId)['undone_at'] ?? null)) {
+                    return false;
+                }
                 $this->entityManager->persist($draft->recordUpdate($actorId));
             } else {
                 $original->approveDraft($draft, $actorId);
@@ -116,7 +124,7 @@ final readonly class SaveCashTransactionAutoRuleAction
             return true;
         });
         if (!$confirmed) {
-            throw new \DomainException('Набор или версия правил изменились, привязки продавцов обновились либо статья ДДС больше не подходит. Повторите проверку.');
+            throw new \DomainException('Набор или версия правил изменились, привязки продавцов обновились, назначение отменено либо статья ДДС больше не подходит. Повторите проверку.');
         }
     }
 }

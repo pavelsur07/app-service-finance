@@ -14,6 +14,8 @@ final readonly class CashAutoRuleFormQuery
         public ?string $candidate = null,
         /** Новое правило: операция-источник. */
         public ?string $fromTransaction = null,
+        /** Новое правило: подтверждённое назначение статьи пакетом. */
+        public ?string $fromBatch = null,
         /** Правка: id поиска фразы-исключения для текущей редакции. */
         public ?string $exclusion = null,
     ) {

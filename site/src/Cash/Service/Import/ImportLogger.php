@@ -39,6 +39,16 @@ final class ImportLogger
         $log->setSkippedDuplicates($log->getSkippedDuplicates() + 1);
     }
 
+    public function incMatched(ImportLog $log): void
+    {
+        $log->setMatchedCount($log->getMatchedCount() + 1);
+    }
+
+    public function incSkipped(ImportLog $log): void
+    {
+        $log->setSkippedCount($log->getSkippedCount() + 1);
+    }
+
     public function incError(ImportLog $log): void
     {
         $log->setErrorsCount($log->getErrorsCount() + 1);

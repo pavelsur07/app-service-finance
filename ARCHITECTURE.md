@@ -1928,6 +1928,16 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   операциям без мультиразбивки и перевода. Массовое подтверждение показывает число назначений
   и пропусков. Назначенная статья меняется в форме операции. Отмена использует previous и expected.
   Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
+- Фильтр `importId` оставляет операции, созданные одной загрузкой (`cash_transaction.import_log_id` → `import_log`). Связь пишут файловый импорт, 1С и `CashFacade::importBankStatementDay(…, $importLogId)`; повторная загрузка её не меняет, у ручных и прежних операций она пуста. `import_log` делит строки источника на `created_count`, `matched_count`, `skipped_duplicates`, `errors_count`, `skipped_count`.
+- `GET /api/cash/assignment-queue` (`FINANCE_READ`, `CashAssignmentQueueQuery`) — очередь разнесения по фильтрам списка, кроме `categoryId` и `onlyUnallocated`: сводка, итог загрузки, группы или строки (`tab` = `open|suggested|choice|unavailable`, `view` = `groups|rows`, `group`). Основной статус один — `CashAssignmentStatus`; у неполной разбивки считается только сумма на «Нераспределено». Группа — контрагент, направление, валюта; подгруппа — `CashPurposeKey` и предложенная статья. Предложения правил и ИИ сведены вместе, разные статьи дают `conflict`. Недоступные операции (`locked`, `parts`, `document` — есть документ ОПиУ) идут отдельными подгруппами; в ответе до 50 крупнейших подгрупп контрагента, всего — `subgroups_total`.
+- Пакетное назначение статьи (`FINANCE_WRITE`, до 500 операций без статьи; таблицы `cash_assignment_batch`, `cash_assignment_batch_item`, доступ через `CashAssignmentBatchStore`):
+  - `POST /api/cash/assignment-batches` — `PrepareCashAssignmentAction`: точный состав, исключения с причинами (`CashAssignmentObstacle`), суммы и отпечаток каждой строки. Чужая операция отклоняет весь запрос. Операции не меняются.
+  - `POST …/{id}/confirm` — `ConfirmCashAssignmentAction`: одна транзакция на весь пакет, право, период, статья, состав и отпечатки проверяются заново под блокировками. Расхождение — 409 `cash_assignment_conflict`, `fields` = ID операции → причина, ничего не записано. Повтор с тем же ключом и составом возвращает прежний результат.
+  - `POST …/{id}/undo` — `UndoCashAssignmentAction`: только последнее назначение пользователя, целиком; возвращает прежнюю статью и её источник. Останавливают правка, документ ОПиУ, новая связь, закрытый период. ИИ не назначает статью операции, назначение которой человек отменил.
+  - `GET …/last` — последнее назначение пользователя.
+  - Правило из назначения — `GET /api/cash/auto-rules/form?fromBatch={id}` (`CashAssignmentRuleDraft`): только своё подтверждённое и не отменённое назначение, иначе 404. В условия идут общие для всех операций направление, контрагент и слова назначения платежа; режим — «Отключено». `source_batch.examples` — операции того же контрагента вне статьи и признак, взял бы их черновик. ID правила = ID пакета (клиент передаёт его как `draft_id`), поэтому правило на пакет одно; `rule_id` есть в ответах пакета. Проверка принимает `draft_id` только своего пакета (отменён или правило уже есть — 404), сохранение перепроверяет отмену под блокировкой компании. Отмена назначения правило не трогает.
+- `/finance/cash-transactions/assign` (`CashAssignmentPageController`, `FINANCE_READ`; маршрут `cash_transaction_assign`) — оболочка острова `cash-assignment`, Vite entry `cash_assignment_page`. Адрес держит фильтры списка (кроме статьи), `tab`, `view`, `page`; ссылки ведут из результата импорта (`importId`) и списка операций. Props: `companyId`, `csrfToken` (`cash_api`), `canWrite`, `accounts`, `categories` (только действующие, без «Нераспределено»), `recentCategoryIds`. Ответ очереди с другим `company_id` остров не показывает. Ключ подтверждения один на открытый план: повтор после потерянного ответа идёт с ним же.
+  - Порядок блокировок: advisory-ключ компании → компания → пакет → операции по ID. Коммитят сами Action; остатки не пересчитываются.
 - JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
 
 | Маршрут | Доступ | Ответ |
@@ -1978,7 +1988,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | Страница (маршрут) | `data-page` | Props |
 |---|---|---|
 | `/cash-transaction-auto-rules/` (`cash_transaction_auto_rule_index`) | `list` | `categories` (дерево `{id,name,level,parentId}`) |
-| `/new`, `/{id}/edit` | `form` | `ruleId?`, `query: {candidate?, fromTransaction?, exclusion?}` |
+| `/new`, `/{id}/edit` | `form` | `ruleId?`, `query: {candidate?, fromTransaction?, fromBatch?, exclusion?}` |
 | `/{id}/check` | `check` | `ruleId` |
 | `/{id}/quality/{revision}/{metric}` | `quality` | `ruleId`, `revision`, `metric` |
 | `/quality`, `/quality/operations/{metric}` | `company-quality`, `coverage` | —, `metric` |
@@ -1994,7 +2004,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `GET /api/cash/auto-rules/{id}/quality/{revision}/{metric}`, `GET …/quality`, `GET …/quality/operations/{metric}` | R | качество версии и компании, операции покрытия |
 | `GET /api/cash/auto-rules/candidates` | R | строгие, проверенные кандидаты, предложения ИИ, поиски фраз |
 | `POST …/candidates/dismiss`, `POST …/candidates/phrases` | W | отклонение кандидата (идемпотентно), запрос поиска фразы или исключения |
-| `GET /api/cash/auto-rules/form` | R | значения формы: `id`, `candidate`, `fromTransaction`, `exclusion` |
+| `GET /api/cash/auto-rules/form` | R | значения формы: `id`, `candidate`, `fromTransaction`, `fromBatch`, `exclusion` |
 | `POST …/preview` → `POST …/save` | W | проверка и подпись `confirmation`; сохранение только с подписью, повтор — тот же результат |
 | `POST /api/cash/auto-rules/{id}/disable`, `DELETE /api/cash/auto-rules/{id}` | W | отключение, удаление с аудитом |
 | `GET …/merchant-aliases`; `POST …/merchant-aliases/preview`, `…/link`, `…/unlink` | R; W | справочник продавцов и его изменения |
@@ -2054,7 +2064,7 @@ finishStatementImportLog(string $companyId, string $importLogId, StatementImport
 // Только снятие lease, когда EM закрыт сбоем
 abandonStatementImportLog(string $importLogId): void
 // Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
-importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day): BankStatementDayResult
+importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day, ?string $importLogId = null): BankStatementDayResult
 findStatementMovements(string $companyId, string $source, array $externalIds): array
 
 // Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
@@ -2923,6 +2933,7 @@ enum CounterpartyDisplayNameSource: string
 - POST /api/deals/{id}/charges/deduction подтверждает вычет до проведения в открытом периоде. При наличии проведения сначала требуется отмена. Журнал Finance отмечает управляемые документы полем dealManaged.
 - Отмена выручки относится к дате реализации, снятие долга — к более поздней из дат реализации и последнего зачёта, включая уже отменённые зачёты. Без категории ДДС подтверждение создания ОПиУ из платежа не разрешает создание документа.
 - POST /api/deals/{id}/sales проводит подписанный первичный документ подтверждённой сделки через DealManager. Без разбивки признаётся весь договор. Частичные документы принимают quantities или lineAmounts по ID позиции, costItems для затрат конкретной позиции и costAmounts для ручного распределения. POST /api/deals/{id}/sales/preview возвращает расчёт и версию для сверки при проведении. Доли считаются от оставшейся выручки без НДС. Снимки в deal_sales.breakdown неизменны, NULL означает полное признание. Нужны Deals Write, Finance Write, подключение Deals, открытый период, профиль на дату налога, покупатель и книга расчётов. FinanceFacade::postDealSale записывает DEAL_SALE с источником DEALS на сумму без НДС. Подтверждённые прямые расходы идут отдельным документом через postDealCost, до подтверждения вычета расход включает весь входной НДС.
+- `DealsFacade::cashLinks(companyId, cashIds)` — ID действующих оплат и возвратов сделок по каждой операции ДДС; один запрос на пакет, только чтение.
 - SettlementFacade::postDealReceivable принимает полную сумму с НДС. DealsFacade::activeSaleGross подтверждает активную связь для конкретной компании, покупателя и документа. Источник DEALS защищён от ручной правки. Отмена через POST /api/deals/{id}/sales/cancel обращает зачёты и обязательство до отмены документов.
 - paid_at — дата ДДС, assigned_at — дата назначения в регистре. До назначения повторно распределённая оплата показывается нераспределённой. Акт после назначения закрывается датой признания с зачётом НДС аванса. Освобождение ранее зачтённого аванса проводится не раньше последнего движения.
 - POST /api/deals/{id}/payments с saleAmounts по ID актов и advances по ID сделок принимает явное назначение части поступления одного покупателя. Свободный остаток остаётся на общей позиции Settlement. Повтор с тем же requestId проверяет состав. Дополнить можно только свободный остаток. У каждой доли в deal_payments свой НДС аванса. reassigned исключает переназначенные суммы из предыдущего назначения, сохраняя исходный gross. В choices доступны receipts.available и paymentTargets. Для снятия распределения целиком /payments/detach требует distributionVersion из payments[].distribution_version. Проверяются все периоды. ДДС и признание выручки не меняются.
