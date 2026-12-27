@@ -1,56 +1,18 @@
 {% extends 'balance/layout.html.twig' %}
-{% import 'balance/_macros.html.twig' as ui %}
+{% block title %}Статьи баланса{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_structure_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_structure_page') }}
+{% endblock %}
+
 {% block balance_content %}
-    <div class="vf-page-head">
-        <h1 class="page-title d-block">Статьи баланса<span class="d-block text-secondary fs-5 fw-normal mt-1">Четыре уровня внутри сторон Актив и Пассив. Счета находятся в конечных статьях.</span>
-        </h1>
-        {% if permissions.manage %}
-            <div class="btn-list">
-                <a class="btn btn-primary" href="{{ path('balance_structure_new') }}">Создать статью</a>
-            </div>
-        {% endif %}
+    <div data-island="balance-structure" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="card vf-ops-empty" role="status">Загрузка…</div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-body">
-        <div class="table-responsive"><table class="table table-vcenter vf-table">
-            <thead>
-                <tr>
-                    <th>Статья</th>
-                    <th>Тип</th>
-                    <th>Назначение</th>
-                    <th class="text-end text-nowrap">Действия</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in items %}
-                    <tr>
-                        <td class="balance-tree" data-level="{{ item.level }}">
-                            <a href="{{ path('balance_article_card', {id: item.id}) }}">{{ item.name }}</a>
-                            {% if item.is_archived %} <span class="badge bg-secondary-lt">В архиве</span>{% endif %}
-                            <p class="text-secondary small mb-0">{{ item.code }}</p>
-                        </td>
-                        <td>{{ item.type == 'asset' ? 'Актив' : 'Пассив' }}</td>
-                        <td>{{ item.kind == 'group' ? 'Группа' : 'Конечная статья' }}</td>
-                        <td>
-                            {% if permissions.manage %}
-                                <div class="d-flex flex-wrap gap-2">
-                                    <a class="btn btn-sm btn-outline-secondary" href="{{ path('balance_structure_edit', {id: item.id}) }}">Изменить</a>
-                                    <form method="post" action="{{ path('balance_structure_move') }}">
-                                        <input type="hidden" name="_token" value="{{ csrf_token('category_move_' ~ item.id) }}">
-                                        <input type="hidden" name="category_id" value="{{ item.id }}">
-                                        <button class="btn btn-sm btn-outline-secondary" name="direction" value="up" aria-label="Поднять {{ item.name }}">↑</button>
-                                        <button class="btn btn-sm btn-outline-secondary" name="direction" value="down" aria-label="Опустить {{ item.name }}">↓</button>
-                                    </form>
-                                    {{ ui.confirm(path('balance_structure_archive', {id: item.id}), csrf_token('category_archive_' ~ item.id), item.is_archived ? 'Вернуть из архива' : 'Архивировать', 'История и остатки сохранятся.', {archive: item.is_archived ? '0' : '1'}, false) }}
-                                </div>
-                            {% endif %}
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td class="text-center text-secondary py-5" colspan="4">Структура еще не создана.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table></div>
-    </div></section>
 {% endblock %}

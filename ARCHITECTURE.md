@@ -838,6 +838,7 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 `BalanceCategoryType`: `ASSET = asset`, `PASSIVE = passive`; капитал входит в пассив.
 Статьи `balance_articles`: group/article, четыре уровня без виртуальных сторон.
 Отдельные `BalanceAccount` принадлежат конечным статьям; счета не уровень дерева.
+На `/balance/structure/` React-остров `balance-structure` получает дерево активной компании из Twig. Только при `manage` доступны действия изменения, сортировки и архива с прежними маршрутами и CSRF.
 
 ```php
 getCategoriesForCompany(string $companyId): array
