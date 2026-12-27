@@ -22,6 +22,7 @@ final readonly class PLAssistantTasks implements AiTaskResultConsumerInterface
         #[Autowire(service: 'cache.pl_assistant')]
         private CacheItemPoolInterface $cache,
         private LockFactory $locks,
+        private \Symfony\Component\Clock\ClockInterface $clock = new \Symfony\Component\Clock\NativeClock(),
     ) {
     }
 
@@ -49,12 +50,14 @@ final readonly class PLAssistantTasks implements AiTaskResultConsumerInterface
             $item = $this->cache->getItem($key);
             $cached = $item->get();
             $taskId = $cached['id'] ?? null;
+            $retryKey = null;
             if (is_string($taskId)) {
                 $answer = $this->cache->getItem($this->resultKey($companyId, $type, $taskId))->get();
                 if (is_array($answer)) {
                     return ['state' => 'ready', 'output' => $answer];
                 }
-                if (false !== $answer && time() - $cached['started'] < 900) {
+                $retryKey = false === $answer ? null : $cached['key'];
+                if (false !== $answer && $this->clock->now()->getTimestamp() - $cached['started'] < 900) {
                     return ['state' => 'pending'];
                 }
                 if (!$start) {
@@ -67,9 +70,9 @@ final readonly class PLAssistantTasks implements AiTaskResultConsumerInterface
             if ($this->ai->budgetFor($companyId)->exceeded()) {
                 return ['state' => 'budget'];
             }
-            $generation = $key.'.'.bin2hex(random_bytes(12));
+            $generation = $retryKey ?? $key.'.'.bin2hex(random_bytes(12));
             $taskId = $this->ai->taskIdFor($companyId, $type, $generation);
-            if (!$this->cache->save($item->set(['id' => $taskId, 'started' => time()])->expiresAfter(self::TTL))) {
+            if (!$this->cache->save($item->set(['id' => $taskId, 'key' => $generation, 'started' => $this->clock->now()->getTimestamp()])->expiresAfter(self::TTL))) {
                 return ['state' => 'failed'];
             }
             try {

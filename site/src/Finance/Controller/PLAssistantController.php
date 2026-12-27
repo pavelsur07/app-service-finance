@@ -46,7 +46,7 @@ final class PLAssistantController extends AbstractController
 
         $response = match ($mode) {
             'audit' => $audit->inspect($tree),
-            'formula' => $details->formula($company, $tree, $selected, $data->getString('formula'), $data->getString('code')),
+            'formula' => $details->formula($company, $tree, $selected, $data->getString('formula'), $data->getString('code'), $data->has('parent') ? $data->getString('parent') : null, $data->getString('type', 'KPI')),
             'explain' => $details->explain($company, $tree, $selected ?? throw $this->createNotFoundException()),
             default => $suggestions->fetch((string) $company->getId(), (string) $user->getId(), $tree, $audit->inspect($tree, false)['paths'], 'duplicates' === $mode),
         };

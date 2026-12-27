@@ -46,3 +46,11 @@ def test_offline_route_produces_reviewable_pairs() -> None:
     )
     assert result.verdict is Verdict.NEEDS_REVIEW
     assert result.output == json.loads((contract / "output.json").read_text())
+
+
+def test_synonym_pair_reaches_review() -> None:
+    gateway = LlmGateway(load_routing(ROOT / "config/routes.dev.yaml", {}), {"stub": StubAdapter()})
+    result = Pipeline(build_registry(), gateway).run("pl_duplicates", "A", CASES[0]["input"])
+    assert result.verdict is Verdict.NEEDS_REVIEW
+    assert result.output
+    assert [(p["a"], p["b"]) for p in result.output["pairs"]] == [(0, 1)]

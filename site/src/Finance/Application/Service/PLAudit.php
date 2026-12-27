@@ -33,16 +33,21 @@ final readonly class PLAudit
      */
     public function inspect(array $tree, bool $duplicates = true): array
     {
-        $byId = [];
+        $byId = $inputs = [];
         foreach ($tree as $row) {
             $byId[(string) $row->getId()] = $row;
+            $inputs[(string) $row->getId()] = [];
         }
-        $paths = $codes = $inputs = $issues = $names = [];
+        $paths = $codes = $issues = $names = [];
         foreach ($tree as $row) {
             $id = (string) $row->getId();
             $parent = $byId[(string) $row->getParent()?->getId()] ?? null;
-            $paths[$id] = (null === $parent ? '' : ($paths[(string) $parent->getId()] ?? $parent->getName()).' / ').$row->getName();
-            $inputs[$id] = [];
+            $parts = [$row->getName()];
+            for ($p = $parent; null !== $p && count($parts) < PLCategory::MAX_LEVEL; $p = $p->getParent()) {
+                array_unshift($parts, $p->getName());
+            }
+            $paths[$id] = implode(' / ', $parts);
+
             if (null !== $parent && $parent->getType()->sumsChildren($parent->getFormula())) {
                 $inputs[(string) $parent->getId()][] = $id;
             }

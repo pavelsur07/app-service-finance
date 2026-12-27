@@ -61,6 +61,7 @@ class PLCategoryFormType extends AbstractType
             ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Тип строки',
+                'choice_attr' => static fn (PLCategoryTypeEnum $type): array => ['data-kind' => $type->value],
                 'choices' => [
                     'Лист (из фактов)' => PLCategoryTypeEnum::LEAF_INPUT,
                     'Итог (subtotal)' => PLCategoryTypeEnum::SUBTOTAL,

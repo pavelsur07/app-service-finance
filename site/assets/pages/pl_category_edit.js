@@ -19,10 +19,10 @@ export function initPlCategoryEdit() {
 
   const syncType = () => {
     if (!type) return;
-    const isLeaf = type.value === 'LEAF_INPUT';
+    const isLeaf = type.selectedOptions?.[0]?.dataset.kind === 'LEAF_INPUT';
     if (formula) formula.disabled = isLeaf;
     if (hint) hint.textContent = isLeaf ? (hint.dataset.hintLeaf ?? '') : (hint.dataset.hintFormula ?? '');
-    const known = ['KPI', 'SUBTOTAL'].includes(type.value) ? type.value : 'LEAF_INPUT';
+    const known = type.selectedOptions?.[0]?.dataset.kind ?? 'LEAF_INPUT';
     badges.forEach((badge) => { badge.hidden = badge.dataset.plCategoryBadge !== known; });
   };
   const syncFlow = () => {
@@ -84,10 +84,7 @@ export function initPlCategoryEdit() {
   form.addEventListener('change', clearCheck);
   check?.addEventListener('click', async () => {
     if (!formula || !result) return;
-    if (!formula.value.trim()) {
-      result.textContent = type?.value === 'SUBTOTAL' ? 'Пустая формула итога означает сумму вложенных строк.' : 'Введите формулу.';
-      return;
-    }
+
     checking?.abort();
     const controller = new AbortController();
     checking = controller;
@@ -96,7 +93,7 @@ export function initPlCategoryEdit() {
     try {
       const report = await apiFetch('/pl-categories/assistant/formula', {
         method: 'POST', signal: controller.signal, csrfToken: check.dataset.token,
-        body: { id: check.dataset.id, code: document.getElementById(check.dataset.codeId)?.value ?? '', formula: formula.value },
+        body: { id: check.dataset.id, parent: form.querySelector('select[id$="_parent"]')?.value ?? '', type: type?.selectedOptions?.[0]?.dataset.kind ?? 'KPI', code: document.getElementById(check.dataset.codeId)?.value ?? '', formula: formula.value },
       });
       if (controller.signal.aborted) return;
       result.textContent = report.issues.length

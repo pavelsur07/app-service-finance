@@ -11,6 +11,16 @@ use PHPUnit\Framework\TestCase;
 
 final class PLAuditTest extends TestCase
 {
+    public function testNewKpiUnderSummingParentCannotReadThatParent(): void
+    {
+        $total = PLCategoryBuilder::aPLCategory()->withCode('TOTAL')->withType(PLCategoryType::SUBTOTAL)->build();
+        $repo = $this->createMock(\App\Finance\Repository\PLCategoryRepository::class);
+        $details = new \App\Finance\Application\Service\PLAuditDetails(new PLAudit(), new \App\Finance\Report\PlReportCalculator($repo, new \App\Finance\Facts\InMemoryFactsProvider([])));
+        $draft = $details->formula($total->getCompany(), [$total], null, 'TOTAL+1', 'K', (string) $total->getId(), 'KPI');
+        self::assertContains('cycle', array_column($draft['issues'], 'kind'));
+        self::assertEmpty($total->getChildren());
+    }
+
     public function testDraftReplacesChildRollupAndProbeFlagsRatios(): void
     {
         $leaf = PLCategoryBuilder::aPLCategory()->withCode('REV')->build();

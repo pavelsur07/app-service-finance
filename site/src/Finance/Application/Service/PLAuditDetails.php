@@ -11,7 +11,6 @@ use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facts\FactsProviderInterface;
 use App\Finance\Report\PlReportCalculator;
 use App\Finance\Report\PlReportPeriod;
-use Ramsey\Uuid\Uuid;
 
 final readonly class PLAuditDetails
 {
@@ -24,23 +23,14 @@ final readonly class PLAuditDetails
      *
      * @return array<string,mixed>
      */
-    public function formula(Company $company, array $tree, ?PLCategory $current, string $formula, string $code): array
+    public function formula(Company $company, array $tree, ?PLCategory $current, string $formula, string $code, ?string $parentId = null, string $type = 'KPI'): array
     {
         if (strlen($formula) > 4096 || strlen($code) > 64) {
             throw new \DomainException('Слишком длинная формула или код.');
         }
-        $draft = null === $current ? new PLCategory(Uuid::uuid7()->toString(), $company) : clone $current;
-        $draft->setName('Проверяемая формула')->setCode($code)->setFormula($formula)->setType(PLCategoryType::KPI);
-        if (null === $current) {
-            $tree[] = $draft;
-        } else {
-            foreach ($tree as $index => $row) {
-                if ($row === $current) {
-                    $tree[$index] = $draft;
-                }
-            }
-        }
-        $result = $this->audit->inspect($tree, false);
+        $copy = new PLDraftTree($company, $tree, $current, $parentId ?? (string) $current?->getParent()?->getId());
+        $copy->draft->setCode($code)->setFormula($formula)->setType(PLCategoryType::tryFrom($type) ?? throw new \DomainException('Проверьте тип строки.'));
+        $result = $this->audit->inspect($copy->rows, false);
         $result['issues'] = array_values(array_filter($result['issues'], static fn (array $issue): bool => 'error' === $issue['severity']));
 
         return $result;

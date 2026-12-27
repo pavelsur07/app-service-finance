@@ -3,7 +3,22 @@ import { apiFetch } from '@/api/client';
 import type { Category } from './plCategories.types';
 import type { Audit, Filter, Issue, Suggestions } from './audit';
 
-export function useAudit(csrfToken: string, items: readonly Category[]) {
+interface AuditState {
+    report: Audit | null;
+    ai: Suggestions | null;
+    selected: Category | null;
+    status: 'idle' | 'loading' | 'error' | 'done';
+    filter: Filter;
+    setFilter: (filter: Filter) => void;
+    hidden: Issue[];
+    hide: (item: Issue) => void;
+    panel: React.RefObject<HTMLElement>;
+    close: () => void;
+    run: (category: Category | null, duplicates?: boolean) => Promise<void>;
+    suggest: (poll?: boolean) => Promise<void>;
+}
+
+export function useAudit(csrfToken: string, items: readonly Category[]): AuditState {
     const [report, setReport] = useState<Audit | null>(null);
     const [ai, setAi] = useState<Suggestions | null>(null);
     const [selected, setSelected] = useState<Category | null>(null);
