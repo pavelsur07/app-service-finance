@@ -55,10 +55,12 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertContains('СМ3, %', $headers);
         $rows = $crawler->filter('tbody tr')->each(static fn ($r): string => $r->text());
         self::assertCount(3, $rows, 'две недели + итог');
-        // неделя обрезана началом периода: 09.11 не входит
-        self::assertStringStartsWith('10.11 – 15.11.2026', $rows[0]);
-        self::assertMatchesRegularExpression('/2\s000,00/u', $rows[0]);
-        self::assertStringStartsWith('16.11 – 17.11.2026', $rows[1]);
+        // свежие периоды сверху; неделя обрезана началом периода: 09.11 не входит
+        self::assertStringStartsWith('16.11 – 17.11.2026', $rows[0]);
+        self::assertStringStartsWith('10.11 – 15.11.2026', $rows[1]);
+        self::assertMatchesRegularExpression('/2\s000,00/u', $rows[1]);
+        // график — слева направо по времени
+        self::assertStringStartsWith('10.11.2026', $crawler->filter('section svg rect title')->first()->text());
         // итог кабинета с нераспределённым: 2000 + 500 − 300 − 80 = 2120 полная
         self::assertStringStartsWith('Итого', $rows[2]);
         self::assertMatchesRegularExpression('/2\s120,00/u', $rows[2]);
@@ -66,6 +68,8 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', self::URL, $period + ['step' => 'day', 'q' => 'SKU-992']);
         $rows = $crawler->filter('tbody tr')->each(static fn ($r): string => $r->text());
         self::assertCount(9, $rows, '8 дней, пустые — нулями, + итог');
+        self::assertStringStartsWith('17.11.2026', $rows[0]);
+        self::assertStringStartsWith('10.11.2026', $rows[7]);
         self::assertStringStartsWith('Итого по выбранным', $rows[8]);
         self::assertMatchesRegularExpression('/2\s200,00/u', $rows[8], 'с поиском — только SKU, без подписки');
 
@@ -79,6 +83,20 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $client->request('GET', self::URL, $period + ['format' => 'xlsx']);
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('spreadsheetml', (string) $client->getResponse()->headers->get('Content-Type'));
+        $path = (string) tempnam(sys_get_temp_dir(), 'me-dyn-test-');
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $reader->open($path);
+        $first = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $first[] = $row->toArray()[0];
+            }
+            break;
+        }
+        $reader->close();
+        unlink($path);
+        self::assertSame(['10.11.2026', '16.11.2026', 'Итого'], \array_slice($first, 2), 'файл — по возрастанию дат');
     }
 
     public function testChannelFilterNarrowsSkuAndDynamicsAlike(): void
@@ -185,7 +203,7 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('html[data-ui-mode="legacy"]');
         self::assertSelectorTextContains('nav[aria-label="Отчёт"] .nav-link.active[aria-current="page"]', 'Динамика');
-        // Строка фильтров — та же, что у «По SKU»: пресеты периода, пилюли, шаг сегментом.
+        // Строка фильтров — та же, что у «По SKU (NEW)»: пресеты периода, пилюли, шаг сегментом.
         self::assertSelectorExists('.card > .vf-card-bar[data-economics-filters]');
         self::assertSelectorNotExists('[data-economics-filters] select');
         self::assertSelectorExists('.vf-seg[aria-label="Период"] a');
@@ -266,7 +284,7 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
         $this->day('2026-11-10');
-        // category[] и tags_mode приходят с вкладки «По SKU»: «Динамика» их не применяет и не показывает, но и не теряет.
+        // category[] и tags_mode приходят с вкладки «По SKU (NEW)»: «Динамика» их не применяет и не показывает, но и не теряет.
         $params = ['from' => '2026-11-10', 'to' => '2026-11-18', 'tags' => [(string) $tag->getId()], 'tags_mode' => 'all', 'category' => ['none'], 'q' => 'SKU'];
         $crawler = $client->request('GET', self::URL, $params);
 
@@ -287,7 +305,7 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
     }
 
     /**
-     * Отчёт R1 «По SKU» — с API острова.
+     * Отчёт R1 «По SKU (NEW)» — с API острова.
      *
      * @param array<string, mixed> $query
      *
