@@ -37,7 +37,7 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
     const add: Record<Tab, { allowed: boolean; label: string; dialog: Dialog }> = {
         items: { allowed: can.edit, label: 'Добавить позицию', dialog: { kind: 'item', item: null } },
         charges: { allowed: can.edit, label: 'Добавить расход', dialog: { kind: 'charge' } },
-        adjustments: { allowed: can.open, label: 'Добавить корректировку', dialog: { kind: 'adjustment' } },
+        adjustments: { allowed: can.edit, label: 'Добавить корректировку', dialog: { kind: 'adjustment' } },
     };
 
     return (
@@ -60,7 +60,8 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                 {can.open && (
                     <div className="btn-list d-print-none">
                         <button type="button" className="btn btn-ghost-danger" onClick={() => onOpen({ kind: 'cancel' })}>Отменить сделку</button>
-                        {page.canWrite && card.status !== 'cancelled' && <a className="btn" href={'/deals/'+card.id+'/edit'}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</a>}
+                        {card.status === 'confirmed' && page.canFinanceRead && <a className="btn" href={'/deals/'+card.id+'?section=contract'}>Условия договора</a>}
+                        {can.edit && <a className="btn" href={'/deals/'+card.id+'/edit'}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</a>}
                         {can.edit && <button type="button" className="btn btn-primary" onClick={() => onOpen({ kind: 'confirm' })}>Подтвердить</button>}
                     </div>
                 )}
@@ -163,7 +164,7 @@ function Items({ card, page, editable, onOpen }: RowsProps & { page: DealCardPag
         <Table
             empty="Позиций пока нет"
             count={card.items.length}
-            head={<><th>Наименование</th><th>Вид</th><th className="text-end">Количество</th><th className="text-end">Цена, ₽</th><th className="text-end">Без НДС, ₽</th><th className="text-end">НДС, ₽</th><th className="text-end">Затраты по плану, ₽</th><th className="text-end">Итого, ₽</th>{editable && ACTIONS}</>}
+            head={<><th>Наименование</th><th>Вид</th><th className="text-end">Количество</th><th className="text-end">{editable ? 'Цена' : 'Исходная цена'}, ₽</th><th className="text-end">Без НДС, ₽</th><th className="text-end">НДС, ₽</th><th className="text-end">Затраты по плану, ₽</th><th className="text-end">Итого, ₽</th>{editable && ACTIONS}</>}
         >
             {card.items.map((item) => (
                 <tr key={item.id}>

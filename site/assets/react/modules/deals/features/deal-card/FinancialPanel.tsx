@@ -8,7 +8,7 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
-import { decimal, units, costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
+import { amendmentBody, excessAdvance, lineRemainder, decimal, units, costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
 import { PaymentFields, PaymentShares } from './PaymentFields';
 import { SaleFields } from './SaleFields';
 import type { Breakdown, Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
@@ -49,7 +49,8 @@ function Field({ name, label, value, options, optional, date }: {
     </label>;
 }
 
-function Action({ path, label, children, extra, save, preview, disabled }: {
+function Action({ path, label, children, extra, save, preview, disabled, serialize = financialBody }: {
+    serialize?: (values: FormData) => Body;
     disabled?: boolean;
     preview?: Props['preview'];
     path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
@@ -62,7 +63,11 @@ function Action({ path, label, children, extra, save, preview, disabled }: {
     const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
         e.preventDefault();
         if (sending.current || disabled) return;
-        const body = financialBody(new FormData(e.currentTarget));
+        const body = serialize(new FormData(e.currentTarget));
+        if (path === '/amendments' && !body.changes && !body.remainingAmounts) {
+            setError('Измените условия или стоимость остатка по позиции.');
+            return;
+        }
         if (path === '/corrections' && !body.lineAmounts) {
             setError('Укажите изменение стоимости хотя бы одной позиции.');
             return;
@@ -119,7 +124,7 @@ function Action({ path, label, children, extra, save, preview, disabled }: {
 }
 
 export function FinancialPanel({ card, canEdit, save, preview }: Props): JSX.Element {
-    const [section, select] = useState(sections[0]);
+    const [section, select] = useState(() => new URLSearchParams(window.location.search).get('section') === 'contract' ? 'Договор' : sections[0]);
     const [day, setDay] = useState('');
     const previous = useRef(card);
     const { data, error, loading, reload } = useResource<FinancialCard>(cardUrl(card.id) + '/financials' + (day ? '?asOf=' + day : ''));
@@ -199,20 +204,7 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
         {choices && confirmed && (!current || s.unrealized !== '0.00' || data.sales.some(sale => !sale.cancelled_at && !sale.breakdown)) && <CostSources card={card} save={save} allocations={data.allocations} />}
         {choices && card.status === 'draft' && <p>Для распределения расходов подтвердите сделку.</p>}
     </>;
-    if (section === 'Договор') return choices && card.status === 'draft' ?
-        <Action path="/terms" label="Сохранить условия" save={save} extra={{ version: t?.version ?? 0 }}>
-            <Field label="Номер договора" name="contractNumber" value={t?.contract_number} optional />
-            <Field label="Дата договора" name="contractDate" date value={t?.contract_date} optional />
-            <Field label="Плановая дата выполнения" name="plannedDate" date value={t?.planned_date} optional />
-            <Field label="Менеджер" name="managerId" value={t?.manager_id} options={choices.members.map(m => ({ id: m.id, name: m.label }))} optional />
-            <Field label="Проект" name="projectId" value={t?.project_id} options={choices.projects} optional />
-            <Field label="ЦФО" name="centerId" value={t?.center_id} options={Array.from(new Map(choices.pairs.map(p => [p.responsibilityCenterId, { id: p.responsibilityCenterId, name: p.responsibilityCenterName }])).values())} optional />
-            <Field label="Условия оплаты" name="paymentTerms" value={t?.payment_terms} optional />
-            <Field label="Комментарий" name="comment" value={t?.comment} optional />
-        </Action> : <div className="text-break">
-            Договор № {t?.contract_number ?? '—'} от {formatDateRu(t?.contract_date ?? '—')}. Плановая дата {formatDateRu(t?.planned_date ?? '—')}.
-            <p>{t?.payment_terms} {t?.comment}</p>
-        </div>;
+    if (section === 'Договор') return <Contract card={card} data={data} save={save} canEdit={canEdit} />;
     if (section === 'Признание') return <>
         {data.sales.length === 0 && <p>Реализаций пока нет. Для признания выручки подтвердите сделку и укажите подписанный документ.</p>}
         {data.sales.map(row => <article key={row.id} className="mb-3 text-break">
@@ -230,7 +222,7 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
                 <a href={'/documents/' + row.finance_id}>Документ выручки</a>
                 {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}
                 <Corrections card={card} sale={row} changes={data.corrections.filter(c => c.sale_id === row.id)} save={save} canWrite={Boolean(choices && confirmed)} />
-                {choices && !data.corrections.some(c => c.sale_id === row.id) && <details className="mt-2"><summary>Отменить проведение</summary>
+                {choices && !data.amendments.some(a => a.current.protectedSales?.includes(row.id)) && !data.corrections.some(c => c.sale_id === row.id) && <details className="mt-2"><summary>Отменить проведение</summary>
                     <p>Выручка и затраты этого акта будут сняты. Аванс восстановится. Более поздняя оплата останется нераспределённой. Остальные акты сохранят свои зачёты.</p>
                     <Action path="/sales/cancel" label="Отменить проведение" extra={{ saleId: row.id }} save={save}><Field label="Причина отмены" name="reason" /></Action>
                 </details>}
@@ -240,7 +232,7 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
             <input type="checkbox" className="form-check-input" checked={split} onChange={event => setSplit(event.target.checked)} />
             <span className="form-check-label">Частичная реализация по позициям</span>
         </label>}
-        {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save} extra={{ projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
+        {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save} extra={{ ...(data.amendments.length ? { termsVersion: t?.version ?? 0 } : {}), projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
             <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Вручную <Money value={card.total_direct_cost} /> · Из ОПиУ <Money value={s.allocated_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
             {partial && <SaleFields card={card} data={data} />}
             <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
@@ -437,5 +429,90 @@ function Refund({ available, choices, extra, save }: {
                     <Field name="reason" label="Причина возврата" />
                 </Action>}
         </details>}
+    </div>;
+}
+
+const contractFields = [
+    ['plannedDate', 'planned_date', 'Плановая дата выполнения'],
+    ['managerId', 'manager_id', 'Ответственный'],
+    ['projectId', 'project_id', 'Проект'],
+    ['centerId', 'center_id', 'ЦФО'],
+    ['paymentTerms', 'payment_terms', 'Условия оплаты'],
+    ['comment', 'comment', 'Комментарий'],
+] as const;
+
+function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> & { data: FinancialCard }): JSX.Element {
+    const { terms: t, summary: s, choices, amendments } = data;
+    const draft = card.status === 'draft';
+    const options: Record<string, Choice[] | undefined> = {
+        managerId: choices?.members.map(m => ({ id: m.id, name: m.label })),
+        projectId: choices?.projects,
+        centerId: choices && Array.from(new Map(choices.pairs.map(p => [p.responsibilityCenterId, { id: p.responsibilityCenterId, name: p.responsibilityCenterName }])).values()),
+    };
+    const display = (key: string, value?: string | null) => !value ? '—' : key === 'plannedDate'
+        ? formatDateRu(value) : options[key]?.find(o => o.id === value)?.name ?? value;
+    const fields = contractFields.map(([key, column, label]) => {
+        const value = t?.[column];
+        const list = options[key];
+        const missing = list && value && !list.some(o => o.id === value);
+        return <Field key={key} label={label} name={(draft ? '' : 'changes.') + key} date={key === 'plannedDate'}
+            value={value} options={missing ? [...list, { id: value, name: 'Вне справочника · ' + value }] : list} optional />;
+    });
+    const version = t?.version ?? 0;
+    if (draft && canEdit && choices) return <Action path="/terms" label="Сохранить условия" save={save} extra={{ version }}>
+        <Field label="Номер договора" name="contractNumber" value={t?.contract_number} optional />
+        <Field label="Дата договора" name="contractDate" date value={t?.contract_date} optional />
+        {fields}
+    </Action>;
+    const active = data.sales.filter(row => !row.cancelled_at);
+    const lines = active.flatMap(row => row.breakdown ? [row.breakdown.lines] : []);
+    const items = active.length !== lines.length || card.adjustments.length || s.unrealized === '0.00' ? []
+        : card.items.filter(item => item.vatAmount != null).map(item => ({ ...item, left: lineRemainder(item, lines).amount })).filter(item => item.left !== '0.00');
+    const remaining = Object.fromEntries(items.map(item => [item.id, item.left]));
+    const previous = Object.fromEntries(contractFields.map(([key, column]) => [key, t?.[column] ?? null]));
+    const excess = excessAdvance(s);
+    return <div className="text-break">
+        <h3>Договор № {t?.contract_number ?? '—'} {t?.contract_date && 'от ' + formatDateRu(t.contract_date)}</h3>
+        <Metrics entries={[['Стоимость с НДС', s.gross], ['Не выполнено', s.unrealized], ['Аванс', s.advance]]} />
+        <dl className="row">{contractFields.map(([key, column, label]) => <div key={key} className="col-12 col-md-4">
+            <dt className="text-secondary fw-normal">{label}</dt><dd>{display(key, t?.[column])}</dd>
+        </div>)}</dl>
+        {excess !== '0.00' && <p className="alert alert-warning">Оплачено сверх договора на <Money value={excess} />. Аванс сохранён. Оформите возврат отдельно на вкладке «Деньги».</p>}
+        {amendments.length > 0 && data.schedule.some(row => row.calendar && !['CANCELED','PAID'].includes(row.calendar.status)) &&
+            <p className="alert alert-warning">Проверьте график платежей. Допсоглашения не меняют плановые платежи автоматически.</p>}
+        {canEdit && choices && card.status === 'confirmed' && <details key={version} className="border rounded p-3 mb-3">
+            <summary className="fw-semibold">Новое допсоглашение</summary>
+            <p className="mt-2">Условия действуют с даты подписания. Акты, оплаты и график сохранятся. Стоимость подписанного акта меняется на вкладке «Признание».</p>
+            <Action path="/amendments" label="Провести подписанное соглашение" extra={{ version }} save={save}
+                serialize={values => amendmentBody(values, previous, remaining)}>
+                <Field name="number" label="Номер допсоглашения" />
+                <Field name="signedAt" label="Дата подписания" date />
+                <Field name="reason" label="Причина изменения" />
+                {fields}
+                {items.length > 0 && <div className="col-12"><h4>Стоимость невыполненной части с НДС</h4>
+                    Укажите новую сумму остатка только для изменённых позиций. Количество и ставка НДС сохранятся.</div>}
+                {items.map(item => <label key={item.id} className="col-12 col-md-6">
+                    <span className="form-label">{item.name} · остаток <Money value={item.left} /></span>
+                    <input className="form-control" inputMode="decimal" placeholder="Новая сумма, ₽" name={'remainingAmounts.' + item.id} />
+                </label>)}
+            </Action>
+        </details>}
+        {amendments.length > 0 && <h3>История допсоглашений</h3>}
+        {amendments.map(({ id, number, signed_at, reason, previous: before, current, version: revision }) => (
+            <article key={id} className="border-top py-2">
+                <h4>№ {number} от {formatDateRu(signed_at)} · версия {revision}{revision > version && ' · позже выбранной даты'}</h4>
+                <p>{reason}</p>
+                {contractFields.map(([key, column, label]) => {
+                    const old = before.terms?.[column] ?? null;
+                    const next = current.terms?.[column] ?? null;
+                    return old !== next && <div key={key}>{label} · {display(key, old)} → {display(key, next)}</div>;
+                })}
+                {card.items.map(item => {
+                    const old = before.items[item.id], next = current.items[item.id];
+                    return old && next && old.gross !== next.gross && <div key={item.id}>{item.name} · <Money value={old.gross} /> → <Money value={next.gross} /> · НДС <Money value={old.vat} /> → <Money value={next.vat} /></div>;
+                })}
+                {before.gross !== current.gross && <strong>Всего по договору · <Money value={before.gross} /> → <Money value={current.gross} /></strong>}
+            </article>
+        ))}
     </div>;
 }
