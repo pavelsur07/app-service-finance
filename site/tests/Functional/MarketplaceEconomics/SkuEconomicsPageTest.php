@@ -351,6 +351,9 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSectionTabs($crawler, 'По SKU');
         self::assertSelectorExists('#react-unit-extended');
+        // своего пункта меню у отчёта нет: подсвечен раздел, в котором он вкладка
+        self::assertSelectorTextSame('aside .dropdown-item.active', 'Экономика SKU (новая)');
+        self::assertSelectorNotExists('aside .dropdown-item[href="/marketplace-analytics/unit-extended"]');
 
         $client->request('GET', '/marketplace');
         self::assertSelectorCount(1, 'aside .dropdown-item.active');
