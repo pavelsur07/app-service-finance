@@ -35,6 +35,7 @@ const checkbox = (html: string): string => html.match(/<input[^>]*Выбрать
 describe('состояния очереди', () => {
     it('с правом записи строку можно выбрать, назначение — отменить', () => {
         const html = render();
+        expect(checkbox(html)).toContain('type="checkbox"');
         expect(checkbox(html)).not.toContain('disabled');
         expect(html).toContain('Отменить');
     });
