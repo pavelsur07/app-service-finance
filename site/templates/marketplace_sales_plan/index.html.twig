@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% block title %}План-Факт продаж{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('marketplace_sales_plan_page') }}
+{% endblock %}
+{% block javascripts %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('marketplace_sales_plan_page') }}
+{% endblock %}
+
+{% block content %}
+    {# Shell React-острова вкладки «РнП» или «План»: assets/react/modules/marketplace-sales-plan,
+       данные — /api/marketplace-sales-plan. #}
+    <div data-island="{{ island }}" data-props="{{ props|json_encode|e('html_attr') }}"></div>
+{% endblock %}

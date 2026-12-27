@@ -72,15 +72,4 @@ final readonly class SalesPlanPageFilter
     {
         return (int) $this->firstDay()->format('t');
     }
-
-    /**
-     * @return array<string, string|list<string>> параметры ссылки без пустых значений
-     */
-    public function toQuery(): array
-    {
-        return array_filter(
-            ['month' => $this->month, 'channel' => $this->channel ?? '', 'q' => $this->search, 'tags' => $this->tagIds],
-            static fn (string|array $value): bool => '' !== $value && [] !== $value,
-        );
-    }
 }

@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.440 | 2026-12-27 | MarketplaceSalesPlan — «РнП» и «План» на React, JSON API `/api/marketplace-sales-plan` с `X-CSRF-Token`; формы `POST /marketplace/sales-plan/plan/…` и ссылка `GET …/plan/file` удалены. |
 | 2.439 | 2026-12-27 | Deals — подписанные допсоглашения, изменение стоимости остатка, история условий и защита версии акта. |
 | 2.438 | 2026-12-27 | MarketplaceFunnel — экран воронки на React, JSON API `/api/marketplace-funnel` и `/export`; пункт меню «Unit-экономика» убран, отчёт остаётся вкладкой «По SKU». |
 | 2.437 | 2026-12-27 | Deals — подписанные корректировки стоимости, зачёт переплаты и возврат аванса через Cash, Finance и Settlement. |

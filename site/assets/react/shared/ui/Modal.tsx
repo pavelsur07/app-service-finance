@@ -10,12 +10,14 @@ export interface ModalProps {
     children: ReactNode;
     footer?: ReactNode;
     scrollable?: boolean;
+    /** Ширина окна с таблицей. */
+    size?: 'xl';
     /** Пока идёт запрос — крестик и клик мимо не закрывают. */
     busy?: boolean;
 }
 
 /** Модальное окно Tabler на состоянии React (не Bootstrap JS). */
-export function Modal({ title, onClose, children, footer, scrollable = false, busy = false }: ModalProps): JSX.Element {
+export function Modal({ title, onClose, children, footer, scrollable = false, size, busy = false }: ModalProps): JSX.Element {
     const close = (): void => {
         if (!busy) {
             onClose();
@@ -33,7 +35,7 @@ export function Modal({ title, onClose, children, footer, scrollable = false, bu
                 aria-labelledby={titleId}
                 onMouseDown={(event) => event.target === event.currentTarget && close()}
             >
-                <div className={cn('modal-dialog modal-dialog-centered', scrollable && 'modal-dialog-scrollable')}>
+                <div className={cn('modal-dialog modal-dialog-centered', scrollable && 'modal-dialog-scrollable', size && `modal-${size}`)}>
                     <div className="modal-content" ref={ref} tabIndex={-1}>
                         <div className="modal-header">
                             <h5 className="modal-title" id={titleId}>{title}</h5>

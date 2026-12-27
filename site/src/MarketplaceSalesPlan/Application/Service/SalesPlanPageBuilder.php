@@ -15,6 +15,7 @@ use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageRow;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanSkuOption;
 use App\MarketplaceSalesPlan\Domain\SalesFigures;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
+use App\MarketplaceSalesPlan\Exception\SalesPlanListingNotFoundException;
 use App\MarketplaceSalesPlan\Infrastructure\Query\SalesPlanQuery;
 use App\MarketplaceSalesPlan\Infrastructure\Xlsx\SalesPlanXlsxReader;
 use App\Shared\Domain\ValueObject\Money;
@@ -60,23 +61,30 @@ final readonly class SalesPlanPageBuilder
                     || ('' !== $search && !self::matches($meta, $search))) {
                     continue;
                 }
-                $total = $totals[$id] ?? null;
-                $rows[] = new SalesPlanPageRow(
-                    $id,
-                    $meta->marketplace,
-                    $meta->sku,
-                    $meta->supplierSku,
-                    $meta->size,
-                    $meta->title,
-                    $meta->isActive,
-                    new SalesFigures($total['qty'] ?? 0, $total['amountMinor'] ?? 0, $total['costMinor'] ?? 0),
-                    $total['days'] ?? 0,
-                );
+                $rows[] = self::pageRow($meta, $totals[$id] ?? null);
             }
         }
         usort($rows, static fn (SalesPlanPageRow $a, SalesPlanPageRow $b): int => [$b->plan->qty, $a->supplierSku ?? $a->sku, $a->listingId] <=> [$a->plan->qty, $b->supplierSku ?? $b->sku, $b->listingId]);
 
         return $rows;
+    }
+
+    /**
+     * Строка одного листинга за месяц фильтра (боковая панель «План»): только листинг компании из набора вкладки —
+     * активный Ozon/WB или с планом на месяц.
+     */
+    public function row(string $companyId, string $listingId, SalesPlanPageFilter $filter): SalesPlanPageRow
+    {
+        $meta = array_values($this->marketplace->getListingsMetaByIds($companyId, [$listingId]))[0] ?? null;
+        if (null === $meta || !isset(SalesPlanPageFilter::CHANNELS[$meta->marketplace])) {
+            throw new SalesPlanListingNotFoundException();
+        }
+        $total = $this->query->totalsByListing($companyId, $filter->firstDay()->format('Y-m-d'), $filter->lastDay()->format('Y-m-d'))[strtolower($meta->id)] ?? null;
+        if (!$meta->isActive && null === $total) {
+            throw new SalesPlanListingNotFoundException();
+        }
+
+        return self::pageRow($meta, $total);
     }
 
     /**
@@ -162,6 +170,24 @@ final readonly class SalesPlanPageBuilder
         }
 
         return $result;
+    }
+
+    /**
+     * @param array{qty: int, amountMinor: int, costMinor: int, days: int}|null $total план листинга за месяц
+     */
+    private static function pageRow(ListingMetaDTO $meta, ?array $total): SalesPlanPageRow
+    {
+        return new SalesPlanPageRow(
+            strtolower($meta->id),
+            $meta->marketplace,
+            $meta->sku,
+            $meta->supplierSku,
+            $meta->size,
+            $meta->title,
+            $meta->isActive,
+            new SalesFigures($total['qty'] ?? 0, $total['amountMinor'] ?? 0, $total['costMinor'] ?? 0),
+            $total['days'] ?? 0,
+        );
     }
 
     /**
