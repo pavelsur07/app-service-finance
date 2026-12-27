@@ -11,7 +11,7 @@ import { SalesPlanTabs } from '../../shared/SalesPlanTabs';
 import type { PlanPageProps } from './plan.types';
 import { PlanFilterBar } from './PlanFilterBar';
 import { PlanTable } from './PlanTable';
-import { readState } from './state';
+import { exportTooLarge, readState } from './state';
 import type { PlanScreen } from './usePlan';
 
 export interface PlanViewProps extends Omit<PlanScreen, 'actions'> {
@@ -39,7 +39,17 @@ export function PlanView(props: PlanViewProps): JSX.Element {
         <>
             <SalesPlanHead lead="План продаж по товарам на месяц: заполните месяц целиком, поправьте дни или загрузите файл.">
                 {plan !== null && (
-                    <a className="btn" href={props.exportHref}>
+                    <a
+                        className="btn"
+                        href={props.exportHref}
+                        // Ссылка открыла бы ответ-отказ сервера вместо страницы.
+                        onClick={(event) => {
+                            if (exportTooLarge(plan.total_rows, plan.month, page.maxFileRows)) {
+                                event.preventDefault();
+                                props.refuse(`Под фильтр попадает больше ${count(page.maxFileRows)} строк «листинг × день». Сузьте фильтр и скачайте план частями.`);
+                            }
+                        }}
+                    >
                         <i className="ti ti-download me-1" aria-hidden="true" />
                         Скачать план
                     </a>

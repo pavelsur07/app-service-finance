@@ -6755,7 +6755,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - POST требует заголовок `X-CSRF-Token` (токен `marketplace_sales_plan`, `SalesPlanApiCsrfListener`), иначе 403
   `invalid_csrf`.
 - `company` в чтении и в `/plan/fill` — компания, для которой открыта страница: не активная — 409
-  `company_changed`. Остальные ошибки (`SalesPlanExceptionListener`): 409 `plan_changed`, 404
+  `company_changed`; остальные записи сверяет общий `StalePageWriteSubscriber` по `X-Page-Company`. Остальные ошибки (`SalesPlanExceptionListener`): 409 `plan_changed`, 404
   `listing_not_found`, 422 `invalid_sales_plan`, `page_out_of_range`, `validation_failed`.
 
 «РнП» — только чтение:

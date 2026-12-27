@@ -11,10 +11,13 @@ import { usePlan } from './usePlan';
 export function PlanWidget(props: PlanPageProps): JSX.Element {
     const screen = usePlan(props);
     const { state, month, plan, actions } = screen;
-    const [modal, setModal] = useState<'fill' | 'import' | null>(null);
+    const search = apiSearch({ ...state, page: 1 }, month, props.companyId);
+    // Окно живёт, пока не сменился отбор: «Назад» в браузере иначе записал бы введённое в другой месяц.
+    const [opened, setOpened] = useState<{ kind: 'fill' | 'import'; search: string } | null>(null);
+    const modal = opened?.search === search ? opened.kind : null;
     // «Обновить» в панели: перечитать листинг и сбросить введённое.
     const [attempt, setAttempt] = useState(0);
-    const close = (): void => setModal(null);
+    const close = (): void => setOpened(null);
     const closePanel = (): void => screen.openListing('');
 
     return (
@@ -22,9 +25,9 @@ export function PlanWidget(props: PlanPageProps): JSX.Element {
             <PlanView
                 {...screen}
                 page={props}
-                exportHref={`${props.routes.export}${apiSearch({ ...state, page: 1 }, month, props.companyId)}`}
-                onFill={() => setModal('fill')}
-                onImport={() => setModal('import')}
+                exportHref={`${props.routes.export}${search}`}
+                onFill={() => setOpened({ kind: 'fill', search })}
+                onImport={() => setOpened({ kind: 'import', search })}
             />
             {modal === 'fill' && plan !== null && (
                 <FillModal monthLabel={plan.month_label} selectedIds={[...screen.selected]} total={plan.total_rows} onSave={actions.fill} onClose={close} />

@@ -56,6 +56,11 @@ export function shiftMonth(month: string, delta: number): string {
     return toDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + delta, 1)).slice(0, 7);
 }
 
+/** Файл плана — листинг × день месяца; сверх предела сервер отказывает. */
+export function exportTooLarge(listings: number, month: string, maxRows: number): boolean {
+    return listings * Number(monthRange(month).to.slice(8)) > maxRows;
+}
+
 /** Границы месяца для фильтра периода. */
 export function monthRange(month: string): { from: string; to: string } {
     return { from: `${month}-01`, to: toDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)) };

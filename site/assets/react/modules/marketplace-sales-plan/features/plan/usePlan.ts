@@ -31,6 +31,8 @@ export interface PlanScreen {
     invalidFilters: boolean;
     notice: Notice | null;
     closeNotice: () => void;
+    /** Отказ, известный до запроса. */
+    refuse: (text: string) => void;
     /** Отмеченные листинги страницы; другой отбор или страница — отметки сняты. */
     selected: ReadonlySet<string>;
     select: (ids: ReadonlySet<string>) => void;
@@ -69,9 +71,9 @@ export function usePlan({ companyId, defaultMonth, csrfToken, routes }: PlanPage
         return false;
     });
 
-    const post = async <T>(url: string, body: unknown): Promise<T> => {
+    const call = async <T>(request: Promise<T>): Promise<T> => {
         try {
-            return await apiFetch<T>(url, { method: 'POST', body, csrfToken });
+            return await request;
         } catch (e) {
             if (e instanceof ApiError && e.code === 'company_changed') {
                 window.location.reload();
@@ -79,6 +81,7 @@ export function usePlan({ companyId, defaultMonth, csrfToken, routes }: PlanPage
             throw e;
         }
     };
+    const post = <T>(url: string, body: unknown): Promise<T> => call(apiFetch<T>(url, { method: 'POST', body, csrfToken }));
     const saved = (text: string): void => {
         setNotice({ variant: 'success', text });
         setSelection({ search, ids: new Set() });
@@ -94,6 +97,7 @@ export function usePlan({ companyId, defaultMonth, csrfToken, routes }: PlanPage
         invalidFilters: invalid,
         notice,
         closeNotice: () => setNotice(null),
+        refuse: (text) => setNotice({ variant: 'danger', text }),
         selected: selection.search === search ? selection.ids : new Set(),
         select: (ids) => setSelection({ search, ids }),
         change: (patch) => navigate({ ...state, ...patch, page: 1, edit: '' }),
@@ -113,7 +117,7 @@ export function usePlan({ companyId, defaultMonth, csrfToken, routes }: PlanPage
             saveDays: async (listingId, monthLabel, body) => {
                 saved(savedText(monthLabel, await post<PlanChanges>(`${routes.listings}/${encodeURIComponent(listingId)}/days`, body)));
             },
-            baseMonth: (listingId, base) => apiFetch<BaseMonth>(`${routes.listings}/${encodeURIComponent(listingId)}/base?${new URLSearchParams({ month, base }).toString()}`),
+            baseMonth: (listingId, base) => call(apiFetch<BaseMonth>(`${routes.listings}/${encodeURIComponent(listingId)}/base?${new URLSearchParams({ month, base, company: companyId }).toString()}`)),
             previewFile: (file) => {
                 const body = new FormData();
                 body.append('file', file);

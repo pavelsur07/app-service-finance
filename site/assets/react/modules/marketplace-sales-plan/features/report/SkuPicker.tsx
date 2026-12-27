@@ -22,7 +22,10 @@ export function SkuPicker({ url, selected, max, channelLabels, onApply }: SkuPic
     const [draft, setDraft] = useState<ReadonlySet<string>>(() => new Set(selected));
     const [query, setQuery] = useState('');
     const needle = query.trim().toLowerCase();
-    const found = (data?.items ?? []).filter((item) => needle === '' || [item.sku, item.supplier_sku, item.name].some((value) => value?.toLowerCase().includes(needle)));
+    // Выбранные — первыми: иначе за пределом SHOWN их не увидеть и не снять.
+    const items = data?.items ?? [];
+    const ordered = [...items.filter((item) => selected.includes(item.value)), ...items.filter((item) => !selected.includes(item.value))];
+    const found = ordered.filter((item) => needle === '' || [item.sku, item.supplier_sku, item.name].some((value) => value?.toLowerCase().includes(needle)));
     const toggle = (value: string): void => {
         const next = new Set(draft);
         if (!next.delete(value)) {

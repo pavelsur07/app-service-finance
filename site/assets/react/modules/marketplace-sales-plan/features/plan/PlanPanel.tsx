@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ApiError } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { errorText } from '@/react/shared/ui/Notice';
 import { useDialog } from '@/react/shared/ui/useDialog';
@@ -25,7 +26,7 @@ export interface PlanPanelProps {
 
 /** Боковая панель «листинг × месяц»: месяц целиком и дни; без права записи — те же дни текстом. */
 export function PlanPanel({ listingId, url, canWrite, channelLabels, actions, onRefresh, onClose }: PlanPanelProps): JSX.Element {
-    const { data, error, reload } = useResource<PlanListing>(url, ({ code }) => {
+    const { data, error, notFound, reload } = useResource<PlanListing>(url, ({ code }) => {
         if (code !== 'company_changed') {
             return false;
         }
@@ -55,7 +56,7 @@ export function PlanPanel({ listingId, url, canWrite, channelLabels, actions, on
                     {error !== null && (
                         <div className="alert alert-danger m-3 d-flex align-items-center justify-content-between gap-2" role="alert">
                             <span>{error}</span>
-                            <button type="button" className="btn btn-sm" onClick={reload}>Повторить</button>
+                            {!notFound && <button type="button" className="btn btn-sm" onClick={reload}>Повторить</button>}
                         </div>
                     )}
                     {data === null && error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
@@ -91,19 +92,37 @@ function PanelForm({ listingId, data, channelLabels, actions, busy, setBusy, onR
     const wasDays = dayValues(data.days);
     const [values, setValues] = useState<MonthValues>(was);
     const [days, setDays] = useState<Readonly<Record<string, string>>>(wasDays);
-    const [failure, setFailure] = useState<string | null>(null);
+    const [failure, setFailure] = useState<{ text: string; outdated: boolean } | null>(null);
+    // «Назад» во время записи открывает другой листинг: ответ прежней формы не должен закрыть его панель.
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
+    const [prefilling, setPrefilling] = useState(false);
+    const locked = busy || prefilling;
     const set = (patch: Partial<MonthValues>): void => setValues((current) => ({ ...current, ...patch }));
     const run = (request: Promise<void>): void => {
         setBusy(true);
         setFailure(null);
-        request.then(onClose, (e: unknown) => {
-            setFailure(errorText(e));
-            setBusy(false);
-        });
+        request.then(
+            () => {
+                if (mounted.current) {
+                    onClose();
+                }
+            },
+            (e: unknown) => {
+                setFailure({ text: errorText(e), outdated: e instanceof ApiError && e.code === 'plan_changed' });
+                setBusy(false);
+            },
+        );
     };
     const submit = (event: FormEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        if (!busy) {
+        if (!locked) {
             run(actions.saveDays(listingId, data.month_label, saveDaysBody(data.month, values, was, days, wasDays)));
         }
     };
@@ -114,12 +133,13 @@ function PanelForm({ listingId, data, channelLabels, actions, busy, setBusy, onR
                 <Lead data={data} channelLabels={channelLabels} />
                 {failure !== null && (
                     <div className="alert alert-danger d-flex align-items-center justify-content-between gap-2" role="alert">
-                        <span>{failure}</span>
-                        <button type="button" className="btn btn-sm" disabled={busy} onClick={onRefresh}>Обновить</button>
+                        <span>{failure.text}</span>
+                        {/* Сбрасывает введённое, поэтому только когда план изменил кто-то другой. */}
+                        {failure.outdated && <button type="button" className="btn btn-sm" disabled={busy} onClick={onRefresh}>Обновить</button>}
                     </div>
                 )}
                 <Section label="Месяц целиком">
-                    <BaseMonthPicker month={data.month} bases={data.bases} disabled={busy} load={(base) => actions.baseMonth(listingId, base)} onPrefill={setValues} />
+                    <BaseMonthPicker month={data.month} bases={data.bases} disabled={busy} busy={prefilling} setBusy={setPrefilling} load={(base) => actions.baseMonth(listingId, base)} onPrefill={setValues} />
                     <div className="row g-3">
                         <label className="col-4">
                             <span className="form-label">Продажи, шт</span>
@@ -141,7 +161,7 @@ function PanelForm({ listingId, data, channelLabels, actions, busy, setBusy, onR
                         применит ко всем дням месяца, без них — только к изменённым дням.
                     </div>
                     <div>
-                        <button type="button" className="btn" disabled={busy} onClick={() => run(actions.fill([listingId], values))}>Разложить по дням</button>
+                        <button type="button" className="btn" disabled={locked} onClick={() => run(actions.fill([listingId], values))}>Разложить по дням</button>
                     </div>
                 </Section>
                 <Section label="По дням">
@@ -151,7 +171,7 @@ function PanelForm({ listingId, data, channelLabels, actions, busy, setBusy, onR
             </div>
             <div className="vf-ops-filters__footer">
                 <button type="button" className="btn" disabled={busy} onClick={onClose}>Отмена</button>
-                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Записываем…' : 'Сохранить дни'}</button>
+                <button type="submit" className="btn btn-primary" disabled={locked}>{busy ? 'Записываем…' : 'Сохранить дни'}</button>
             </div>
         </form>
     );

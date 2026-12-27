@@ -39,10 +39,12 @@ final class PlanBaseMonthController extends AbstractController
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Маркетплейсы»')]
     #[OA\Response(response: 404, description: 'Товара нет в плане компании')]
+    #[OA\Response(response: 409, description: 'Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}}')]
     #[OA\Response(response: 422, description: 'Неверный месяц или месяц-основа не из списка bases')]
     public function __invoke(string $id, #[MapQueryString(validationFailedStatusCode: 422)] PlanBaseMonthRequest $request = new PlanBaseMonthRequest()): JsonResponse
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
+        $request->assertCompany($companyId);
         $plan = new SalesPlanPageFilter($request->month);
         $base = $this->baseMonth->suggest($companyId, $this->pages->row($companyId, $id, $plan), $plan, $request->base)
             ?? throw new InvalidSalesPlanException('Месяц-основа — один из 12 месяцев до месяца плана, не позже прошлого.');

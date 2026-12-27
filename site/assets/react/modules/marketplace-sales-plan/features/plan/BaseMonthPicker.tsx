@@ -10,16 +10,18 @@ export interface BaseMonthPickerProps {
     month: string;
     bases: PlanListing['bases'];
     disabled: boolean;
+    /** Факт загружается: запись ждёт подстановки, иначе ушли бы прежние значения. */
+    busy: boolean;
+    setBusy: (busy: boolean) => void;
     load: (base: string) => Promise<BaseMonth>;
     onPrefill: (values: MonthValues) => void;
 }
 
 /** «По месяцу-основе»: факт прошлого месяца — в поля месяца; ничего не записывает. */
-export function BaseMonthPicker({ month, bases, disabled, load, onPrefill }: BaseMonthPickerProps): JSX.Element {
+export function BaseMonthPicker({ month, bases, disabled, busy, setBusy, load, onPrefill }: BaseMonthPickerProps): JSX.Element {
     const id = useId();
     const [selected, setSelected] = useState(bases[0]?.month ?? '');
     const [base, setBase] = useState<BaseMonth | null>(null);
-    const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const apply = (): void => {
         setBusy(true);

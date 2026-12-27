@@ -306,6 +306,10 @@ final class SalesPlanPlanApiTest extends WebTestCaseBase
         $september = $this->base($client, '2026-09');
         self::assertSame([0, null, true], [$september['qty'], $september['check'], $september['incomplete']], 'факт Ozon начинается с 01.10');
 
+        $client->request('GET', self::URL.'/listings/'.self::L_OZON.'/base', ['month' => '2026-12', 'base' => '2026-11', 'company' => self::OTHER_COMPANY_ID]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('company_changed', $this->json($client)['error']['code']);
+
         foreach (['2026-12', '2027-01', '2025-11', 'abc', ''] as $base) {
             $client->request('GET', self::URL.'/listings/'.self::L_OZON.'/base', ['month' => '2026-12', 'base' => $base]);
             self::assertResponseStatusCodeSame(422, $base);

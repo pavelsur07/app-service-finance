@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appliedText, filledText, prefill, saveDaysBody, savedText } from './planEdit';
-import { apiSearch, monthRange, readState, shiftMonth, toSearch } from './state';
+import { apiSearch, exportTooLarge, monthRange, readState, shiftMonth, toSearch } from './state';
 
 describe('состояние «Плана» в адресе', () => {
     it('прежние ссылки Twig читаются, умолчания в адрес не пишутся', () => {
@@ -23,6 +23,13 @@ describe('месяцы', () => {
     it('сдвиг через год и границы', () => {
         expect([shiftMonth('2026-12', 1), shiftMonth('2027-01', -1)]).toEqual(['2027-01', '2026-12']);
         expect(monthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    });
+});
+
+describe('файл плана', () => {
+    it('предел — строки «листинг × день», как у сервера', () => {
+        expect(exportTooLarge(2000, '2026-11', 60_000)).toBe(false);
+        expect(exportTooLarge(2000, '2026-12', 60_000)).toBe(true);
     });
 });
 

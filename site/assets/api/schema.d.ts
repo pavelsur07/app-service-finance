@@ -4051,6 +4051,11 @@ export interface components {
             month: string;
             /** @default  */
             base: string;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
         };
         PlanRequest: {
             /** @default  */
@@ -12278,6 +12283,7 @@ export interface operations {
             query?: {
                 month?: string;
                 base?: string;
+                company?: string;
             };
             header?: never;
             path: {
@@ -12312,6 +12318,13 @@ export interface operations {
             };
             /** @description Товара нет в плане компании */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

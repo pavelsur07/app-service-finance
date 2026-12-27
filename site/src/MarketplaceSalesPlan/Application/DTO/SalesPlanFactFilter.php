@@ -16,8 +16,8 @@ final readonly class SalesPlanFactFilter
     public const int MAX_DAYS = 366;
     public const int MAX_SKUS = 500;
     private const string SKU_PATTERN = '/^(ozon|wildberries):[^\s\p{Cc}]{1,100}$/u';
-    public const array STEPS = ['day' => 'Дни', 'week' => 'Недели', 'month' => 'Месяцы'];
-    public const array VIEWS = ['dynamics' => 'Динамика', 'listings' => 'Товары'];
+    public const array STEPS = ['day', 'week', 'month'];
+    public const array VIEWS = ['dynamics', 'listings'];
     public const array SORTS = ['plan_qty', 'fact_qty', 'qty_dev', 'qty_pct', 'plan_amount', 'fact_amount', 'amount_dev', 'amount_pct', 'plan_gross', 'fact_gross', 'gross_dev'];
 
     /**
@@ -53,11 +53,11 @@ final readonly class SalesPlanFactFilter
             throw new InvalidSalesPlanException(sprintf('Период — не больше %d дней.', self::MAX_DAYS));
         }
         $step = self::choice($query, 'step', 'day');
-        if (!isset(self::STEPS[$step])) {
+        if (!\in_array($step, self::STEPS, true)) {
             throw new InvalidSalesPlanException('Шаг — дни, недели или месяцы.');
         }
         $view = self::choice($query, 'view', 'dynamics');
-        if (!isset(self::VIEWS[$view])) {
+        if (!\in_array($view, self::VIEWS, true)) {
             throw new InvalidSalesPlanException('Вид — «Динамика» или «Товары».');
         }
         $plan = SalesPlanPageFilter::fromQuery(['channel' => $query['channel'] ?? null, 'q' => $query['q'] ?? null, 'tags' => $query['tags'] ?? null], $today);
@@ -80,29 +80,6 @@ final readonly class SalesPlanFactFilter
     public function days(): int
     {
         return (int) $this->from->diff($this->to)->days + 1;
-    }
-
-    /**
-     * @param array<string, string> $override
-     *
-     * @return array<string, string|list<string>> параметры ссылки без пустых и умолчаний сортировки
-     */
-    public function toQuery(array $override = []): array
-    {
-        $query = [
-            'from' => $this->from->format('Y-m-d'),
-            'to' => $this->to->format('Y-m-d'),
-            'step' => $this->step,
-            'view' => $this->view,
-            'channel' => $this->channel ?? '',
-            'q' => $this->search,
-            'tags' => $this->tagIds,
-            'skus' => $this->skus,
-            'sort' => 'plan_qty' === $this->sort ? '' : $this->sort,
-            'dir' => 'desc' === $this->dir ? '' : $this->dir,
-        ];
-
-        return array_filter($override + $query, static fn (string|array $value): bool => '' !== $value && [] !== $value);
     }
 
     private static function date(mixed $value): ?\DateTimeImmutable
