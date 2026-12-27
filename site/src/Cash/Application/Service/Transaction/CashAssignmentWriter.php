@@ -89,6 +89,8 @@ final readonly class CashAssignmentWriter
             }
         }
         sort($documents);
+        $splits = array_values(array_map(static fn (CashTransactionSplit $split): string => (string) $split->getId(), $tx->getSplits()->toArray()));
+        sort($splits);
 
         return hash('sha256', json_encode([
             $tx->isDeleted(),
@@ -103,6 +105,8 @@ final readonly class CashAssignmentWriter
             $tx->getResponsibilityCenterId(),
             $tx->getCashflowCategory()?->getId(),
             array_map(static fn (array $row): array => [$row['category'], $row['amount'], $row['source']], $tx->splitsAuditSnapshot()),
+            // Снятая и снова назначенная статья — новая строка разбивки: это уже чужое решение.
+            $splits,
             $documents,
         ], \JSON_THROW_ON_ERROR));
     }

@@ -76,6 +76,10 @@ export function GroupRows({ url, ...rest }: Omit<QueueRowsProps, 'rows'> & { url
         return <div className={styles.note} role="status">Загружаю операции…</div>;
     }
 
+    if (data.rows.length === 0) {
+        return <div className={styles.note} role="status">Операций здесь больше нет. Обновите страницу.</div>;
+    }
+
     return (
         <>
             <QueueRows {...rest} rows={data.rows} />

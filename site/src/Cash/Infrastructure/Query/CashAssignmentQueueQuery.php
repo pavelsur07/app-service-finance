@@ -131,7 +131,7 @@ final readonly class CashAssignmentQueueQuery
                     'processing' => Status::UNASSIGNED === $status && isset($requested[$id]),
                     // Нет устойчивого признака — ключ общий, но группа помечается как неоднородная.
                     // Недоступные — отдельно: группа выбирается либо целиком, либо никак.
-                    'group' => sha1(json_encode([$party['id'] ?? null, $direction, $row['currency'], $purpose, $status->isSelectable(), $conflict ? 'conflict' : ($suggestions[0]['category_id'] ?? null)], \JSON_THROW_ON_ERROR)),
+                    'group' => sha1(json_encode([$companyId, $party['id'] ?? null, $direction, $row['currency'], $purpose, $status->isSelectable(), $conflict ? 'conflict' : ($suggestions[0]['category_id'] ?? null)], \JSON_THROW_ON_ERROR)),
                 ];
             }
         }

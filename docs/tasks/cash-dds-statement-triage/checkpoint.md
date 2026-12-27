@@ -12,4 +12,5 @@
 - php-cs-fixer — только с `.php-cs-fixer.php`.
 
 ### Exact next action
-- полные гейты, внутреннее ревью в свежей сессии, внешнее ревью, `handoff.md`, PR Ready
+- ревью пройдены; полные гейты → `handoff.md` → PR Ready → один вопрос Владельцу: миграции и выпуск
+- после выпуска: поставка B из `docs/tasks/cash-dds-automation/plan.md` отдельной веткой от `master`

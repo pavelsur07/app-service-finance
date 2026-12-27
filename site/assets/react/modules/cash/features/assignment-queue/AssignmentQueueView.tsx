@@ -56,6 +56,9 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
     const count = (status: string): number => data?.summary.statuses.find((item) => item.status === status)?.count ?? 0;
     const counts = data === null ? null : tabCounts(data.summary);
     const selected = `Выбрано ${selection.size}${selection.size > 0 ? ` · ${totalsText(totalsOf(selection.values()))}` : ''}`;
+    // Пустой отбор — не «всё разнесено».
+    const nothingFound = data !== null && data.summary.statuses.every((item) => item.count === 0);
+    const emptyTitle = nothingFound ? 'По этому отбору операций нет' : data?.summary.open_count === 0 ? 'Все операции разнесены' : 'В этой вкладке пусто';
     const list = { ...props.rows, canWrite, selection, openFrom: data?.summary.open_from ?? null };
 
     return (
@@ -135,10 +138,11 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                         )}
                         {data !== null && data.total === 0 && !props.loading && (
                             <div className="vf-ops-empty">
-                                <div className="vf-ops-empty__title">{data.summary.open_count === 0 ? 'Все операции разнесены' : 'В этой вкладке пусто'}</div>
+                                <div className="vf-ops-empty__title">{emptyTitle}</div>
+                                {nothingFound && data.import !== null && data.import.created > 0 && <div className="vf-ops-empty__hint">У старых загрузок связь с операциями не сохранена — найдите их в списке по счёту и дате.</div>}
                                 {counts !== null && counts.unavailable > 0 && <div className="vf-ops-empty__hint">Недоступны для назначения: {counts.unavailable}</div>}
                                 {data.summary.open_count === 0
-                                    ? <a href={props.registryHref} className="btn btn-sm">К операциям ДДС</a>
+                                    ? <a href={nothingFound ? props.registryHref.split('?')[0] : props.registryHref} className="btn btn-sm">К операциям ДДС</a>
                                     : <a className="btn btn-sm" {...link({ ...state, tab: 'open', page: 1 })}>Показать все без статьи</a>}
                             </div>
                         )}

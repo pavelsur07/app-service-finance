@@ -200,7 +200,12 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
                         setLoadingKey(part.key);
                         groupRows(state, part.key).then(
                             // Пока грузили, отбор могли сменить: строки прежнего отбора не выбираем.
-                            (rows) => current.current.scope === scope && toggle(rows, true),
+                            (rows) => {
+                                if (current.current.scope !== scope) return;
+                                // Группы больше нет: её разнесли или компанию сменили в соседней вкладке.
+                                if (rows.length === 0) refresh();
+                                else toggle(rows, true);
+                            },
                             (e: unknown) => setNotice({ variant: 'danger', text: errorText(e) }),
                         ).finally(() => setLoadingKey(null));
                     },

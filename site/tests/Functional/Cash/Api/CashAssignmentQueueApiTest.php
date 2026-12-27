@@ -129,6 +129,22 @@ final class CashAssignmentQueueApiTest extends WebTestCaseBase
         self::assertSame(2, $this->get($client, $statement, ['tab' => 'unavailable', 'view' => 'rows'])['total']);
     }
 
+    public function testGroupKeyBelongsToOneCompany(): void
+    {
+        $client = static::createClient();
+        $keys = [];
+        foreach ([9609, 9610] as $index) {
+            $statement = $this->statement($index);
+            // Без контрагента, назначения и предложения ключ зависел бы только от направления и валюты.
+            $this->em()->getConnection()->executeStatement('UPDATE cash_transaction SET counterparty_id = NULL WHERE company_id = ?', [$statement->company->getId()]);
+            $this->em()->getConnection()->executeStatement('DELETE FROM cash_category_suggestion WHERE company_id = ?', [$statement->company->getId()]);
+            $keys[] = array_column($this->get($client, $statement, ['view' => 'rows'])['rows'], 'group');
+        }
+
+        self::assertNotSame([], $keys[0]);
+        self::assertSame([], array_intersect(...$keys));
+    }
+
     public function testRuleSuggestionJoinsTheQueueAndDisagreementNeedsAChoice(): void
     {
         $client = static::createClient();

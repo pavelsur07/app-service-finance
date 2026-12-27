@@ -253,6 +253,23 @@ final class CashAssignmentBatchApiTest extends WebTestCaseBase
         self::assertTrue($this->post($batch.'/undo')['undone']);
     }
 
+    public function testSameCategoryAssignedAgainByColleagueStopsUndo(): void
+    {
+        $batch = $this->confirmed('ads', ['03']);
+        $tx = $this->em()->find(CashTransaction::class, $this->statement->id('03'));
+        self::assertNotNull($tx);
+        $category = $tx->getCashflowCategory();
+        self::assertNotNull($category);
+        $tx->setCashflowCategory(null)->clearSplits();
+        $this->em()->flush();
+        $tx->setCashflowCategory($category);
+        $tx->replaceSplits([new CashTransactionSplit($tx, $category, $tx->getAmount(), CashTransactionSplitSource::MANUAL)]);
+        $this->em()->flush();
+
+        self::assertSame(['Операция изменилась.'], array_values($this->post($batch.'/undo', [], 409)['error']['fields']));
+        self::assertSame($this->category('ads'), $this->row('03')['category'], 'Чужое решение не отменяется.');
+    }
+
     public function testCategoryDirectionChangedAfterPreviewStopsConfirm(): void
     {
         $plan = $this->plan('ads', ['03']);
