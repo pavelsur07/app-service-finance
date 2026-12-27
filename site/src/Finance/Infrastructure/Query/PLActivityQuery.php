@@ -10,12 +10,13 @@ use App\Finance\Application\Service\PLImpact;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLFlow;
+use App\Finance\Infrastructure\Http\PLCategoryExitLinks;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class PLActivityQuery
 {
-    public function __construct(private Connection $db, private BudgetFacade $budget, private PLAudit $audit, private PLCategoryUsageQuery $usage, private UrlGeneratorInterface $urls)
+    public function __construct(private Connection $db, private BudgetFacade $budget, private PLAudit $audit, private PLCategoryUsageQuery $usage, private PLCategoryExitLinks $links, private UrlGeneratorInterface $urls)
     {
     }
 
@@ -74,8 +75,9 @@ final readonly class PLActivityQuery
                 if (isset($parents[$id])) {
                     $notes[] = 'Входит в расчёт — '.implode(', ', $parents[$id]).'.';
                 }
-                if (isset($usage[$id])) {
-                    $notes[] = 'Связи за всё время — '.$usage[$id]->summary().'.';
+                $summary = isset($usage[$id]) ? $this->links->visibleSummary($usage[$id]) : '';
+                if ('' !== $summary) {
+                    $notes[] = 'Связи за всё время — '.$summary.'.';
                 }
                 $idle[] = $base + ['kind' => 'unused', 'message' => implode(' ', $notes)];
                 continue;

@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import type { useAudit } from './useAudit';
 
-export function UsagePeriod({ audit }: { audit: ReturnType<typeof useAudit> }): JSX.Element {
+interface Props {
+    audit: ReturnType<typeof useAudit>;
+}
+
+export function UsagePeriod({ audit }: Props): JSX.Element {
     const today = new Date();
     const [from, setFrom] = useState(today.getFullYear() + '-01');
     const [to, setTo] = useState(today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0'));
