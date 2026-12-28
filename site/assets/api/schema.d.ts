@@ -4135,7 +4135,7 @@ export interface components {
              * @default md2
              * @enum {string}
              */
-            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
             /**
              * @default desc
              * @enum {string}
@@ -6321,6 +6321,8 @@ export interface components {
             cost_price: string;
             /** @description Себестоимость всех продаж, включая самовыкупы, ₽ */
             cost_price_sold: string;
+            /** @description Себестоимость продаж к выручке до СПП, % */
+            cost_price_sold_pct: number | null;
             /** @description Возврат себестоимости по возвратам покупателей («+»), ₽ */
             cost_price_returns: string;
             /** @description Возврат себестоимости по самовыкупам («+»), ₽; в виде «как в отчёте МП» — 0 */
@@ -12617,7 +12619,7 @@ export interface operations {
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
                 self_buyouts?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
@@ -12682,7 +12684,7 @@ export interface operations {
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
                 self_buyouts?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;

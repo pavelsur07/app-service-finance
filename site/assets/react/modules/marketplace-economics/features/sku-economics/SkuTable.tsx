@@ -234,7 +234,7 @@ function cell(column: Column, metrics: SkuMetrics, row: SkuRow | undefined): Rea
     }
     const value = column.metric === undefined ? null : metrics[column.metric];
     if (column.kind === 'percent') {
-        return pct(typeof value === 'number' ? value : null);
+        return pct(typeof value === 'number' ? value : null, column.id === 'costPriceSoldPct' ? 2 : 1);
     }
 
     return typeof value === 'string' ? <Amount value={value} /> : <span className="vf-amount">—</span>;
