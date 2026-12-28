@@ -19,11 +19,11 @@ export const BUYOUT_GROUPS: { label: string; columns: BuyoutColumn[] }[] = [
             { field: 'buyoutShare', label: 'Доля %', tooltip: 'Доля самовыкупов: самовыкупы / (продажи + самовыкупы), шт.' },
             { field: 'buyoutRevenue', label: 'Выручка', tooltip: 'Выручка самовыкупов — исключена из выручки товара' },
             { field: 'buyoutCostPrice', label: 'Себест.', tooltip: 'Возврат себестоимости по самовыкупам — уже вычтен из себестоимости' },
-            { field: 'buyoutCommission', label: 'Комиссия', tooltip: 'Комиссия самовыкупов — входит в расходы на самовыкупы' },
-            { field: 'buyoutLogistics', label: 'Логистика', tooltip: 'Логистика самовыкупов, включая последнюю милю, — входит в расходы на самовыкупы' },
+            { field: 'buyoutCommission', label: 'Комиссия', tooltip: 'Справочно. Комиссия уже учтена в расходах МП' },
+            { field: 'buyoutLogistics', label: 'Логистика', tooltip: 'Справочно. Логистика, включая последнюю милю, уже учтена в расходах МП' },
             { field: 'buyoutFee', label: 'Вознагр.', tooltip: 'Вознаграждение за самовыкупы' },
             { field: 'buyoutLoss', label: 'Потери', tooltip: 'Потеря товара при самовыкупах' },
-            { field: 'buyoutExpense', label: 'Расходы', tooltip: 'Расходы на самовыкупы: оплата за товар − выручка + комиссия + логистика + эквайринг + НДС + вознаграждение + потеря товара' },
+            { field: 'buyoutExpense', label: 'Расходы', tooltip: 'Вознаграждение агента + стоимость невозвращённого товара' },
             { field: 'buyoutGoodsReturn', label: 'Возврат тов.', tooltip: 'Из расходов — выкупы ради возврата своего товара: в продвижение и ДРР не входят' },
             { field: 'buyoutUnit', label: 'Расход ед.', tooltip: 'Стоимость самовыкупа: расходы на самовыкупы / самовыкупы, шт.' },
         ],
@@ -58,7 +58,7 @@ export function buyoutCells(row?: BuyoutColumns, details?: { isExpanded: boolean
                 exact = formatMoney(value, 2);
             }
         }
-        if (field === 'buyoutExpense' && details && row?.buyoutQty) {
+        if (field === 'buyoutExpense' && details && row?.buyoutQty && value) {
             return (
                 <td key={field} className={className}>
                     <button
