@@ -44,8 +44,8 @@ final readonly class SkuEconomicsQuery
      * Свод витрины по шагам периода (`day` / `week` / `month`, неделя — с понедельника).
      * `$listingIds` — только эти листинги (без нераспределённого); `null` — весь кабинет.
      *
-     * @param list<string>|null  $listingIds
-     * @param array<string, int> $vatRates   Y-m => ставка НДС, %
+     * @param list<string>|null $listingIds
+     * @param array<string, int> $vatRates Y-m => ставка НДС, %
      *
      * @return array<string, SkuMetrics> начало шага Y-m-d => показатели
      */
@@ -99,9 +99,9 @@ final readonly class SkuEconomicsQuery
     }
 
     /**
-     * @param array<string, mixed>              $params
+     * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
-     * @param array<string, int>                $vatRates
+     * @param array<string, int> $vatRates
      *
      * @return array<string, SkuMetrics>
      */
@@ -120,10 +120,10 @@ final readonly class SkuEconomicsQuery
     }
 
     /**
-     * @param array<string, mixed>              $params
+     * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
-     * @param array<string, int>                $vatRates
-     * @param array<string, SkuMetrics>         $metrics
+     * @param array<string, int> $vatRates
+     * @param array<string, SkuMetrics> $metrics
      *
      * @return array<string, SkuMetrics>
      */

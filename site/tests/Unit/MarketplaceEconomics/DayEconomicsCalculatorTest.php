@@ -511,11 +511,11 @@ final class DayEconomicsCalculatorTest extends TestCase
     }
 
     /**
-     * @param list<OperationRecord>                $ops
-     * @param array<string, string>                $prices
+     * @param list<OperationRecord> $ops
+     * @param array<string, string> $prices
      * @param array<string, array<string, string>> $ads
-     * @param array<string, float>                 $stock
-     * @param array<string, list<SelfBuyoutMark>>  $selfBuyouts
+     * @param array<string, float> $stock
+     * @param array<string, list<SelfBuyoutMark>> $selfBuyouts
      */
     private function calc(array $ops, array $prices = [], array $ads = [], array $stock = [], array $selfBuyouts = []): DayEconomics
     {

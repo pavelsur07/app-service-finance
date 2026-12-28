@@ -45,9 +45,9 @@ use OpenApi\Attributes as OA;
 final readonly class SelfBuyoutHistoryResponse
 {
     /**
-     * @param array{id: string, entity_id: string, action: string, diff: ?string, actor_user_id: ?string, created_at: string} $row      строка {@see \App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutAudit::historyQuery()}
-     * @param array<string, SelfBuyoutListing>                                                                                $listings
-     * @param array<string, string>                                                                                           $actors   id пользователя => подпись
+     * @param array{id: string, entity_id: string, action: string, diff: ?string, actor_user_id: ?string, created_at: string} $row строка {@see \App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutAudit::historyQuery()}
+     * @param array<string, SelfBuyoutListing> $listings
+     * @param array<string, string> $actors id пользователя => подпись
      */
     public function __construct(private array $row, private array $listings, private array $actors)
     {

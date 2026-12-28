@@ -177,7 +177,7 @@ export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity
         return { text: 'Пересчитывается', warn: false };
     }
     if (row.matched_quantity === 0) {
-        return { text: row.sale_price !== null && row.sold_quantity > 0 ? 'Продажа по этой цене не найдена' : 'Нет продаж в этот день', warn: true };
+        return { text: row.sold_quantity === 0 ? 'Нет продаж в этот день' : row.sale_price === null ? 'Продажи дня учтены другой отметкой' : 'Продажа по этой цене не найдена или учтена другой отметкой', warn: true };
     }
     if (row.matched_quantity < row.quantity) {
         return { text: `Учтено ${row.matched_quantity} из ${row.quantity}: продаж меньше`, warn: true };

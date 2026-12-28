@@ -79,11 +79,11 @@ final class DayEconomicsCalculator
     private const POOL_KEYS = ['legacy_clicks_share', 'legacy_order_share', self::KEY_STOCK, self::KEY_REVENUE, self::KEY_SALES_QTY];
 
     /**
-     * @param list<OperationRecord>                $operations
-     * @param array<string, string>                $costPrices  listingId => цена за штуку, десятичная строка
-     * @param array<string, array<string, string>> $adSpend     вид канона (`ads_cpc`, `ads_pay_per_order`) => listingId => реклама SKU в статистике легаси (только доли)
-     * @param array<string, float>                 $stock       listingId => остаток, шт
-     * @param array<string, list<SelfBuyoutMark>>  $selfBuyouts listingId => отметки самовыкупа дня: одна без цены или с разными ценами
+     * @param list<OperationRecord> $operations
+     * @param array<string, string> $costPrices listingId => цена за штуку, десятичная строка
+     * @param array<string, array<string, string>> $adSpend вид канона (`ads_cpc`, `ads_pay_per_order`) => listingId => реклама SKU в статистике легаси (только доли)
+     * @param array<string, float> $stock listingId => остаток, шт
+     * @param array<string, list<SelfBuyoutMark>> $selfBuyouts listingId => отметки самовыкупа дня: одна без цены или с разными ценами
      */
     public function calculate(array $operations, array $costPrices, array $adSpend, array $stock, array $selfBuyouts = []): DayEconomics
     {
@@ -206,12 +206,12 @@ final class DayEconomicsCalculator
     }
 
     /**
-     * @param array<string, list<SelfBuyoutMark>>                                                 $marks
-     * @param list<OperationRecord>                                                               $operations
+     * @param array<string, list<SelfBuyoutMark>> $marks
+     * @param list<OperationRecord> $operations
      * @param array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups
-     * @param array<string, int>                                                                  $shippedQty
-     * @param array<string, string>                                                               $costPrices
-     * @param array<string, list<EconomicsLine>>                                                  $pools      listingId => доли пулов, разнесённые на SKU
+     * @param array<string, int> $shippedQty
+     * @param array<string, string> $costPrices
+     * @param array<string, list<EconomicsLine>> $pools listingId => доли пулов, разнесённые на SKU
      *
      * @return list<EconomicsLine>
      */

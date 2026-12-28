@@ -82,7 +82,8 @@ describe('matchedText', () => {
 
     it('цена усреднена и продажа по цене не найдена', () => {
         expect(matchedText({ ...priced, matched_quantity: 1, sale_price: null, averaged: true })).toEqual({ text: 'Учтено, цена усреднена: уточните', warn: true });
-        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Продажа по этой цене не найдена');
+        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Продажа по этой цене не найдена или учтена другой отметкой');
+        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: null, averaged: false }).text).toBe('Продажи дня учтены другой отметкой');
         expect(matchedText({ ...priced, matched_quantity: 0, sold_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Нет продаж в этот день');
     });
 

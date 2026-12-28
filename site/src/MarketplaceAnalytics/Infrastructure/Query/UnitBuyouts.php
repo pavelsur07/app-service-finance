@@ -32,7 +32,7 @@ final class UnitBuyouts
 
     /**
      * @param array<string, DirectSelfBuyout> $days
-     * @param array<string, int>              $partnerDropoff
+     * @param array<string, int> $partnerDropoff
      */
     public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp, array $partnerDropoff = []): void
     {

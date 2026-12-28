@@ -64,7 +64,9 @@ final readonly class SaveSelfBuyoutsAction
         $skus = array_column($known, 'sku', 'id');
         $keys = $dates = $priced = [];
         foreach ($inputs as $input) {
-            if (isset($keys[$input->key()])) {
+            // правки разных отметок без цели различаются по id: их ключи станут известны после наследования цели
+            $rowKey = $input->key().'|'.$input->id;
+            if (isset($keys[$rowKey])) {
                 throw self::duplicate($input, $skus);
             }
             $hasPrice = null !== $input->salePriceMinor;
@@ -74,7 +76,7 @@ final readonly class SaveSelfBuyoutsAction
             if ($input->date->format('Y-m-d') > $today) {
                 throw new InvalidSelfBuyoutException(sprintf('Дата самовыкупа %s — в будущем.', $input->date->format('d.m.Y')));
             }
-            $keys[$input->key()] = true;
+            $keys[$rowKey] = true;
             $dates[$input->date->format('Y-m-d')] = true;
         }
         // строки — в одном порядке у всех пакетов: встречные пакеты не ждут друг друга, а результат не зависит от порядка строк

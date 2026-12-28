@@ -16,9 +16,13 @@ use App\MarketplaceEconomics\Application\Action\DeleteSelfBuyoutAction;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Application\Action\SaveSelfBuyoutsAction;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
+use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
+use App\MarketplaceEconomics\Application\DTO\WeeklyEconomicsSummary;
 use App\MarketplaceEconomics\Command\EconomicsHealthCheckCommand;
 use App\MarketplaceEconomics\Command\RefreshEconomicsCommand;
+use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
+use App\MarketplaceEconomics\Domain\SkuMetrics;
 use App\MarketplaceEconomics\Exception\InvalidSelfBuyoutException;
 use App\MarketplaceEconomics\Exception\SelfBuyoutNotFoundException;
 use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
@@ -259,6 +263,20 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(Command::SUCCESS, $this->health());
     }
 
+    #[TestWith(['self_buyout', 'Самовыкупы: 1 шт. на 1 000 ₽ — не в продажах, в продвижении'])]
+    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт. на 1 000 ₽ — не в продажах, из них возврат товара 1 000 ₽ — не в продвижении'])]
+    public function testWeeklyReportNamesPurposeOfSelfBuyouts(string $key, string $expected): void
+    {
+        $total = new SkuMetrics();
+        $total->add('self_buyout', EconomicsLevel::EXTERNAL, -100000, 1, $key);
+        $day = new \DateTimeImmutable(self::DATE);
+        $summary = WeeklyEconomicsSummary::fromReport(new SkuEconomicsReport($day, $day, $day, $day, [], null, $total, new SkuMetrics(), [], 7, 0));
+
+        $text = $this->container(\Twig\Environment::class)->render('notifications/email/economics_weekly_report.txt.twig', ['summary' => $summary]);
+
+        self::assertStringContainsString($expected, (string) preg_replace('/[^\S\n]+/u', ' ', $text));
+    }
+
     /** Две цели по одной цене: список делит продажи так же, как расчёт дня, — продвижение первым. */
     public function testListSplitsSamePriceBetweenPurposes(): void
     {
@@ -298,6 +316,11 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         // цена уточняет обе отметки дня одним пакетом, одну из двух — нельзя
         $this->save(new SelfBuyoutInput($this->listingId, $day, 1, purpose: SelfBuyoutPurpose::PROMOTION));
         self::assertSame(['goods_return' => 2, 'promotion' => 1], $marks());
+        // правка обеих по id без цели: у каждой остаётся своя
+        $other = (string) $this->connection->fetchOne('SELECT id FROM me_self_buyout WHERE company_id = ? AND id <> ?', [$this->companyId, $id]);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 5, id: $other), new SelfBuyoutInput($this->listingId, $day, 6, id: $id));
+        self::assertSame(['goods_return' => 6, 'promotion' => 5], $marks());
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, id: $other), new SelfBuyoutInput($this->listingId, $day, 2, id: $id));
         foreach ([
             'вторая осталась без цены' => [new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::PROMOTION)],
             'цель занята другой отметкой' => [new SelfBuyoutInput($this->listingId, $day, 1, id: $id, purpose: SelfBuyoutPurpose::PROMOTION)],
