@@ -52,12 +52,12 @@ final readonly class SkuEconomicsXlsxExporter
             $lead = $byCategory ? ['Категория'] : [];
             $abcHeaders = $allocated ? ['ABC оборот', 'ABC СМ3'] : ['ABC оборот'];
             $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 5, '');
-            $extra = ['Возвраты, ₽', 'Остаток, шт.', 'Остаток, ₽', 'Реклама, ₽', 'Подписки, ₽', 'Прочее продвижение, ₽',
+            $extra = ['Возвраты, ₽', 'Остаток, шт.', 'Остаток, ₽', 'Реклама, ₽', 'Реклама, %', 'Подписки, ₽', 'Подписки, %', 'Прочее продвижение, ₽', 'Прочее продвижение, %',
                 'Затраты МП, ₽', 'Статьи затрат МП, ₽', 'Комиссия/ед., ₽', 'СМ1/ед., ₽', 'СМ2/ед., ₽'];
             if ($allocated) {
                 array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
             }
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, ...self::costPriceHeaders($selfBuyouts, withShare: true), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽', withShares: true), ...$extra, ...self::costPriceHeaders($selfBuyouts, withShares: true), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
                 ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'] : [])]));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
@@ -109,10 +109,16 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @return list<string> */
-    private static function metricHeaders(bool $allocated, string $adsLabel = 'Реклама'): array
+    private static function metricHeaders(bool $allocated, string $adsLabel, bool $withShares = false): array
     {
-        $columns = ['Продано, шт.', 'Возвраты, шт.', 'Выручка', 'Выручка с СПП', 'НДС к уплате', 'Выручка без НДС', 'Себестоимость', 'Выручка без НДС − себестоимость',
-            'Комиссия', 'Логистика туда', 'Логистика обратно', 'Эквайринг', 'Прочие СМ1', 'СМ1', 'СМ1, %', $adsLabel, 'ДРР, %', 'СМ2', 'СМ2, %'];
+        $columns = ['Продано, шт.', 'Возвраты, шт.', 'Выручка', 'Выручка с СПП', 'НДС к уплате', 'Выручка без НДС', 'Себестоимость', 'Выручка без НДС − себестоимость'];
+        foreach (['Комиссия', 'Логистика туда', 'Логистика обратно', 'Эквайринг', 'Прочие СМ1'] as $label) {
+            $columns[] = $label;
+            if ($withShares) {
+                $columns[] = $label.', %';
+            }
+        }
+        array_push($columns, 'СМ1', 'СМ1, %', $adsLabel, 'ДРР, %', 'СМ2', 'СМ2, %');
 
         return $allocated ? [...$columns, 'Склад и прочие МП', 'СМ3', 'СМ3, %', 'СПП (справочно)'] : [...$columns, 'СПП (справочно)'];
     }
@@ -131,35 +137,48 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @return list<string> из чего сложилась «Себестоимость»: в сумме денежные колонки дают её */
-    private static function costPriceHeaders(bool $selfBuyouts, bool $withShare = false): array
+    private static function costPriceHeaders(bool $selfBuyouts, bool $withShares = false): array
     {
-        return ['Себестоимость продаж, ₽', ...($withShare ? ['Себес. %'] : []), 'Возврат себестоимости: возвраты, ₽', ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];
+        return ['Себестоимость продаж, ₽', ...($withShares ? ['Себес. %'] : []), 'Возврат себестоимости: возвраты, ₽', ...($withShares ? ['Возврат себестоимости: возвраты, %'] : []), ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];
     }
 
-    private function addCostPrice(Row $row, SkuMetrics $metrics, bool $selfBuyouts, bool $withShare = false): void
+    private static function shareCell(?float $value): Cell
+    {
+        return Cell::fromValue($value ?? '—', (new Style())->setFormat('0.00'));
+    }
+
+    private function addCostPrice(Row $row, SkuMetrics $metrics, bool $selfBuyouts, bool $withShares = false): void
     {
         $row->addCell(Cell::fromValue($metrics->costPriceSold() / 100));
-        if ($withShare) {
-            $row->addCell(Cell::fromValue($metrics->costPriceSoldPct() ?? '—', (new Style())->setFormat('0.00')));
+        if ($withShares) {
+            $row->addCell(self::shareCell($metrics->costPriceSoldPct()));
         }
-        foreach ([$metrics->costPriceReturns, ...($selfBuyouts ? [$metrics->costPriceSelfBuyout] : [])] as $minor) {
-            $row->addCell(Cell::fromValue($minor / 100));
+        $row->addCell(Cell::fromValue($metrics->costPriceReturns / 100));
+        if ($withShares) {
+            $row->addCell(self::shareCell($metrics->costPriceReturnsPct()));
+        }
+        if ($selfBuyouts) {
+            $row->addCell(Cell::fromValue($metrics->costPriceSelfBuyout / 100));
         }
     }
 
     /** @param list<string> $label первые колонки строки */
     private function skuRow(array $label, SkuMetrics $metrics, bool $allocated, bool $selfBuyouts): Row
     {
-        $row = $this->row($label, $metrics, $allocated);
+        $row = $this->row($label, $metrics, $allocated, withShares: true);
         $row->addCell(Cell::fromValue($metrics->returnsAmount / 100));
         $row->addCell(Cell::fromValue($metrics->stockQty()));
         $details = [];
         foreach ($metrics->costDetails() as $measure => $amount) {
             $details[] = SkuMetrics::costLabel($measure).' '.Money::fromMinor($amount, 'RUB')->toDecimalString();
         }
-        foreach ([$metrics->stockValue(), $metrics->advertising, $metrics->subscriptions, $metrics->otherPromotion(), $metrics->totalCosts()] as $minor) {
-            $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
+        $stock = $metrics->stockValue();
+        $row->addCell(Cell::fromValue(null === $stock ? null : $stock / 100));
+        foreach ([$metrics->advertising, $metrics->subscriptions, $metrics->otherPromotion()] as $minor) {
+            $row->addCell(Cell::fromValue($minor / 100));
+            $row->addCell(self::shareCell($metrics->expensePct($minor)));
         }
+        $row->addCell(Cell::fromValue($metrics->totalCosts() / 100));
         $row->addCell(new StringCell(implode("\n", $details), null));
         foreach ([$metrics->commissionPerUnit(), $metrics->md1PerUnit(), $metrics->md2PerUnit()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
@@ -169,7 +188,7 @@ final readonly class SkuEconomicsXlsxExporter
             $row->addCell(Cell::fromValue(null === $full ? null : $full / 100));
             $row->addCell(Cell::fromValue($metrics->roi()));
         }
-        $this->addCostPrice($row, $metrics, $selfBuyouts, withShare: true);
+        $this->addCostPrice($row, $metrics, $selfBuyouts, withShares: true);
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }
@@ -185,13 +204,23 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @param list<string> $label первые колонки строки */
-    private function row(array $label, SkuMetrics $m, bool $allocated): Row
+    private function row(array $label, SkuMetrics $m, bool $allocated, bool $withShares = false): Row
     {
         $rub = static fn (int $minor): float => $minor / 100;
-        $values = [...$label, $m->salesQty, $m->returnsQty, $rub($m->revenue), $rub($m->revenueWithSpp()), $rub($m->vat), $rub($m->revenueNet()), $rub($m->costPrice), $rub($m->gross()), $rub($m->commission),
-            $rub($m->logisticsTo), $rub($m->logisticsBack), $rub($m->acquiring), $rub($m->otherMd1), $rub($m->md1()), $m->percentOfRevenue($m->md1()), $rub($m->ads), $m->drr(), $rub($m->md2()), $m->percentOfRevenue($m->md2())];
+        $values = [...$label, $m->salesQty, $m->returnsQty, $rub($m->revenue), $rub($m->revenueWithSpp()), $rub($m->vat), $rub($m->revenueNet()), $rub($m->costPrice), $rub($m->gross())];
+        foreach ([$m->commission, $m->logisticsTo, $m->logisticsBack, $m->acquiring, $m->otherMd1] as $minor) {
+            $values[] = $rub($minor);
+            if ($withShares) {
+                $values[] = self::shareCell($m->expensePct($minor));
+            }
+        }
+        $values = [...$values, $rub($m->md1()), $m->percentOfRevenue($m->md1()), $rub($m->ads), $m->drr(), $rub($m->md2()), $m->percentOfRevenue($m->md2())];
         $values = $allocated ? [...$values, $rub($m->overhead), $rub($m->full()), $m->percentOfRevenue($m->full()), $rub($m->spp)] : [...$values, $rub($m->spp)];
 
-        return new Row(array_map(static fn (string|int|float|null $v): Cell => \is_string($v) ? new StringCell($v, null) : Cell::fromValue($v), $values));
+        return new Row(array_map(static fn (Cell|string|int|float|null $v): Cell => match (true) {
+            $v instanceof Cell => $v,
+            \is_string($v) => new StringCell($v, null),
+            default => Cell::fromValue($v),
+        }, $values));
     }
 }

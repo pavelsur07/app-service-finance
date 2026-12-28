@@ -13,10 +13,10 @@ final readonly class SkuEconomicsFilter
     /** Колонки отчёта R1 (id колонки на экране): сортировка — по любой из них. */
     public const SORTS = [
         'supplierSku', 'returnsQty', 'returnsAmount', 'stockQty', 'stockValue', 'totalCosts', 'roi',
-        'md1PerUnit', 'md2PerUnit', 'fullPerUnit', 'commissionPerUnit', 'advertising', 'subscriptions', 'otherPromotion',
+        'md1PerUnit', 'md2PerUnit', 'fullPerUnit', 'commissionPerUnit', 'advertising', 'advertisingPct', 'subscriptions', 'subscriptionsPct', 'otherPromotion', 'otherPromotionPct',
         'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit',
-        'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'costPriceSold', 'costPriceSoldPct', 'costPriceReturns', 'costPriceSelfBuyout', 'gross',
-        'commission', 'logisticsTo', 'logisticsBack', 'acquiring', 'otherMd1', 'md1', 'md1Pct',
+        'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'costPriceSold', 'costPriceSoldPct', 'costPriceReturns', 'costPriceReturnsPct', 'costPriceSelfBuyout', 'gross',
+        'commission', 'commissionPct', 'logisticsTo', 'logisticsToPct', 'logisticsBack', 'logisticsBackPct', 'acquiring', 'acquiringPct', 'otherMd1', 'otherMd1Pct', 'md1', 'md1Pct',
         'ads', 'drr', 'md2', 'md2Pct', 'overhead', 'full', 'fullPct',
         'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',
         'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare',
