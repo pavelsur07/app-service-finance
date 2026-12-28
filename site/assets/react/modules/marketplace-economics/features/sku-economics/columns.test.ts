@@ -5,6 +5,29 @@ import { columnsFor, firstDir, headerGroups, isSortId, toggleHidden, visibleColu
 const ids = (columns: readonly { id: string }[]): string[] => columns.map((column) => column.id);
 
 describe('columnsFor', () => {
+    it('в каждом режиме ставит долю выручки рядом с суммой и позволяет скрыть её отдельно', () => {
+        for (const allocated of [true, false]) {
+            for (const selfBuyouts of [true, false]) {
+                const columns = columnsFor(allocated, selfBuyouts);
+                for (const id of [
+                    'costPriceSold', 'costPriceReturns', 'commission', 'logisticsTo', 'logisticsBack',
+                    'acquiring', 'otherMd1', 'advertising', 'subscriptions', 'otherPromotion',
+                ]) {
+                    const index = ids(columns).indexOf(id);
+                    const share = id + 'Pct';
+                    expect(columns[index + 1]).toMatchObject({
+                        id: share, metric: columns[index].metric + '_pct', kind: 'percent',
+                        group: columns[index].group, decimals: 2,
+                    });
+                    expect(isSortId(share)).toBe(true);
+                    const visible = ids(visibleColumns(columns, [share]));
+                    expect(visible).toContain(id);
+                    expect(visible).not.toContain(share);
+                }
+            }
+        }
+    });
+
     it('показывает долю сразу после себестоимости продаж в обоих режимах', () => {
         for (const allocated of [true, false]) {
             const columns = columnsFor(allocated);

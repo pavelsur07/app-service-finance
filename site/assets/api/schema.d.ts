@@ -4135,7 +4135,7 @@ export interface components {
              * @default md2
              * @enum {string}
              */
-            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "advertisingPct" | "subscriptions" | "subscriptionsPct" | "otherPromotion" | "otherPromotionPct" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceReturnsPct" | "costPriceSelfBuyout" | "gross" | "commission" | "commissionPct" | "logisticsTo" | "logisticsToPct" | "logisticsBack" | "logisticsBackPct" | "acquiring" | "acquiringPct" | "otherMd1" | "otherMd1Pct" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
             /**
              * @default desc
              * @enum {string}
@@ -6275,10 +6275,16 @@ export interface components {
             returns_amount: string;
             /** @description Клики и оплата за заказ, ₽ */
             advertising: string;
+            /** @description Клики и оплата за заказ к выручке до СПП, % */
+            advertising_pct: number | null;
             /** @description Подписки и Premium, ₽ */
             subscriptions: string;
+            /** @description Подписки и Premium к выручке до СПП, % */
+            subscriptions_pct: number | null;
             /** @description Прочее продвижение, ₽ */
             other_promotion: string;
+            /** @description Прочее продвижение к выручке до СПП, % */
+            other_promotion_pct: number | null;
             /** @description Все затраты МП с компенсациями, без НДС и себестоимости, ₽ */
             total_costs: string;
             cost_details: {
@@ -6325,20 +6331,32 @@ export interface components {
             cost_price_sold_pct: number | null;
             /** @description Возврат себестоимости по возвратам покупателей («+»), ₽ */
             cost_price_returns: string;
+            /** @description Возврат себестоимости по возвратам покупателей («+») к выручке до СПП, % */
+            cost_price_returns_pct: number | null;
             /** @description Возврат себестоимости по самовыкупам («+»), ₽; в виде «как в отчёте МП» — 0 */
             cost_price_self_buyout: string;
             /** @description Выручка без НДС − себестоимость, ₽ */
             gross: string;
             /** @description Комиссия, ₽ */
             commission: string;
+            /** @description Комиссия к выручке до СПП, % */
+            commission_pct: number | null;
             /** @description Логистика туда, ₽ */
             logistics_to: string;
+            /** @description Логистика туда к выручке до СПП, % */
+            logistics_to_pct: number | null;
             /** @description Логистика обратно, ₽ */
             logistics_back: string;
+            /** @description Логистика обратно к выручке до СПП, % */
+            logistics_back_pct: number | null;
             /** @description Эквайринг, ₽ */
             acquiring: string;
+            /** @description Эквайринг к выручке до СПП, % */
+            acquiring_pct: number | null;
             /** @description Прочие затраты СМ1, ₽ */
             other_md1: string;
+            /** @description Прочие затраты СМ1 к выручке до СПП, % */
+            other_md1_pct: number | null;
             /** @description СМ1, ₽ */
             md1: string;
             /**
@@ -12619,7 +12637,7 @@ export interface operations {
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
                 self_buyouts?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "advertisingPct" | "subscriptions" | "subscriptionsPct" | "otherPromotion" | "otherPromotionPct" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceReturnsPct" | "costPriceSelfBuyout" | "gross" | "commission" | "commissionPct" | "logisticsTo" | "logisticsToPct" | "logisticsBack" | "logisticsBackPct" | "acquiring" | "acquiringPct" | "otherMd1" | "otherMd1Pct" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
@@ -12684,7 +12702,7 @@ export interface operations {
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
                 self_buyouts?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "advertisingPct" | "subscriptions" | "subscriptionsPct" | "otherPromotion" | "otherPromotionPct" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceSoldPct" | "costPriceReturns" | "costPriceReturnsPct" | "costPriceSelfBuyout" | "gross" | "commission" | "commissionPct" | "logisticsTo" | "logisticsToPct" | "logisticsBack" | "logisticsBackPct" | "acquiring" | "acquiringPct" | "otherMd1" | "otherMd1Pct" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
