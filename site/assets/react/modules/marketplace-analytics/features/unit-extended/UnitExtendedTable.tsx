@@ -518,7 +518,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                             isExpanded: isBuyoutExpanded,
                                             onToggle: () => handleExpandToggle(row.listingId, 'buyout'),
                                         })}
-                                        <td className="text-end">
+                                        <td className={cn('text-end', showBuyouts && styles.groupStart)}>
                                             <button
                                                 type="button"
                                                 className={`btn btn-sm ${isAllExpanded ? 'btn-primary' : 'btn-ghost-secondary'} p-1`}
@@ -613,7 +613,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
                                         {showBuyouts && buyoutCells()}
-                                        <td className="text-end">
+                                        <td className={cn('text-end', showBuyouts && styles.groupStart)}>
                                             <button
                                                 type="button"
                                                 className={`btn btn-sm ${isUnallocatedExpanded ? 'btn-primary' : 'btn-ghost-secondary'} p-1`}
@@ -688,7 +688,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                     {formatPercent(totals.roiPercent)}
                                 </td>
                                 {showBuyouts && buyoutCells(totals)}
-                                <td></td>
+                                <td className={cn(showBuyouts && styles.groupStart)}></td>
                             </tr>
                         </tfoot>
                     )}

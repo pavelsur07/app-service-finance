@@ -39,6 +39,11 @@ describe('UnitExtendedHeader', () => {
         expect(first).toContain(`width:${100 + count - 1}px`);
         expect(second).toMatch(new RegExp(`^<th[^>]*style="width:${100 + count}px`));
         expect(second).toContain(`width:${100 + count + 11}px`);
+
+        const total = (from: number, to: number): number => Array.from({ length: to - from }, (_, i) => 100 + from + i).reduce((a, b) => a + b, 0);
+        const base = total(0, count - 1);
+        expect(first).toContain(`--unit-group-left:${base}px;--unit-group-width:${total(count, count + 10)}px`);
+        expect(first).toContain(`--unit-group-left:${base + total(count, count + 10)}px;--unit-group-width:${total(count + 10, count + 12)}px`);
     });
 });
 
