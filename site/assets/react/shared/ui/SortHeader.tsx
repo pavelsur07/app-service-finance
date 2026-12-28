@@ -12,17 +12,20 @@ export interface SortHeaderProps {
     className?: string;
     style?: CSSProperties;
     title?: string;
+    /** Двухуровневая шапка: колонка без группы занимает обе строки. */
+    rowSpan?: number;
     /** `false` — для копии шапки: вторая остановка Tab на той же колонке не нужна. */
     focusable?: boolean;
 }
 
 /** Заголовок колонки с сортировкой, которой нет в адресе. Есть адрес — `SortLink`. */
-export function SortHeader({ active, dir, onSort, children, className, style, title, focusable = true }: SortHeaderProps): JSX.Element {
+export function SortHeader({ active, dir, onSort, children, className, style, title, rowSpan, focusable = true }: SortHeaderProps): JSX.Element {
     return (
         <th
             className={cn(styles.cell, className)}
             style={style}
             title={title}
+            rowSpan={rowSpan}
             aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
         >
             <button type="button" className={styles.button} tabIndex={focusable ? undefined : -1} onClick={onSort}>

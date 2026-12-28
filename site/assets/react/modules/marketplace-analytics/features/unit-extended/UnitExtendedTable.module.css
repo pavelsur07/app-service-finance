@@ -70,10 +70,43 @@
     background: var(--vf-surface);
     transform: translateX(var(--unit-scroll-left));
 }
+/* Группы колонок («Самовыкупы», «Продвижение»): линия слева, название видно при прокрутке. */
+.table,
+.clone {
+    --unit-frozen: 380px;
+}
+.table .groupStart,
+.clone .groupStart {
+    border-left: 1px solid var(--vf-border);
+}
+/* Вторая строка шапки начинается с середины таблицы: отступ и рамка края карточки (Tabler) ей не нужны. */
+.table thead tr th.groupStart:first-child,
+.clone thead tr th.groupStart:first-child {
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--vf-border);
+}
+.table .group,
+.clone .group {
+    border-bottom: 1px solid var(--vf-border);
+    text-align: left;
+}
+.groupLabel {
+    display: inline-block;
+    position: sticky;
+    left: calc(var(--unit-frozen) + 12px);
+}
+.clone .groupLabel {
+    position: static;
+    transform: translateX(clamp(0px, var(--unit-scroll-left) + var(--unit-frozen) - var(--unit-group-left), var(--unit-group-width) - 100% - 24px));
+}
 /* Узкий экран: две закреплённые колонки (380px) закрыли бы остальные — остаётся SKU. */
 @media (max-width: 767.98px) {
     .scroll {
         scroll-padding-left: 140px;
+    }
+    .table,
+    .clone {
+        --unit-frozen: 140px;
     }
     .table tbody td.frozenTitle,
     .table thead th.frozenTitle,
