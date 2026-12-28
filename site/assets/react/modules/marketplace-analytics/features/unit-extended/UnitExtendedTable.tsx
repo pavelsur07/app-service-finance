@@ -1,49 +1,15 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import type { AbcClass, BuyoutColumns, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
+import type { AbcClass, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
 import CostsBreakdown from './CostsBreakdown';
 import SppAmount from './SppAmount';
+import { BUYOUT_GROUPS, buyoutCells } from './buyoutColumns';
+import { HEADERS, UnitExtendedHeader } from './UnitExtendedHeader';
+import type { SortDir, SortField } from './UnitExtendedHeader';
 import { formatMoney, formatQty } from '@/react/shared/format/number';
 import { useFixedHeader } from './useFixedHeader';
 import { cn } from '@/react/shared/lib/cn';
-import { SortHeader } from '@/react/shared/ui/SortHeader';
 import styles from './UnitExtendedTable.module.css';
-
-type SortField =
-    | keyof BuyoutColumns
-    | 'sku'
-    | 'title'
-    | 'sellerArticle'
-    | 'tags'
-    | 'abcRevenue'
-    | 'abcProfit'
-    | 'revenue'
-    | 'quantity'
-    | 'averageCheckRub'
-    | 'returnsTotal'
-    | 'returnsQuantity'
-    | 'revenueWithSpp'
-    | 'vat'
-    | 'costPriceTotal'
-    | 'costPriceSold'
-    | 'costPriceReturns'
-    | 'costPriceUnit'
-    | 'stockQty'
-    | 'stockCapitalRub'
-    | 'commission'
-    | 'commissionAverageRub'
-    | 'adSpend'
-    | 'cacRub'
-    | 'drrPercent'
-    | 'logistics'
-    | 'otherCosts'
-    | 'totalCosts'
-    | 'profitUnit'
-    | 'profit'
-    | 'marginPercent'
-    | 'roiPercent';
-
-type SortDir = 'asc' | 'desc';
 
 interface UnitExtendedTableProps {
     items: UnitExtendedItem[];
@@ -59,6 +25,8 @@ type ExpandedType = 'other' | 'all' | 'buyout';
 
 /** Группа расшифровки с составом расходов на самовыкупы (UnitExtendedQuery). */
 const BUYOUT_EXPENSE_GROUP = 'Самовыкупы · Расходы';
+
+const BUYOUT_FIELDS = BUYOUT_GROUPS.flatMap(({ columns }) => columns.map(({ field }) => field));
 
 /** Ключ раскрытия строки «Не распределено по товарам» — не пересекается с UUID листингов. */
 const UNALLOCATED_KEY = '__unallocated__';
@@ -91,84 +59,6 @@ function resolveScrollContainer(wrapper: HTMLDivElement | null): HTMLElement | n
         current = current.parentElement;
     }
     return wrapper;
-}
-
-const HEADERS: { field: SortField; label: React.ReactNode; align?: string; tooltip?: string; className?: string }[] = [
-    { field: 'sku', label: 'SKU' },
-    { field: 'title', label: 'Наименование' },
-    { field: 'sellerArticle', label: 'Артикул' },
-    { field: 'tags', label: 'Теги', className: styles.tags },
-    { field: 'abcRevenue', label: 'ABC выр.', align: 'text-center', tooltip: 'ABC по нетто-выручке (выручка − возвраты): A — первые 80% выручки, B — следующие 15%, C — остальные 5% и товары без выручки' },
-    { field: 'abcProfit', label: 'ABC приб.', align: 'text-center', tooltip: 'ABC по прибыли: A — первые 80% прибыли, B — следующие 15%, C — остальные 5%, D — убыток (прибыль ≤ 0)' },
-    { field: 'revenue', label: 'Выручка', align: 'text-end' },
-    { field: 'quantity', label: 'Кол-во', align: 'text-end' },
-    { field: 'averageCheckRub', label: 'Сред. чек', align: 'text-end', tooltip: 'Средний чек: (выручка − возвраты) / (продано − возвращено, шт.)' },
-    { field: 'returnsTotal', label: 'Возвраты', align: 'text-end' },
-    { field: 'returnsQuantity', label: 'Кол-во', align: 'text-end', tooltip: 'Возвращено, шт.' },
-    { field: 'revenueWithSpp', label: 'Выручка с СПП', align: 'text-end', tooltip: 'Продажи − возвраты по цене с СПП (цена покупателя) — база НДС' },
-    { field: 'vat', label: 'НДС', align: 'text-end', tooltip: 'Начисленный НДС без вычетов: выручка с СПП × ставка / (100 + ставка). Ставка — из налогового профиля компании на месяц операции' },
-    { field: 'costPriceTotal', label: 'Себестоимость', align: 'text-end', tooltip: 'Себестоимость продаж за вычетом возвращённой' },
-    { field: 'costPriceSold', label: <>Себестоимость<br />продаж</>, align: 'text-end', tooltip: 'Все продажи до возврата себестоимости' },
-    { field: 'costPriceReturns', label: <>Возврат себест.:<br />возвраты</>, align: 'text-end', tooltip: 'Себестоимость товаров, возвращённых покупателями' },
-    { field: 'costPriceUnit', label: 'Себест. ед.', align: 'text-end' },
-    { field: 'stockQty', label: 'Ост. шт.', align: 'text-end' },
-    { field: 'stockCapitalRub', label: <>Остаток на МП<br />FBO/FBS/RFBS</>, align: 'text-end' },
-    { field: 'commission', label: 'Комиссия', align: 'text-end' },
-    { field: 'commissionAverageRub', label: 'Ком. сред.', align: 'text-end' },
-    { field: 'adSpend', label: 'Реклама', align: 'text-end', tooltip: 'Рекламные расходы' },
-    { field: 'cacRub', label: 'CAC,р', align: 'text-end' },
-    { field: 'drrPercent', label: 'ДРР(п) %', align: 'text-end', tooltip: 'Доля рекламных расходов от продаж' },
-    { field: 'logistics', label: 'Логистика', align: 'text-end' },
-    { field: 'otherCosts', label: 'Прочие затраты', align: 'text-end' },
-    { field: 'totalCosts', label: 'Итого затрат', align: 'text-end' },
-    { field: 'profitUnit', label: 'Прибыль ед.', align: 'text-end', tooltip: 'Прибыль после НДС на 1 нетто-проданную единицу (продажи − возвраты)' },
-    { field: 'profit', label: 'Прибыль', align: 'text-end', tooltip: 'Выручка − возвраты − НДС − себестоимость − итого затрат' },
-    { field: 'marginPercent', label: 'Маржа %', align: 'text-end' },
-    { field: 'roiPercent', label: 'ROI %', align: 'text-end' },
-];
-
-const BUYOUT_HEADERS: { field: keyof BuyoutColumns; label: string; align: string }[] = [
-    { field: 'buyoutQty', label: 'Самовыкупы, шт.', align: 'text-end' },
-    { field: 'buyoutShare', label: 'Доля самовыкупов, %', align: 'text-end' },
-    { field: 'buyoutRevenue', label: 'Выручка самовыкупов', align: 'text-end' },
-    { field: 'buyoutCostPrice', label: 'Возврат себестоимости: самовыкупы', align: 'text-end' },
-    { field: 'buyoutCommission', label: 'Комиссия самовыкупов', align: 'text-end' },
-    { field: 'buyoutLogistics', label: 'Логистика самовыкупов', align: 'text-end' },
-    { field: 'buyoutFee', label: 'Вознаграждение', align: 'text-end' },
-    { field: 'buyoutLoss', label: 'Потеря товара', align: 'text-end' },
-    { field: 'buyoutExpense', label: 'Расходы на самовыкупы', align: 'text-end' },
-    { field: 'buyoutUnit', label: 'Стоимость самовыкупа', align: 'text-end' },
-    { field: 'promotion', label: 'Продвижение всего', align: 'text-end' },
-    { field: 'promotionDrr', label: 'ДРР общий, %', align: 'text-end' },
-];
-
-function buyoutCells(row?: BuyoutColumns, details?: { isExpanded: boolean; onToggle: () => void }): React.ReactNode {
-    return BUYOUT_HEADERS.map(({ field }) => {
-        const value = row?.[field];
-        let text = '—';
-        if (value != null) {
-            if (field === 'buyoutQty') text = formatQty(value);
-            else if (field === 'buyoutShare' || field === 'promotionDrr') text = value.toLocaleString('ru-RU') + '%';
-            else text = formatMoney(value, 2);
-        }
-        if (field === 'buyoutExpense' && details && row?.buyoutQty) {
-            return (
-                <td key={field} className="text-end">
-                    <button
-                        type="button"
-                        className={`btn btn-sm ${details.isExpanded ? 'btn-primary' : 'btn-ghost-primary'} p-1`}
-                        onClick={details.onToggle}
-                        title="Показать состав расходов на самовыкупы"
-                        aria-expanded={details.isExpanded}
-                    >
-                        {text}
-                        <i className={`ti ti-chevron-${details.isExpanded ? 'up' : 'down'} ms-1`} aria-hidden="true" />
-                    </button>
-                </td>
-            );
-        }
-        return <td key={field} className="text-end">{text}</td>;
-    });
 }
 
 /** Ключ сортировки по тегам: имена в порядке выдачи API, склеенные как в ячейке и в XLS. */
@@ -318,7 +208,6 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
     const [expandedBuyouts, setExpandedBuyouts] = useState(true);
     const management = totals?.buyoutQty !== undefined;
     const showBuyouts = management && expandedBuyouts;
-    const headers: typeof HEADERS = showBuyouts ? [...HEADERS, ...BUYOUT_HEADERS] : HEADERS;
     const [sortField, setSortField] = useState<SortField>('revenue');
     const [sortDir, setSortDir] = useState<SortDir>('desc');
     const [expanded, setExpanded] = useState<ExpandedState | null>(null);
@@ -470,46 +359,6 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
         };
     }, [items, totals, syncFloatingState, showBuyouts]);
 
-    // Renders header row for both the real thead and the portal clone.
-    // When `widths` are provided (clone mode), each th gets a fixed pixel width.
-    // Frozen columns of the clone are anchored by `.clone` in the CSS module.
-    const renderHeaderCells = (widths?: number[]) => {
-        const getWidthStyle = (i: number): React.CSSProperties => {
-            const w = widths?.[i];
-            return w !== undefined ? { width: w, minWidth: w, maxWidth: w } : {};
-        };
-
-        const frozenClass = (field: SortField): string => {
-            if (field === 'sku') return `${styles.frozen} ${styles.frozenSku}`;
-            if (field === 'title') return `${styles.frozen} ${styles.frozenTitle}`;
-            return '';
-        };
-
-        return (
-            <tr>
-                {headers.map((h, i) => {
-                    return (
-                        <SortHeader
-                            key={h.field}
-                            active={sortField === h.field}
-                            dir={sortDir}
-                            focusable={widths === undefined}
-                            className={cn(h.align, h.className, frozenClass(h.field))}
-                            style={getWidthStyle(i)}
-                            title={h.tooltip}
-                            onSort={() => handleSort(h.field)}
-                        >
-                            {h.label}
-                        </SortHeader>
-                    );
-                })}
-                <th className="text-end" style={getWidthStyle(headers.length)}>
-                    Все затраты
-                </th>
-            </tr>
-        );
-    };
-
     if (isLoading) {
         return (
             <div className="d-flex justify-content-center py-4">
@@ -531,7 +380,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
         );
     }
 
-    const colCount = headers.length + 1;
+    const colCount = HEADERS.length + (showBuyouts ? BUYOUT_FIELDS.length : 0) + 1;
+    const headerProps = { showBuyouts, sortField, sortDir, onSort: handleSort };
     const isUnallocatedExpanded = expanded?.listingId === UNALLOCATED_KEY && expanded?.type === 'all';
 
     return (
@@ -544,7 +394,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                         className="btn btn-sm btn-outline-secondary"
                         aria-expanded={showBuyouts}
                         onClick={() => {
-                            if (BUYOUT_HEADERS.some(({ field }) => field === sortField)) {
+                            if (BUYOUT_FIELDS.some((field) => field === sortField)) {
                                 setSortField('revenue');
                                 setSortDir('desc');
                             }
@@ -577,7 +427,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                         transform: `translateX(-${scrollLeft}px)`,
                     }}>
                         <thead>
-                            {renderHeaderCells(columnWidths)}
+                            <UnitExtendedHeader {...headerProps} widths={columnWidths} />
                         </thead>
                     </table>
                 </div>,
@@ -587,7 +437,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
             <div ref={tableWrapperRef} className={styles.scroll}>
                 <table className={`table table-vcenter card-table ${styles.table}`}>
                     <thead ref={theadRef}>
-                        {renderHeaderCells()}
+                        <UnitExtendedHeader {...headerProps} />
                     </thead>
                     <tbody>
                         {sorted.map((row) => {
@@ -668,7 +518,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                             isExpanded: isBuyoutExpanded,
                                             onToggle: () => handleExpandToggle(row.listingId, 'buyout'),
                                         })}
-                                        <td className="text-end">
+                                        <td className={cn('text-end', showBuyouts && styles.groupStart)}>
                                             <button
                                                 type="button"
                                                 className={`btn btn-sm ${isAllExpanded ? 'btn-primary' : 'btn-ghost-secondary'} p-1`}
@@ -763,7 +613,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
                                         {showBuyouts && buyoutCells()}
-                                        <td className="text-end">
+                                        <td className={cn('text-end', showBuyouts && styles.groupStart)}>
                                             <button
                                                 type="button"
                                                 className={`btn btn-sm ${isUnallocatedExpanded ? 'btn-primary' : 'btn-ghost-secondary'} p-1`}
@@ -838,7 +688,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                     {formatPercent(totals.roiPercent)}
                                 </td>
                                 {showBuyouts && buyoutCells(totals)}
-                                <td></td>
+                                <td className={cn(showBuyouts && styles.groupStart)}></td>
                             </tr>
                         </tfoot>
                     )}

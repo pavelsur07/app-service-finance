@@ -37,7 +37,8 @@ export function useFixedHeader(): UseFixedHeaderResult {
     }, []);
 
     const captureWidthsAndRect = useCallback((thead: HTMLTableSectionElement) => {
-        const ths = thead.querySelectorAll('th');
+        // Ячейки групп (colspan) своей колонки не имеют.
+        const ths = thead.querySelectorAll('th:not([scope="colgroup"])');
         setColumnWidths(Array.from(ths).map((th) => th.getBoundingClientRect().width));
         const wrapper = wrapperNodeRef.current;
         if (wrapper) {
