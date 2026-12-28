@@ -310,17 +310,31 @@ final readonly class UnitExtendedQuery
             $otherBreakdown = $this->buildBreakdown($allCategoriesRaw, true);
             $allBreakdown = $this->buildBreakdown($allCategoriesRaw, false);
 
+            unset($changes['buyout']);
             foreach ($changes as $bucket => $change) {
-                $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Прочие услуги', 'buyout' => 'Расходы'][$bucket];
+                $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Прочие услуги'][$bucket];
                 $group = ['serviceGroup' => 'Самовыкупы · '.$name, 'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change, 'categories' => []];
                 $group['categories'][] = [
-                    'code' => 'self_buyout_'.$bucket, 'name' => 'buyout' === $bucket ? 'Прямые расходы' : 'Перенос в продвижение',
+                    'code' => 'self_buyout_'.$bucket, 'name' => 'Перенос в продвижение',
                     'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change,
                 ];
                 $allBreakdown[] = $group;
                 if ('other' === $bucket) {
                     $otherBreakdown[] = $group;
                 }
+            }
+            if ($buyout->quantity > 0) {
+                $parts = array_map(static fn (array $part): array => [
+                    'code' => 'self_buyout_'.$part['code'], 'name' => $part['name'],
+                    'costsAmount' => max(0, $part['amount']) / 100.0, 'stornoAmount' => max(0, -$part['amount']) / 100.0, 'netAmount' => $part['amount'] / 100.0,
+                ], $buyout->expenseParts());
+                $allBreakdown[] = [
+                    'serviceGroup' => 'Самовыкупы · Расходы',
+                    'costsAmount' => round(array_sum(array_column($parts, 'costsAmount')), 2),
+                    'stornoAmount' => round(array_sum(array_column($parts, 'stornoAmount')), 2),
+                    'netAmount' => $buyout->expense / 100.0,
+                    'categories' => $parts,
+                ];
             }
 
             $abcRevenueBase[$listingId] = $revenue - $returnsTotal;

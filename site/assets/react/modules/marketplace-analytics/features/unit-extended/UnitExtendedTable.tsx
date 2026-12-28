@@ -55,7 +55,10 @@ interface UnitExtendedTableProps {
     onToggleTag: (tagId: string) => void;
 }
 
-type ExpandedType = 'other' | 'all';
+type ExpandedType = 'other' | 'all' | 'buyout';
+
+/** Группа расшифровки с составом расходов на самовыкупы (UnitExtendedQuery). */
+const BUYOUT_EXPENSE_GROUP = 'Самовыкупы · Расходы';
 
 /** Ключ раскрытия строки «Не распределено по товарам» — не пересекается с UUID листингов. */
 const UNALLOCATED_KEY = '__unallocated__';
@@ -139,7 +142,7 @@ const BUYOUT_HEADERS: { field: keyof BuyoutColumns; label: string; align: string
     { field: 'promotionDrr', label: 'ДРР общий, %', align: 'text-end' },
 ];
 
-function buyoutCells(row?: BuyoutColumns): React.ReactNode {
+function buyoutCells(row?: BuyoutColumns, details?: { isExpanded: boolean; onToggle: () => void }): React.ReactNode {
     return BUYOUT_HEADERS.map(({ field }) => {
         const value = row?.[field];
         let text = '—';
@@ -147,6 +150,22 @@ function buyoutCells(row?: BuyoutColumns): React.ReactNode {
             if (field === 'buyoutQty') text = formatQty(value);
             else if (field === 'buyoutShare' || field === 'promotionDrr') text = value.toLocaleString('ru-RU') + '%';
             else text = formatMoney(value, 2);
+        }
+        if (field === 'buyoutExpense' && details && row?.buyoutQty) {
+            return (
+                <td key={field} className="text-end">
+                    <button
+                        type="button"
+                        className={`btn btn-sm ${details.isExpanded ? 'btn-primary' : 'btn-ghost-primary'} p-1`}
+                        onClick={details.onToggle}
+                        title="Показать состав расходов на самовыкупы"
+                        aria-expanded={details.isExpanded}
+                    >
+                        {text}
+                        <i className={`ti ti-chevron-${details.isExpanded ? 'up' : 'down'} ms-1`} aria-hidden="true" />
+                    </button>
+                </td>
+            );
         }
         return <td key={field} className="text-end">{text}</td>;
     });
@@ -574,6 +593,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                         {sorted.map((row) => {
                             const isOtherExpanded = expanded?.listingId === row.listingId && expanded?.type === 'other';
                             const isAllExpanded = expanded?.listingId === row.listingId && expanded?.type === 'all';
+                            const isBuyoutExpanded = showBuyouts && !!row.buyoutQty && expanded?.listingId === row.listingId && expanded?.type === 'buyout';
 
                             return (
                                 <React.Fragment key={row.listingId}>
@@ -644,7 +664,10 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className={`text-end ${roiColor(row.roiPercent)}`}>
                                             {formatPercent(row.roiPercent)}
                                         </td>
-                                        {showBuyouts && buyoutCells(row)}
+                                        {showBuyouts && buyoutCells(row, {
+                                            isExpanded: isBuyoutExpanded,
+                                            onToggle: () => handleExpandToggle(row.listingId, 'buyout'),
+                                        })}
                                         <td className="text-end">
                                             <button
                                                 type="button"
@@ -663,6 +686,17 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                                 <CostsBreakdown
                                                     groups={row.otherCostsBreakdown}
                                                     title="Прочие затраты (без комиссии и логистики)"
+                                                />
+                                            </td>
+                                        </tr>
+                                    )}
+                                    {isBuyoutExpanded && (
+                                        <tr>
+                                            <td colSpan={colCount} className="p-0 bg-light">
+                                                <CostsBreakdown
+                                                    groups={row.allCostsBreakdown.filter((group) => group.serviceGroup === BUYOUT_EXPENSE_GROUP)}
+                                                    title="Состав расходов на самовыкупы"
+                                                    detailed
                                                 />
                                             </td>
                                         </tr>

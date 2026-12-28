@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.455 | 2026-12-28 | MarketplaceAnalytics — полный состав расходов на самовыкупы в расшифровке и Excel Unit Extended: `buyoutPayment`, `buyoutAcquiring`, `buyoutVat`. |
 | 2.454 | 2026-12-28 | MarketplaceEconomics — доля себестоимости продаж в выручке до СПП в R1, API и XLSX. |
 | 2.453 | 2026-12-28 | Balance — вкладки раздела в шапке первой карточки (`balance/_nav`), путь над заголовком (`balance/_path`); `partials/_tabs` принимает `phoneVisible`, `CategoryTreeCard` — `embedded`. |
 | 2.452 | 2026-12-27 | Cash — черновик правила из назначения сохраняет общий номер договора. |
