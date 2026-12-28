@@ -1,5 +1,5 @@
 import { formatDecimal } from '@/react/shared/format/amount';
-import type { SaveItem, SelfBuyout, SelfBuyoutHint, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow, SelfBuyoutSale } from './self-buyouts.types';
+import type { SaveItem, SelfBuyout, SelfBuyoutHint, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow, SelfBuyoutPurpose, SelfBuyoutSale } from './self-buyouts.types';
 
 /** Состояние списка в адресе страницы. */
 export interface ListState {
@@ -61,7 +61,11 @@ export interface FormValues {
     agentFee: string;
     /** Цена продавца за штуку; пусто — средняя дня. */
     salePrice: string;
+    purpose: SelfBuyoutPurpose;
 }
+
+/** Зачем выкупали: только «Продвижение» входит в продвижение, ДРР и CAC отчётов. */
+export const PURPOSES: Readonly<Record<SelfBuyoutPurpose, string>> = { promotion: 'Продвижение', goods_return: 'Возврат товара' };
 
 export type FormErrors = Partial<Record<'listing' | 'date' | 'quantity' | 'agentFee' | 'salePrice', string>>;
 
@@ -103,6 +107,7 @@ export function validateForm(values: FormValues, today: string): { errors: FormE
             quantity,
             agent_fee: fee,
             sale_price: hasPrice ? price : null,
+            purpose: values.purpose,
             ...(values.id === null ? {} : { id: values.id }),
         },
     };
@@ -117,12 +122,13 @@ export function formFromRow(row: SelfBuyout): FormValues {
         quantity: String(row.quantity),
         agentFee: row.agent_fee === '0.00' ? '' : row.agent_fee.replace('.', ','),
         salePrice: row.sale_price === null ? '' : priceInput(row.sale_price),
+        purpose: row.purpose,
     };
 }
 
 /** Форма новой отметки из подсказки: остаётся проверить и сохранить. */
 export function formFromHint(hint: SelfBuyoutHint): FormValues {
-    return { id: null, listing: hint.listing, date: hint.date, quantity: String(hint.quantity), agentFee: '', salePrice: priceInput(hint.price) };
+    return { id: null, listing: hint.listing, date: hint.date, quantity: String(hint.quantity), agentFee: '', salePrice: priceInput(hint.price), purpose: 'promotion' };
 }
 
 /** Цена API («390.00») в поле ввода («390», «390,50»). */
@@ -155,7 +161,7 @@ export function importItems(rows: readonly SelfBuyoutPreviewRow[]): SaveItem[] {
     const items: SaveItem[] = [];
     for (const row of rows) {
         if (row.error === null && row.listing !== null && row.date !== null && row.quantity !== null) {
-            items.push({ listing_id: row.listing.id, date: row.date, quantity: row.quantity, agent_fee: row.agent_fee ?? '0.00', sale_price: row.sale_price });
+            items.push({ listing_id: row.listing.id, date: row.date, quantity: row.quantity, agent_fee: row.agent_fee ?? '0.00', sale_price: row.sale_price, purpose: row.purpose });
         }
     }
 
@@ -205,13 +211,15 @@ export function historyAction(entry: Pick<SelfBuyoutHistory, 'action'>): string 
  * Что изменилось, одной строкой: у добавления — новое значение, у удаления — прежнее, у изменения — «было → стало»
  * только по изменившимся полям. «Товар вернулся» подразумевается, поэтому «да» у добавления и удаления не пишем.
  */
-export function historyChanges(entry: Pick<SelfBuyoutHistory, 'action' | 'quantity' | 'agent_fee' | 'goods_returned' | 'sale_price'>): string {
+export function historyChanges(entry: Pick<SelfBuyoutHistory, 'action' | 'quantity' | 'agent_fee' | 'goods_returned' | 'sale_price' | 'purpose'>): string {
     const rub = (value: string | null | undefined): string => (value === null || value === undefined ? '—' : `${formatDecimal(value, 2)} ₽`);
     const yes = (value: boolean | null | undefined): string => (value === null || value === undefined ? '—' : value ? 'да' : 'нет');
+    const purpose = (value: SelfBuyoutPurpose | null | undefined): string => (value === null || value === undefined ? '—' : PURPOSES[value]);
     const qty = (value: number | null | undefined): string => (value === null || value === undefined ? '—' : `${value} шт.`);
     const fields: Array<[string, string, string] | null> = [
         entry.quantity === null ? null : ['Штук', qty(entry.quantity.before), qty(entry.quantity.after)],
         entry.sale_price === null ? null : ['Цена продажи', rub(entry.sale_price.before), rub(entry.sale_price.after)],
+        entry.purpose === null ? null : ['Цель', purpose(entry.purpose.before), purpose(entry.purpose.after)],
         entry.agent_fee === null ? null : ['Вознаграждение', rub(entry.agent_fee.before), rub(entry.agent_fee.after)],
         entry.goods_returned === null || (entry.action !== 'update' && (entry.goods_returned.after ?? entry.goods_returned.before) !== false) ? null : ['Товар вернулся', yes(entry.goods_returned.before), yes(entry.goods_returned.after)],
     ];

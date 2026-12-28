@@ -6,9 +6,9 @@ import { cn } from '@/react/shared/lib/cn';
 import { Modal } from '@/react/shared/ui/Modal';
 import { SalePriceField } from './SalePriceField';
 import { day } from './format';
-import { listingTitle, validateForm } from './selfBuyouts';
+import { PURPOSES, listingTitle, validateForm } from './selfBuyouts';
 import type { FormErrors, FormValues } from './selfBuyouts';
-import type { SaveItem, SelfBuyoutListing, SelfBuyoutSale } from './self-buyouts.types';
+import type { SaveItem, SelfBuyoutListing, SelfBuyoutPurpose, SelfBuyoutSale } from './self-buyouts.types';
 
 export interface SelfBuyoutFormModalProps {
     initial: FormValues;
@@ -122,7 +122,7 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                         )}
                         {errors.date !== undefined
                             ? <div className="invalid-feedback">{errors.date}</div>
-                            : !editing && <div className="form-hint">Отметка за этот товар и день с той же ценой или без цены заменится этой.</div>}
+                            : !editing && <div className="form-hint">Отметка за этот товар и день с той же целью и той же ценой или без цены заменится этой.</div>}
                     </div>
                     <div className="col-sm-6 mb-3">
                         <label className="form-label" htmlFor="self-buyout-qty">Штук</label>
@@ -135,6 +135,22 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                             onChange={(event) => set({ quantity: event.target.value })}
                         />
                         {errors.quantity !== undefined && <div className="invalid-feedback">{errors.quantity}</div>}
+                    </div>
+                </div>
+                <div className="mb-3">
+                    <label className="form-label" htmlFor="self-buyout-purpose">Цель</label>
+                    <select
+                        id="self-buyout-purpose"
+                        className="form-select"
+                        value={values.purpose}
+                        onChange={(event) => set({ purpose: event.target.value as SelfBuyoutPurpose })}
+                    >
+                        {Object.entries(PURPOSES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                    <div className="form-hint">
+                        {values.purpose === 'promotion'
+                            ? 'Расходы на выкуп войдут в продвижение и ДРР.'
+                            : 'Выкуп, чтобы забрать свой товар с маркетплейса: расходы уменьшат прибыль, но не войдут в продвижение и ДРР.'}
                     </div>
                 </div>
                 <SalePriceField
