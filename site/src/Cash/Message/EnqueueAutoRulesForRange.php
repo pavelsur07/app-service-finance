@@ -21,6 +21,8 @@ final readonly class EnqueueAutoRulesForRange
         public ?string $initiatedByUserId = null,
         public ?string $producerTransactionId = null,
         public ?string $producerCashTransactionId = null,
+        /** Когда возникло событие: задания по операциям наследуют это время. null — неизвестно, считается самым старым. */
+        public ?\DateTimeImmutable $createdAt = null,
     ) {
     }
 
@@ -35,5 +37,6 @@ final readonly class EnqueueAutoRulesForRange
         $this->initiatedByUserId = $data['initiatedByUserId'] ?? null;
         $this->producerTransactionId = $data['producerTransactionId'] ?? null;
         $this->producerCashTransactionId = $data['producerCashTransactionId'] ?? null;
+        $this->createdAt = $data['createdAt'] ?? null;
     }
 }

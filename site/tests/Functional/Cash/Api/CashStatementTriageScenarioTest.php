@@ -83,6 +83,22 @@ final class CashStatementTriageScenarioTest extends WebTestCaseBase
         self::assertSame(0, $this->rules());
     }
 
+    /** Очередь делит группы по номеру договора — правило из группы не должно брать другой договор. */
+    public function testDraftKeepsTheCommonContractNumber(): void
+    {
+        $rows = [];
+        foreach ([['c1', '125', '1'], ['c2', '125', '2'], ['other', '1250', '3']] as [$line, $contract, $invoice]) {
+            $rows[] = [$line, false, '100.00', 'Поставка по договору № '.$contract.', счёт '.$invoice, '7736207543', 'Яндекс'];
+        }
+        $this->statement->import($rows);
+        $batch = $this->assign('cloud', ['c1', 'c2']);
+
+        $form = $this->getJson($this->client, self::FORM.'?fromBatch='.$batch);
+
+        self::assertSame('поставка договору 125', $form['values']['conditions'][1]['value']);
+        self::assertSame([], array_filter($form['source_batch']['examples'], static fn (array $example): bool => $example['matches']));
+    }
+
     public function testEnabledRuleWorksOnNewOperationsOnly(): void
     {
         $batch = $this->assign('ads', ['03', '04']);

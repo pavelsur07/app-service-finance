@@ -16,6 +16,7 @@ use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Exception\CashCategorySuggestionNotFoundException;
 use App\Cash\Exception\CashCategorySuggestionStateException;
+use App\Cash\Infrastructure\Query\CashAssignmentBatchStore;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Repository\Transaction\CashCategorySuggestionRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
@@ -49,6 +50,7 @@ final readonly class CashCategorySuggestionApplier
         private CashTransactionService $transactionService,
         private CashTransactionSplitSynchronizer $splitSynchronizer,
         private EntityManagerInterface $entityManager,
+        private CashAssignmentBatchStore $assignments,
     ) {
     }
 
@@ -77,6 +79,11 @@ final readonly class CashCategorySuggestionApplier
             $suggestion->markStale('categorized', $now);
 
             return Outcome::STALE;
+        }
+
+        // Отбор мог пройти до отмены назначения: снятую человеком статью автоматика не возвращает.
+        if (null === $userId && $this->assignments->isUndoneSince($companyId, $suggestion->getTransactionId(), null)) {
+            return null;
         }
 
         $this->entityManager->refresh($transaction->getCompany());

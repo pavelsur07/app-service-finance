@@ -68,7 +68,7 @@ final readonly class CashAutoRuleRunStore
     public function confirm(string $companyId, string $runId): void
     {
         $this->db->executeStatement(
-            'UPDATE cash_auto_rule_run SET confirmed_at = COALESCE(confirmed_at, CURRENT_TIMESTAMP), dispatch_failed = FALSE WHERE company_id = ? AND id = ?',
+            "UPDATE cash_auto_rule_run SET confirmed_at = COALESCE(confirmed_at, date_trunc('second', CURRENT_TIMESTAMP)), dispatch_failed = FALSE WHERE company_id = ? AND id = ?",
             [$companyId, $runId],
         );
     }

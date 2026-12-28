@@ -16,6 +16,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Doctrine\CashAutoRuleCommitBarrier;
+use App\Cash\Infrastructure\Query\CashAssignmentBatchStore;
 use App\Cash\Infrastructure\Query\CashAutoRuleRunStore;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\ApplyCashAutoRuleRunItem;
@@ -45,6 +46,7 @@ final class ApplyAutoRulesForTransactionHandler
         private readonly CashAutoRuleRunPlanner $runPlanner,
         private readonly CashTransactionAutoRuleRepository $rules,
         private readonly CashAutoRuleCommitBarrier $commitBarrier,
+        private readonly CashAssignmentBatchStore $assignments,
     ) {
     }
 
@@ -84,14 +86,17 @@ final class ApplyAutoRulesForTransactionHandler
         }
 
         $this->entityManager->refresh($transaction->getCompany());
-        $skipReason = $this->autoRuleService->getSkipReason($transaction);
+        $skipReason = $this->autoRuleService->getSkipReason($transaction)?->value;
+        if (null === $skipReason && $this->assignments->isUndoneSince($message->companyId, $message->transactionId, $message->createdAt->format(\DATE_ATOM))) {
+            $skipReason = 'assignment_undone';
+        }
         if (null !== $skipReason) {
             $this->logger->info('Cash auto rules skipped', [
                 'transactionId' => $transaction->getId(),
                 'companyId' => $message->companyId,
                 'correlationId' => $correlationId,
                 'messageCreatedAt' => $message->createdAt->format(\DATE_ATOM),
-                'reason' => $skipReason->value,
+                'reason' => $skipReason,
                 'mode' => $message->mode->value,
             ]);
 
@@ -202,10 +207,12 @@ final class ApplyAutoRulesForTransactionHandler
             if (null !== $transaction) {
                 $this->entityManager->refresh($transaction->getCompany());
             }
-            $status = null === $transaction ? 'missing' : $this->handleConfirmed(
+            // Статью сняли отменой после подтверждения запуска: он рассчитан на прежнее решение.
+            $undone = null !== $transaction && $this->assignments->isUndoneSince($message->companyId, $message->transactionId, $run['confirmed_at']);
+            $status = null === $transaction ? 'missing' : ($undone ? 'stale' : $this->handleConfirmed(
                 $transaction, $message->runId, $fingerprint,
                 CashTransactionAutoRuleApplyMode::from($run['filters']['mode']), $run['filters']['rules'], $run['actor_id'],
-            );
+            ));
             $this->runs->finishItem($message->companyId, $message->runId, $message->transactionId, $status);
             $this->entityManager->clear();
 

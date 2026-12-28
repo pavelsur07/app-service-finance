@@ -121,6 +121,7 @@ final class CashAutoRulesEnqueueCommand extends Command
             Uuid::uuid7()->toString(),
             $mode,
             $initiatedByUserId,
+            createdAt: new \DateTimeImmutable(),
         ));
 
         $output->writeln('<info>Сообщение поставлено в очередь.</info>');

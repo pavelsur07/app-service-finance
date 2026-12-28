@@ -52,9 +52,8 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
   await p.goto(`${BASE}/login`);
   await p.type('input[name="_username"]', EMAIL);
   await p.type('input[name="_password"]', 'password');
-  // Ждём фоновые запросы главной: сессия в Redis без блокировки, и запрос, начатый до выдачи нового CSRF-токена,
-  // при записи затирает его. Гонка общая для всех страниц с токеном в сессии, не только для этой.
-  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('button[type=submit]')]);
+  // Фоновых запросов главной не ждём: они не должны затирать CSRF-токен, выданный следующей страницей.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('button[type=submit]')]);
 
   await open();
   await t('после загрузки: 3 со статьёй, 6 без статьи', () => waitText('Со статьёй 3 · Без статьи 6'));
