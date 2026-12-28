@@ -6327,7 +6327,7 @@ export interface components {
             cost_price: string;
             /** @description Себестоимость всех продаж, включая самовыкупы, ₽ */
             cost_price_sold: string;
-            /** @description Себестоимость продаж к выручке до СПП, % */
+            /** @description Итоговая себестоимость после возвратов и восстановления по самовыкупам к выручке до СПП, % */
             cost_price_sold_pct: number | null;
             /** @description Возврат себестоимости по возвратам покупателей («+»), ₽ */
             cost_price_returns: string;
