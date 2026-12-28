@@ -130,7 +130,7 @@ final readonly class SkuEconomicsXlsxExporter
         return $row;
     }
 
-    /** @return list<string> из чего сложилась «Себестоимость»: в сумме колонки дают её */
+    /** @return list<string> из чего сложилась «Себестоимость»: в сумме денежные колонки дают её */
     private static function costPriceHeaders(bool $selfBuyouts, bool $withShare = false): array
     {
         return ['Себестоимость продаж, ₽', ...($withShare ? ['Себес. %'] : []), 'Возврат себестоимости: возвраты, ₽', ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];

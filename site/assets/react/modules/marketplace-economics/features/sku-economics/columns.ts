@@ -47,7 +47,7 @@ const COLUMNS: readonly Column[] = [
     { id: 'revenueNet', kind: 'money', metric: 'revenue_net', group: 'Выручка', short: 'без НДС', label: 'Выручка без НДС, ₽' },
     { id: 'costPrice', kind: 'money', metric: 'cost_price', group: 'Товар', short: 'Себест.', label: 'Себестоимость, ₽', hint: 'Себестоимость продаж за вычетом возвращённой' },
     { id: 'costPriceSold', kind: 'money', metric: 'cost_price_sold', group: 'Товар', short: 'Себест. продаж', label: 'Себестоимость продаж, ₽', hint: 'Все продажи до возврата себестоимости' },
-    { id: 'costPriceSoldPct', kind: 'percent', metric: 'cost_price_sold_pct', group: 'Товар', short: 'Себес. %', label: 'Себес. %', hint: 'Доля себестоимости продаж в выручке до СПП' },
+    { id: 'costPriceSoldPct', kind: 'percent', metric: 'cost_price_sold_pct', group: 'Товар', short: 'Себес. %', label: 'Себес. %', hint: 'Себестоимость всех продаж ÷ выручка до СПП. Возвраты уменьшают только выручку. В управленческом режиме из выручки также исключены самовыкупы.' },
     { id: 'costPriceReturns', kind: 'money', metric: 'cost_price_returns', group: 'Товар', short: 'Возврат: возвраты', label: 'Возврат себестоимости: возвраты, ₽', hint: 'Себестоимость товаров, возвращённых покупателями' },
     { id: 'costPriceSelfBuyout', kind: 'money', metric: 'cost_price_self_buyout', group: 'Товар', short: 'Возврат: самовыкупы', label: 'Возврат себестоимости: самовыкупы, ₽', hint: 'Совпадает с итогом вкладки «Самовыкупы» за тот же период', selfBuyoutOnly: true },
     { id: 'gross', kind: 'money', metric: 'gross', group: 'Товар', short: 'Выр. − себест.', label: 'Выручка без НДС − себестоимость, ₽' },
