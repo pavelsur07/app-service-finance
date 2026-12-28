@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { stockQty } from './format';
+import { pct, stockQty } from './format';
 import { columnsFor, firstDir, headerGroups, isSortId, toggleHidden, visibleColumns } from './columns';
 
 const ids = (columns: readonly { id: string }[]): string[] => columns.map((column) => column.id);
 
 describe('columnsFor', () => {
+    it('показывает долю сразу после себестоимости продаж в обоих режимах', () => {
+        for (const allocated of [true, false]) {
+            const columns = columnsFor(allocated);
+            expect(columns[ids(columns).indexOf('costPriceSold') + 1]).toMatchObject({
+                id: 'costPriceSoldPct', metric: 'cost_price_sold_pct', short: 'Себес. %', kind: 'percent',
+            });
+        }
+        expect([pct(40, 2), pct(43.33, 2), pct(null, 2), pct(40)]).toEqual(['40,00 %', '43,33 %', '—', '40,0 %']);
+    });
+
     it('оба режима показывают возвраты, остатки, статьи продвижения и расчёты на единицу', () => {
         for (const allocated of [true, false]) {
             const keys = ids(columnsFor(allocated));

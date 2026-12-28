@@ -42,6 +42,23 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([-180000, 60000, 120000], [$sum->costPriceSold(), $sum->costPriceReturns, $sum->costPriceSelfBuyout]);
     }
 
+    public function testSoldCostShareUsesRevenueBeforeSppAndMergedAmounts(): void
+    {
+        $total = new SkuMetrics();
+        self::assertNull($total->costPriceSoldPct());
+        $total->add('sale', L::REVENUE, 100000, 1);
+        $total->add('spp', L::INFO, 12000, 0);
+        $total->add('cost_price', L::COST_PRICE, -40000, 1);
+        $total->add('cost_price_return', L::COST_PRICE, 10000, 1);
+        self::assertSame(40.0, $total->costPriceSoldPct());
+
+        $other = new SkuMetrics();
+        $other->add('sale', L::REVENUE, 200000, 1);
+        $other->add('cost_price', L::COST_PRICE, -90000, 1);
+        $total->merge($other);
+        self::assertSame(43.33, $total->costPriceSoldPct());
+    }
+
     public function testLevelsAreNetOfVatAndPercentsFromRevenueBeforeSpp(): void
     {
         $m = new SkuMetrics();

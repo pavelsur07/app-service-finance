@@ -184,6 +184,11 @@ final class SkuMetrics
         return $this->costPrice - $this->costPriceReturns - $this->costPriceSelfBuyout;
     }
 
+    public function costPriceSoldPct(): ?float
+    {
+        return $this->percentOfRevenue(-$this->costPriceSold(), 2);
+    }
+
     /** Цена покупателя: выручка за вычетом СПП и соинвестирования (`DATA.md` §9.2). */
     public function revenueWithSpp(): int
     {
@@ -216,9 +221,9 @@ final class SkuMetrics
     }
 
     /** Доля от выручки, %; нет выручки — null. */
-    public function percentOfRevenue(int $amount): ?float
+    public function percentOfRevenue(int $amount, int $precision = 1): ?float
     {
-        return $this->revenue > 0 ? round($amount * 100 / $this->revenue, 1) : null;
+        return $this->revenue > 0 ? round($amount * 100 / $this->revenue, $precision) : null;
     }
 
     /** Расходы МП со знаком канона включая компенсации, без себестоимости и НДС. */

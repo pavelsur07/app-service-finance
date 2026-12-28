@@ -5,10 +5,10 @@ export function num(value: number): string {
     return formatDecimal(String(value), 0);
 }
 
-/** Процент с одним знаком, как на прежней странице; нет значения — прочерк. */
-export function pct(value: number | null): string {
+/** Процент с заданной точностью; нет значения — прочерк. */
+export function pct(value: number | null, decimals = 1): string {
     // toFixed: число из JSON в десятичную запись без экспоненты
-    return value === null ? '—' : `${formatDecimal(value.toFixed(4), 1)} %`;
+    return value === null ? '—' : `${formatDecimal(value.toFixed(4), decimals)} %`;
 }
 
 /** Остатки Inventory в штуках с точностью до тысячной. */
