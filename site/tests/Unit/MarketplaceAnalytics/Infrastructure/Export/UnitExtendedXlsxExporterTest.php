@@ -376,7 +376,7 @@ final class UnitExtendedXlsxExporterTest extends TestCase
         $index = array_search('Расходы на самовыкупы', $headers[0], true);
         self::assertNotFalse($index);
         self::assertSame(['157.25', '157.25'], array_column(array_slice($rows, -2), $index));
-        foreach (['Себестоимость продаж' => '900.5', 'Возврат себестоимости: возвраты' => '300.25', 'Возврат себестоимости: самовыкупы' => '600.25', 'Оплата за товар' => '800.5', 'Эквайринг самовыкупов' => '10.25', 'НДС самовыкупов' => '38.1'] as $header => $value) {
+        foreach (['Себестоимость продаж' => '900.5', 'Возврат себестоимости: возвраты' => '300.25', 'Возврат себестоимости: самовыкупы' => '600.25', 'Оплата за товар (справочно)' => '800.5', 'Эквайринг самовыкупов (справочно)' => '10.25', 'НДС самовыкупов (справочно)' => '38.1'] as $header => $value) {
             $index = array_search($header, $headers[0], true);
             self::assertNotFalse($index, $header);
             self::assertSame([$value, $value], array_column(array_slice($rows, -2), $index), $header);

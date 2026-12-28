@@ -261,18 +261,22 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(Command::SUCCESS, $this->health());
     }
 
-    #[TestWith(['self_buyout', 'Самовыкупы: 1 шт. на 1 000 ₽ — не в продажах, в продвижении'])]
-    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт. на 1 000 ₽ — не в продажах, из них возврат товара 1 000 ₽ — не в продвижении'])]
-    public function testWeeklyReportNamesPurposeOfSelfBuyouts(string $key, string $expected): void
+    #[TestWith(['self_buyout', 'Самовыкупы: 1 шт., расходы 1 000 ₽ — не в продажах, в продвижении'])]
+    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт., расходы 1 000 ₽ — не в продажах, из них возврат товара 1 000 ₽ — не в продвижении'])]
+    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт. без дополнительных расходов — не в продажах', true])]
+    public function testWeeklyReportNamesPurposeOfSelfBuyouts(string $key, string $expected, bool $noFee = false): void
     {
         $total = new SkuMetrics();
         $total->add('self_buyout', EconomicsLevel::EXTERNAL, -100000, 1, $key);
+        if ($noFee) {
+            $total->add('sale', EconomicsLevel::REVENUE, -100000, -1, $key);
+        }
         $day = new \DateTimeImmutable(self::DATE);
         $summary = WeeklyEconomicsSummary::fromReport(new SkuEconomicsReport($day, $day, $day, $day, [], null, $total, new SkuMetrics(), [], 7, 0));
 
         $text = $this->container(\Twig\Environment::class)->render('notifications/email/economics_weekly_report.txt.twig', ['summary' => $summary]);
 
-        self::assertStringContainsString($expected, (string) preg_replace('/[^\S\n]+/u', ' ', $text));
+        self::assertStringContainsString($expected."\n", (string) preg_replace('/[^\S\n]+/u', ' ', $text));
     }
 
     /** Две цели по одной цене: список делит продажи так же, как расчёт дня, — продвижение первым. */
