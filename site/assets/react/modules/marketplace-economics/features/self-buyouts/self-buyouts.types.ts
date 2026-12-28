@@ -1,6 +1,7 @@
 import type { components, operations } from '@/api/schema';
 
 export type SelfBuyout = components['schemas']['SelfBuyoutResponse'];
+export type SelfBuyoutPurpose = SelfBuyout['purpose'];
 export type SelfBuyoutListing = components['schemas']['SelfBuyoutListingResponse'];
 export type SelfBuyoutSale = components['schemas']['SelfBuyoutSaleResponse'];
 export type SelfBuyoutHint = components['schemas']['SelfBuyoutHintResponse'];

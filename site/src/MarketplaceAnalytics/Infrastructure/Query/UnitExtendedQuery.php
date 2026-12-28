@@ -315,7 +315,7 @@ final readonly class UnitExtendedQuery
                 $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Прочие услуги'][$bucket];
                 $group = ['serviceGroup' => 'Самовыкупы · '.$name, 'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change, 'categories' => []];
                 $group['categories'][] = [
-                    'code' => 'self_buyout_'.$bucket, 'name' => 'Перенос в продвижение',
+                    'code' => 'self_buyout_'.$bucket, 'name' => 'Перенос в самовыкупы',
                     'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change,
                 ];
                 $allBreakdown[] = $group;

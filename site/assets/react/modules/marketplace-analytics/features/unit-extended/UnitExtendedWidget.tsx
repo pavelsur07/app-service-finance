@@ -139,7 +139,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 </div>
                 {selfBuyoutsAllowed && filters.selfBuyouts && (
                     <p className="text-muted small mt-2 mb-0">
-                        Самовыкупы исключены из продаж. В продвижение перенесены только прямые расходы по пересчитанным дням.
+                        Самовыкупы исключены из продаж. Учтены только прямые расходы по пересчитанным дням; выкупы ради возврата товара в продвижение не входят.
                     </p>
                 )}
             </div>

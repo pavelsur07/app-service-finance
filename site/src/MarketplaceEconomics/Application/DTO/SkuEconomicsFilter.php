@@ -19,7 +19,7 @@ final readonly class SkuEconomicsFilter
         'commission', 'commissionPct', 'logisticsTo', 'logisticsToPct', 'logisticsBack', 'logisticsBackPct', 'acquiring', 'acquiringPct', 'otherMd1', 'otherMd1Pct', 'md1', 'md1Pct',
         'ads', 'drr', 'md2', 'md2Pct', 'overhead', 'full', 'fullPct',
         'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',
-        'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare',
+        'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare', 'goodsReturn',
     ];
     /** Колонки листинга: у группы (категория, тег) их нет — группы идут по названию. */
     public const LISTING_SORTS = ['supplierSku', 'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit'];

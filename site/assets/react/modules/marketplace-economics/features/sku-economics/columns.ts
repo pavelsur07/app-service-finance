@@ -89,9 +89,10 @@ const COLUMNS: readonly Column[] = [
     { id: 'cacPerUnit', kind: 'money', metric: 'cac_per_unit', group: 'На единицу', short: 'CAC/ед.', label: 'Продвижение на единицу (CAC), ₽' },
     { id: 'averageCheck', kind: 'money', metric: 'average_check', group: 'На единицу', short: 'Ср. чек', label: 'Средний чек на единицу, ₽', hint: 'Выручка до СПП с учётом возвратов на проданную единицу за вычетом возвратов' },
     { id: 'selfBuyoutQty', kind: 'quantity', group: 'Самовыкупы', short: 'шт.', label: 'Самовыкупы, шт.', hint: 'Отмеченные штуки, учтённые в продажах дня. Не входят в «Продано»', selfBuyoutOnly: true },
-    { id: 'selfBuyout', kind: 'money', metric: 'self_buyout', group: 'Самовыкупы', short: '₽', label: 'Стоимость самовыкупов, ₽', hint: 'Входит в продвижение и СМ2: комиссия и логистика выкупа, разница оплаты, НДС, вознаграждение агента', selfBuyoutOnly: true },
+    { id: 'selfBuyout', kind: 'money', metric: 'self_buyout', group: 'Самовыкупы', short: '₽', label: 'Стоимость самовыкупов, ₽', hint: 'Входит в СМ2, рекламные — и в продвижение: комиссия и логистика выкупа, разница оплаты, НДС, вознаграждение агента', selfBuyoutOnly: true },
     { id: 'selfBuyoutPerUnit', kind: 'money', metric: 'self_buyout_per_unit', group: 'Самовыкупы', short: '₽/шт.', label: 'Стоимость одного самовыкупа, ₽', selfBuyoutOnly: true },
     { id: 'selfBuyoutShare', kind: 'percent', metric: 'self_buyout_share', group: 'Самовыкупы', short: 'Доля %', label: 'Доля самовыкупов, %', hint: 'Самовыкупы от всех проданных штук, включая самовыкупы', selfBuyoutOnly: true },
+    { id: 'goodsReturn', kind: 'money', metric: 'goods_return', group: 'Самовыкупы', short: 'Возврат товара', label: 'Возврат товара выкупом, ₽', hint: 'Часть стоимости самовыкупов с целью «Возврат товара»: входит в СМ2, но не в продвижение, ДРР и CAC', selfBuyoutOnly: true },
     { id: 'stockQty', kind: 'quantity', group: 'Остатки', short: 'шт.', label: 'Остаток на конец периода, шт.' },
     { id: 'stockValue', kind: 'money', metric: 'stock_value', group: 'Остатки', short: '₽', label: 'Стоимость остатка, ₽', hint: 'Остаток × себестоимость на конец периода. Итоги по известным ценам' },
 ];

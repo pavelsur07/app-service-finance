@@ -3,7 +3,7 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { SelfBuyoutHints } from './SelfBuyoutHints';
 import { day } from './format';
-import { listingTitle, matchedText } from './selfBuyouts';
+import { PURPOSES, listingTitle, matchedText } from './selfBuyouts';
 import type { SelfBuyout, SelfBuyoutHint, SelfBuyoutsRoutes } from './self-buyouts.types';
 import type { SelfBuyoutsState } from './useSelfBuyouts';
 
@@ -98,8 +98,8 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     Отметьте, сколько штук товара выкуплено в день, — номер заказа не нужен. Укажите цену продажи, если в этот день
                     товар продавали по разным ценам: тогда из продаж выносятся выручка, СПП и комиссия именно этой продажи. Без цены
                     выносится средняя доля дня. Логистика и эквайринг, которые нельзя связать с продажей, делятся по штукам, а себестоимость возвращается: считаем, что товар вернулся на склад.
-                    Стоимость самовыкупа — расходы площадки по выкупу, разница оплаты, НДС и вознаграждение агента. Она входит
-                    в продвижение и СМ2. Учитывается не больше штук, чем продано в этот день.
+                    Стоимость самовыкупа — расходы площадки по выкупу, разница оплаты, НДС и вознаграждение агента. Она уменьшает
+                    СМ2. Цель «Продвижение» — расходы входят в продвижение и ДРР; «Возврат товара» (выкуп, чтобы забрать свой товар) — нет. Учитывается не больше штук, чем продано в этот день.
                 </p>
                 <p className="small mb-1">
                     Расходы без товара, разнесённые на него (реклама, подписки, логистика, хранение), делятся по штукам: доля
@@ -148,6 +148,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                         <tr>
                                             <th>Дата</th>
                                             <th>Товар</th>
+                                            <th>Цель</th>
                                             <th className="text-end">Штук</th>
                                             <th className="text-end text-wrap">Цена продажи, ₽</th>
                                             <th>В экономике</th>
@@ -170,6 +171,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                                         <div>{title}</div>
                                                         {meta !== '' && <div className="text-secondary small">{meta}</div>}
                                                     </td>
+                                                    <td className="text-nowrap">{PURPOSES[row.purpose]}</td>
                                                     <td className="text-end">{row.quantity}</td>
                                                     <td className="text-end">{row.sale_price === null ? <span className="text-secondary">средняя</span> : <Amount value={row.sale_price} />}</td>
                                                     <td className={matched.warn ? 'text-warning' : 'text-secondary'}>{matched.text}</td>
@@ -198,7 +200,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                     </tbody>
                                     <tfoot>
                                         <tr className="fw-semibold">
-                                            <td colSpan={2}>Итого учтено за период</td>
+                                            <td colSpan={3}>Итого учтено за период</td>
                                             <td className="text-end">{page.totals.quantity}</td>
                                             <td colSpan={2} />
                                             <td className="text-end"><Amount value={page.totals.revenue} /></td>

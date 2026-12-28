@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
+
 /** Отметка самовыкупа в списке: сколько штук учтено в витрине дня и ждёт ли день пересчёта. */
 final readonly class SelfBuyoutRow
 {
@@ -33,6 +35,9 @@ final readonly class SelfBuyoutRow
          */
         public ?int $revenueMinor = null,
         public ?int $costPriceReturnMinor = null,
+        public SelfBuyoutPurpose $purpose = SelfBuyoutPurpose::PROMOTION,
+        /** Штук этой цены за день занято отметкой другой цели: расчёт дня берёт её первой. */
+        public int $takenBefore = 0,
     ) {
     }
 

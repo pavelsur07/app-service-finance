@@ -51,4 +51,23 @@ final class UnitBuyoutsTest extends TestCase
         $columns = $buyouts->columns(1, 1000.0, 0.0);
         self::assertSame([800.0, 10.0, $vat / 100], [$columns['buyoutPayment'], $columns['buyoutAcquiring'], $columns['buyoutVat']]);
     }
+
+    /** Расходы на возврат товара — расход самовыкупа, но не продвижение; пересчитанный НДС делится по штукам. */
+    #[TestWith([false, 24905])]
+    #[TestWith([true, 24191])]
+    public function testGoodsReturnExpenseIsNotPromotion(bool $missing, int $goodsReturn): void
+    {
+        $buyouts = new UnitBuyouts();
+        $buyouts->add(
+            ['2026-09-14' => new DirectSelfBuyout(2, 100000, 80000, 3810, 40000, 15000, 10000, 1000, 10000, 30000, 49810, goodsReturnQuantity: 1, goodsReturnExpense: 24905)],
+            new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '2000.00', 4, '800.00', 4),
+            new ListingRevenueWithSppDTO('l1', '1000.00', '0.00', 1, 0, ['2026-09-14' => ['qty' => 4, 'priced' => 4, 'cost' => 80000, 'sales' => 100000, 'net' => 100000, 'rate' => 5, 'missing' => $missing]]),
+        );
+        $columns = $buyouts->columns(2, 1000.0, 100.0);
+
+        self::assertSame($goodsReturn, $buyouts->goodsReturn);
+        self::assertSame($goodsReturn / 100, $columns['buyoutGoodsReturn']);
+        self::assertSame(round(100 + ($buyouts->expense - $goodsReturn) / 100, 2), $columns['promotion']);
+        self::assertSame(round($columns['promotion'] / 10, 2), $columns['promotionDrr']);
+    }
 }

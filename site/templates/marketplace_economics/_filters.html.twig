@@ -16,7 +16,7 @@
     tagIds, allTags        выбранные теги и справочник; tagsMode — 'any' | 'all', без него выбора режима нет
     categories, allCategories    выбранные категории (uuid | 'none') и справочник; без справочника пилюли нет
     allocated     затраты без товара разнесены на товары
-    selfBuyouts   самовыкупы вынесены из продаж в продвижение (управленческий вид); false — как в отчёте МП, `self_buyouts=0`
+    selfBuyouts   самовыкупы вынесены из продаж, рекламные — в продвижение (управленческий вид); false — как в отчёте МП, `self_buyouts=0`
     segment       {name, label, value, options: [{value, label}]} — сегмент вида; value '' снимает параметр
 #}
 {% import 'document/_list_macros.html.twig' as ui %}

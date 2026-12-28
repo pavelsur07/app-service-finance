@@ -25,7 +25,7 @@ export interface ReportState {
     group: GroupBy;
     /** Затраты без товара разнесены на товары; `alloc=0` — нет. */
     alloc: boolean;
-    /** Управленческий вид: самовыкупы вынесены из продаж в продвижение; `self_buyouts=0` — как в отчёте МП. */
+    /** Управленческий вид: самовыкупы вынесены из продаж, рекламные — в продвижение; `self_buyouts=0` — как в отчёте МП. */
     selfBuyouts: boolean;
     sort: SortId;
     dir: SortDir;

@@ -10,8 +10,10 @@ use App\MarketplaceEconomics\Domain\DayEconomicsCalculator as Calc;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SalePrices;
 use App\MarketplaceEconomics\Domain\SelfBuyoutMark;
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
 use App\MarketplaceOperations\Application\DTO\OperationRecord;
 use App\MarketplaceOperations\Enum\OperationKind as K;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class DayEconomicsCalculatorTest extends TestCase
@@ -458,6 +460,41 @@ final class DayEconomicsCalculatorTest extends TestCase
         }
         // оплачено 250,00 + 2 419,05; вознаграждение 10 ₽; не вернулась одна штука за 100 ₽
         self::assertSame([-25000 - 241905 - 1000 - 10000, 2], [$sums['self_buyout|external'], $quantity['self_buyout|external']]);
+        $this->assertBalanced($day);
+    }
+
+    /** Цель меняет только статью: суммы переноса и итоги дня те же. */
+    public function testGoodsReturnMarkMovesSameAmountsUnderOwnKeys(): void
+    {
+        $ops = [...$this->mixedPriceDay(), $this->op(null, K::STORAGE, -9001)];
+        $calc = fn (SelfBuyoutPurpose $purpose): DayEconomics => $this->calc($ops, [self::A => '100.00'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 1000, true, purpose: $purpose)]]);
+        $amounts = static fn (array $lines): array => array_map(static fn ($line): array => [$line->amountMinor, $line->quantity], $lines);
+        $promotion = $calc(SelfBuyoutPurpose::PROMOTION);
+        $return = $calc(SelfBuyoutPurpose::GOODS_RETURN);
+
+        foreach ([[Calc::KEY_SELF_BUYOUT, Calc::KEY_GOODS_RETURN], [Calc::KEY_SELF_BUYOUT_POOL, Calc::KEY_GOODS_RETURN_POOL]] as [$promo, $own]) {
+            self::assertNotSame([], $this->linesByKey($promotion, self::A, $promo));
+            self::assertSame($amounts($this->linesByKey($promotion, self::A, $promo)), $amounts($this->linesByKey($return, self::A, $own)));
+            self::assertSame([], $this->linesByKey($return, self::A, $promo));
+        }
+        $this->assertBalanced($return);
+    }
+
+    #[TestWith([null])]
+    #[TestWith([10001])]
+    public function testMarksOfBothPurposesShareSalesWithoutOverlap(?int $price): void
+    {
+        // три одинаковые продажи, комиссия не делится на три нацело; отмечено 2 + 2 — больше, чем продано
+        $ops = [$this->op(self::A, K::SALE, 30003, 3, 'r1'), $this->op(self::A, K::COMMISSION, -1000, null, 'r1')];
+        $day = $this->calc($ops, selfBuyouts: [self::A => [
+            new SelfBuyoutMark(self::A, 2, 0, true, $price), new SelfBuyoutMark(self::A, 2, 0, true, $price, SelfBuyoutPurpose::GOODS_RETURN),
+        ]]);
+        $promo = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        $return = $this->linesByKey($day, self::A, Calc::KEY_GOODS_RETURN);
+
+        self::assertSame([-2, -1], [$promo['sale']->quantity, $return['sale']->quantity]);
+        self::assertSame([-20002, -10001], [$promo['sale']->amountMinor, $return['sale']->amountMinor]);
+        self::assertSame(1000, $promo['commission']->amountMinor + $return['commission']->amountMinor, 'комиссия перенесена один раз');
         $this->assertBalanced($day);
     }
 

@@ -59,10 +59,11 @@ final readonly class SelfBuyoutSales
             $prices = $pricesByDay[$row->listingId][$row->date] ?? new SalePrices([]);
             $units = $prices->units();
             $sold = array_sum($units);
-            // у товара за день может быть несколько отметок, а витрина хранит их сумму
+            // у товара за день может быть несколько отметок, а витрина хранит сумму отметок одной цели
             $ofDay = $row->matchedQuantity;
             $price = $row->salePriceMinor;
-            $matched = null === $price ? $ofDay : min($row->quantity, $units[$price] ?? 0);
+            $before = min($row->takenBefore, $units[$price ?? 0] ?? 0);
+            $matched = null === $price ? $ofDay : min($row->quantity, ($units[$price] ?? 0) - $before);
             // день пересчитывается или канон уже новее витрины — сумм этой отметки ещё нет
             $known = !$row->pending && $matched > 0 && $matched <= $ofDay && null !== $row->revenueMinor;
 
@@ -73,8 +74,10 @@ final readonly class SelfBuyoutSales
                 // выкуплены все продажи дня — средняя точна и при разных ценах
                 null === $row->salePriceMinor && \count($units) > 1 && $row->quantity < $sold,
                 // одна отметка — сумма дня; у нескольких выручка цены делится, как в расчёте дня: до копейки
-                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : DayEconomicsCalculator::part($prices->linked(OperationKind::SALE, $price), $matched, $units[$price])) : null,
+                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : DayEconomicsCalculator::partAfter($prices->linked(OperationKind::SALE, $price), $before, $matched, $units[$price])) : null,
                 $known && null !== $row->costPriceReturnMinor ? DayEconomicsCalculator::part($row->costPriceReturnMinor, $matched, $ofDay) : null,
+                $row->purpose,
+                $row->takenBefore,
             );
         }, $rows);
     }
