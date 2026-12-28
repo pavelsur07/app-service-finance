@@ -42,6 +42,57 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
     private const TAG_SALE = '11111111-1111-1111-1111-0000000007a2';
     private const TAG_FOREIGN = '11111111-1111-1111-1111-0000000007a3';
 
+    public function testRevenueSharesForSkuGroupsAndExport(): void
+    {
+        $client = static::createClient();
+        [$owner, , $id] = $this->seed();
+        $this->login($client, $owner);
+        $this->line('ozon', $id, 'spp', 'info', 20000);
+        $this->line('ozon', $id, 'cost_price_return', 'cost_price', 3500, 1);
+        $this->line('ozon', $id, 'logistics_to', 'md1', -7000);
+        $this->line('ozon', $id, 'logistics_back', 'md1', -10500);
+        $this->line('ozon', $id, 'acquiring', 'md1', -14000);
+        $this->line('ozon', $id, 'storage', 'md1', 17500);
+        $this->line('ozon', $id, 'ads_cpc', 'md2', -21000);
+        $this->line('ozon', $id, 'promo_premium', 'md2', -24500);
+        $this->line('ozon', $id, 'promo_reviews', 'md2', -28000);
+
+        $report = $this->api($client, self::PERIOD + ['sort' => 'advertisingPct', 'dir' => 'desc']);
+        self::assertSame('OZ-1', $report['rows'][0]['sku']);
+        self::assertSame(21, $report['rows'][0]['metrics']['advertising_pct']);
+        self::assertSame(0, $report['rows'][1]['metrics']['advertising_pct']);
+        $grouped = $this->api($client, self::PERIOD + ['group' => 'category', 'sort' => 'commissionPct', 'dir' => 'desc']);
+        self::assertSame(13.33, $grouped['groups'][0]['metrics']['commission_pct']);
+
+        $client->request('GET', self::API_URL.'/export', self::PERIOD + ['alloc' => '0']);
+        self::assertResponseIsSuccessful();
+        $path = (string) tempnam(sys_get_temp_dir(), 'me-shares-');
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+        $rows = $this->readXlsx($path);
+        $total = array_pop($rows);
+        self::assertNotNull($total);
+        self::assertCount(\count($rows[1]), $total);
+        foreach ([
+            ['cost_price_returns_pct', 'Возврат себестоимости: возвраты, ₽', 1],
+            ['commission_pct', 'Комиссия', 11.43],
+            ['logistics_to_pct', 'Логистика туда', 2],
+            ['logistics_back_pct', 'Логистика обратно', 3],
+            ['acquiring_pct', 'Эквайринг', 4],
+            ['other_md1_pct', 'Прочие СМ1', -5],
+            ['advertising_pct', 'Реклама, ₽', 6],
+            ['subscriptions_pct', 'Подписки, ₽', 7],
+            ['other_promotion_pct', 'Прочее продвижение, ₽', 8],
+        ] as [$key, $label, $expected]) {
+            self::assertSame($expected, $report['total'][$key]);
+            self::assertArrayHasKey($key, $report['unallocated']);
+            self::assertNull($report['unallocated'][$key]);
+            $index = array_search($label, $rows[1], true);
+            self::assertIsInt($index);
+            self::assertSame(str_replace(', ₽', '', $label).', %', $rows[1][$index + 1]);
+            self::assertSame($expected, $total[$index + 1]);
+        }
+    }
+
     public function testShellGivesIslandOwnDictionariesPeriodAndRoutes(): void
     {
         $client = static::createClient();

@@ -19,6 +19,7 @@ export interface Column {
     /** Полное название: подсказка заголовка и окно «Колонки». */
     label: string;
     hint?: string;
+    decimals?: 1 | 2;
     /** Поле показателя в ответе API (money, percent). */
     metric?: Exclude<keyof SkuMetrics, 'sales_qty' | 'returns_qty' | 'stock_qty' | 'self_buyout_qty' | 'cost_details'>;
     /** Не скрывается окном «Колонки». */
@@ -47,20 +48,29 @@ const COLUMNS: readonly Column[] = [
     { id: 'revenueNet', kind: 'money', metric: 'revenue_net', group: 'Выручка', short: 'без НДС', label: 'Выручка без НДС, ₽' },
     { id: 'costPrice', kind: 'money', metric: 'cost_price', group: 'Товар', short: 'Себест.', label: 'Себестоимость, ₽', hint: 'Себестоимость продаж за вычетом возвращённой' },
     { id: 'costPriceSold', kind: 'money', metric: 'cost_price_sold', group: 'Товар', short: 'Себест. продаж', label: 'Себестоимость продаж, ₽', hint: 'Все продажи до возврата себестоимости' },
-    { id: 'costPriceSoldPct', kind: 'percent', metric: 'cost_price_sold_pct', group: 'Товар', short: 'Себес. %', label: 'Себес. %', hint: 'Себестоимость всех продаж ÷ выручка до СПП. Возвраты уменьшают только выручку. В управленческом режиме из выручки также исключены самовыкупы.' },
+    { id: 'costPriceSoldPct', kind: 'percent', metric: 'cost_price_sold_pct', decimals: 2, group: 'Товар', short: 'Себес. %', label: 'Себес. %', hint: 'Себестоимость всех продаж ÷ выручка до СПП. Возвраты уменьшают только выручку. В управленческом режиме из выручки также исключены самовыкупы.' },
     { id: 'costPriceReturns', kind: 'money', metric: 'cost_price_returns', group: 'Товар', short: 'Возврат: возвраты', label: 'Возврат себестоимости: возвраты, ₽', hint: 'Себестоимость товаров, возвращённых покупателями' },
+    { id: 'costPriceReturnsPct', kind: 'percent', metric: 'cost_price_returns_pct', decimals: 2, group: 'Товар', short: 'Возврат: возвраты %', label: 'Возврат себестоимости: возвраты, %', hint: 'Возврат себестоимости по возвратам покупателей к выручке до СПП' },
     { id: 'costPriceSelfBuyout', kind: 'money', metric: 'cost_price_self_buyout', group: 'Товар', short: 'Возврат: самовыкупы', label: 'Возврат себестоимости: самовыкупы, ₽', hint: 'Совпадает с итогом вкладки «Самовыкупы» за тот же период', selfBuyoutOnly: true },
     { id: 'gross', kind: 'money', metric: 'gross', group: 'Товар', short: 'Выр. − себест.', label: 'Выручка без НДС − себестоимость, ₽' },
     { id: 'commission', kind: 'money', metric: 'commission', group: 'Расходы МП', short: 'Комиссия', label: 'Комиссия, ₽' },
+    { id: 'commissionPct', kind: 'percent', metric: 'commission_pct', decimals: 2, group: 'Расходы МП', short: 'Комиссия %', label: 'Комиссия, %', hint: 'Комиссия к выручке до СПП' },
     { id: 'logisticsTo', kind: 'money', metric: 'logistics_to', group: 'Расходы МП', short: 'Лог. туда', label: 'Логистика туда, ₽' },
+    { id: 'logisticsToPct', kind: 'percent', metric: 'logistics_to_pct', decimals: 2, group: 'Расходы МП', short: 'Лог. туда %', label: 'Логистика туда, %', hint: 'Логистика туда к выручке до СПП' },
     { id: 'logisticsBack', kind: 'money', metric: 'logistics_back', group: 'Расходы МП', short: 'Лог. обр.', label: 'Логистика обратно, ₽' },
+    { id: 'logisticsBackPct', kind: 'percent', metric: 'logistics_back_pct', decimals: 2, group: 'Расходы МП', short: 'Лог. обр. %', label: 'Логистика обратно, %', hint: 'Логистика обратно к выручке до СПП' },
     { id: 'acquiring', kind: 'money', metric: 'acquiring', group: 'Расходы МП', short: 'Эквайр.', label: 'Эквайринг, ₽' },
+    { id: 'acquiringPct', kind: 'percent', metric: 'acquiring_pct', decimals: 2, group: 'Расходы МП', short: 'Эквайр. %', label: 'Эквайринг, %', hint: 'Эквайринг к выручке до СПП' },
     { id: 'otherMd1', kind: 'money', metric: 'other_md1', group: 'Расходы МП', short: 'Прочие', label: 'Прочие СМ1, ₽' },
+    { id: 'otherMd1Pct', kind: 'percent', metric: 'other_md1_pct', decimals: 2, group: 'Расходы МП', short: 'Прочие %', label: 'Прочие СМ1, %', hint: 'Прочие СМ1 к выручке до СПП' },
     { id: 'md1', kind: 'money', metric: 'md1', group: 'СМ1', short: '₽', label: 'СМ1, ₽', required: true },
     { id: 'md1Pct', kind: 'percent', metric: 'md1_pct', group: 'СМ1', short: '%', label: 'СМ1, %' },
     { id: 'advertising', kind: 'money', metric: 'advertising', group: 'Продвижение', short: 'Реклама', label: 'Реклама за клики и заказы, ₽' },
+    { id: 'advertisingPct', kind: 'percent', metric: 'advertising_pct', decimals: 2, group: 'Продвижение', short: 'Реклама %', label: 'Реклама за клики и заказы, %', hint: 'Реклама за клики и заказы к выручке до СПП' },
     { id: 'subscriptions', kind: 'money', metric: 'subscriptions', group: 'Продвижение', short: 'Подписки', label: 'Подписки и Premium, ₽' },
+    { id: 'subscriptionsPct', kind: 'percent', metric: 'subscriptions_pct', decimals: 2, group: 'Продвижение', short: 'Подписки %', label: 'Подписки и Premium, %', hint: 'Подписки и Premium к выручке до СПП' },
     { id: 'otherPromotion', kind: 'money', metric: 'other_promotion', group: 'Продвижение', short: 'Прочее', label: 'Прочее продвижение, ₽' },
+    { id: 'otherPromotionPct', kind: 'percent', metric: 'other_promotion_pct', decimals: 2, group: 'Продвижение', short: 'Прочее %', label: 'Прочее продвижение, %', hint: 'Прочее продвижение к выручке до СПП' },
     { id: 'ads', kind: 'money', metric: 'ads', group: 'Продвижение', short: 'Всего', label: 'Всего продвижение, ₽' },
     { id: 'drr', kind: 'percent', metric: 'drr', group: 'Продвижение', short: 'ДРР %', label: 'ДРР, %', hint: 'Все расходы на продвижение к выручке до СПП' },
     { id: 'md2', kind: 'money', metric: 'md2', group: 'СМ2', short: '₽', label: 'СМ2, ₽', required: true },

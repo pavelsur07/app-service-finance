@@ -42,6 +42,17 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([-180000, 60000, 120000], [$sum->costPriceSold(), $sum->costPriceReturns, $sum->costPriceSelfBuyout]);
     }
 
+    public function testExpenseShareKeepsCompensationsNegative(): void
+    {
+        $m = new SkuMetrics();
+        self::assertNull($m->expensePct(-100));
+        $m->add('sale', L::REVENUE, 30000, 1);
+        self::assertSame(3.33, $m->expensePct(-1000));
+        self::assertSame(-3.33, $m->expensePct(1000));
+        $m->add('return', L::REVENUE, -40000, 1);
+        self::assertNull($m->expensePct(-1000));
+    }
+
     public function testSoldCostShareUsesRevenueBeforeSppAndMergedAmounts(): void
     {
         $total = new SkuMetrics();

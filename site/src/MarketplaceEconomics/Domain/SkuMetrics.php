@@ -186,7 +186,18 @@ final class SkuMetrics
 
     public function costPriceSoldPct(): ?float
     {
-        return $this->percentOfRevenue(-$this->costPriceSold(), 2);
+        return $this->expensePct($this->costPriceSold());
+    }
+
+    public function costPriceReturnsPct(): ?float
+    {
+        return $this->percentOfRevenue($this->costPriceReturns, 2);
+    }
+
+    /** Расход в каноне отрицателен, компенсация уменьшает долю. */
+    public function expensePct(int $amount): ?float
+    {
+        return $this->percentOfRevenue(-$amount, 2);
     }
 
     /** Цена покупателя: выручка за вычетом СПП и соинвестирования (`DATA.md` §9.2). */
