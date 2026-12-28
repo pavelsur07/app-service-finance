@@ -133,6 +133,7 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         self::assertSame([10000, 1.0, 84000, 14000, 2000], [
             $transfer->costPrice, $transfer->costQuantity, $transfer->buyerPrice, $transfer->vat, $transfer->expense,
         ]);
+        self::assertSame(2000, array_sum(array_column($transfer->expenseParts(), 'amount')));
     }
 
     public function testRowsWithoutSppPriceAreReportedInsteadOfGuessed(): void

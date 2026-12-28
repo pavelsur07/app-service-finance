@@ -6,10 +6,15 @@ import cellButton from '@/react/shared/ui/cellButton.module.css';
 interface CostsBreakdownProps {
     groups: CostGroupBreakdown[];
     title: string;
+    /** Группы сразу раскрыты, суммы с копейками. */
+    detailed?: boolean;
 }
 
-const CostsBreakdown: React.FC<CostsBreakdownProps> = ({ groups, title }) => {
-    const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+const CostsBreakdown: React.FC<CostsBreakdownProps> = ({ groups, title, detailed = false }) => {
+    const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
+        () => new Set(detailed ? groups.map((group) => group.serviceGroup) : []),
+    );
+    const digits = detailed ? 2 : undefined;
 
     if (groups.length === 0) {
         return <div className="text-muted small p-2">Нет данных</div>;
@@ -56,16 +61,16 @@ const CostsBreakdown: React.FC<CostsBreakdownProps> = ({ groups, title }) => {
                                             {group.serviceGroup}
                                         </button>
                                     </td>
-                                    <td className="text-end">{formatMoney(group.costsAmount)}</td>
-                                    <td className="text-end">{formatMoney(group.stornoAmount)}</td>
-                                    <td className="text-end">{formatMoney(group.netAmount)}</td>
+                                    <td className="text-end">{formatMoney(group.costsAmount, digits)}</td>
+                                    <td className="text-end">{formatMoney(group.stornoAmount, digits)}</td>
+                                    <td className="text-end">{formatMoney(group.netAmount, digits)}</td>
                                 </tr>
                                 {isExpanded && group.categories.map((cat) => (
                                     <tr key={cat.code} className="text-muted">
                                         <td className="ps-4">{cat.name || cat.code}</td>
-                                        <td className="text-end">{formatMoney(cat.costsAmount)}</td>
-                                        <td className="text-end">{formatMoney(cat.stornoAmount)}</td>
-                                        <td className="text-end">{formatMoney(cat.netAmount)}</td>
+                                        <td className="text-end">{formatMoney(cat.costsAmount, digits)}</td>
+                                        <td className="text-end">{formatMoney(cat.stornoAmount, digits)}</td>
+                                        <td className="text-end">{formatMoney(cat.netAmount, digits)}</td>
                                     </tr>
                                 ))}
                             </React.Fragment>

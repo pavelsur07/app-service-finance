@@ -28,4 +28,27 @@ final class UnitBuyoutsTest extends TestCase
 
         self::assertSame([39000, $expected], [$buyouts->revenue, $buyouts->buyerPrice]);
     }
+
+    /** Оплата в составе расхода — вся, а не ограниченная известными ценами дня: иначе статьи не сойдутся с расходом. */
+    #[TestWith([false, 3810])]
+    #[TestWith([true, 2381])]
+    public function testExpensePartsAddUpToExpense(bool $missing, int $vat): void
+    {
+        $buyouts = new UnitBuyouts();
+        $buyouts->add(
+            ['2026-09-14' => new DirectSelfBuyout(1, 100000, 80000, 3810, 40000, 15000, 10000, 1000, 10000, 40000, 59810, lastMile: 4000)],
+            new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '2000.00', 2, '800.00', 2),
+            new ListingRevenueWithSppDTO('l1', '1000.00', '0.00', 1, 0, ['2026-09-14' => ['qty' => 2, 'priced' => 2, 'cost' => 80000, 'sales' => 100000, 'net' => 100000, 'rate' => 5, 'missing' => $missing]]),
+            ['2026-09-14' => 600],
+        );
+
+        $parts = array_column($buyouts->expenseParts(), 'amount', 'code');
+        self::assertSame([
+            'payment' => 80000, 'revenue' => -100000, 'commission' => 15000, 'logistics' => 10000,
+            'acquiring' => 1000, 'vat' => $vat, 'fee' => 10000, 'loss' => 40000,
+        ], $parts);
+        self::assertSame($buyouts->expense, array_sum($parts));
+        $columns = $buyouts->columns(1, 1000.0, 0.0);
+        self::assertSame([800.0, 10.0, $vat / 100], [$columns['buyoutPayment'], $columns['buyoutAcquiring'], $columns['buyoutVat']]);
+    }
 }
