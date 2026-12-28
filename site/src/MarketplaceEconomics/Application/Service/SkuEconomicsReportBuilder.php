@@ -299,7 +299,7 @@ final readonly class SkuEconomicsReportBuilder
             'revenueNet' => $m->revenueNet(),
             'costPrice' => -$m->costPrice,
             'costPriceSold' => -$m->costPriceSold(),
-            'costPriceSoldPct' => $m->costPriceSoldPct(),
+            'costPriceSoldPct' => $m->netCostPricePct(),
             'costPriceReturns' => $m->costPriceReturns,
             'costPriceReturnsPct' => $m->costPriceReturnsPct(),
             'costPriceSelfBuyout' => $m->costPriceSelfBuyout,

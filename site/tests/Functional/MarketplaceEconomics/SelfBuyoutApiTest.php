@@ -146,12 +146,12 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $report = $this->json($client)['total'];
         self::assertSame(['-900.00', '300.00', $page['totals']['cost_price_return'], '0.00'],
             [$report['cost_price_sold'], $report['cost_price_returns'], $report['cost_price_self_buyout'], $report['cost_price']]);
-        self::assertSame(90, $report['cost_price_sold_pct']);
+        self::assertSame(0, $report['cost_price_sold_pct']);
         $client->request('GET', '/api/marketplace-economics/sku', self::PERIOD + ['self_buyouts' => '0']);
         $report = $this->json($client)['total'];
         self::assertSame(['-900.00', '300.00', '0.00', '-600.00'],
             [$report['cost_price_sold'], $report['cost_price_returns'], $report['cost_price_self_buyout'], $report['cost_price']], 'как в отчёте МП — без возврата за самовыкупы');
-        self::assertSame(25.71, $report['cost_price_sold_pct']);
+        self::assertSame(17.14, $report['cost_price_sold_pct']);
         $crawler = $client->request('GET', '/marketplace/economics/dynamics', self::PERIOD + ['step' => 'month']);
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Возврат себестоимости: самовыкупы, ₽', $crawler->filter('thead')->text());

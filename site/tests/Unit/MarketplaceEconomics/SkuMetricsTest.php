@@ -53,21 +53,23 @@ final class SkuMetricsTest extends TestCase
         self::assertNull($m->expensePct(-1000));
     }
 
-    public function testSoldCostShareUsesRevenueBeforeSppAndMergedAmounts(): void
+    public function testNetCostShareUsesRevenueBeforeSppAndMergedAmounts(): void
     {
         $total = new SkuMetrics();
-        self::assertNull($total->costPriceSoldPct());
+        self::assertNull($total->netCostPricePct());
         $total->add('sale', L::REVENUE, 100000, 1);
         $total->add('spp', L::INFO, 12000, 0);
         $total->add('cost_price', L::COST_PRICE, -40000, 1);
         $total->add('cost_price_return', L::COST_PRICE, 10000, 1);
-        self::assertSame(40.0, $total->costPriceSoldPct());
+        self::assertSame(30.0, $total->netCostPricePct());
+        $total->add('cost_price', L::COST_PRICE, 5000, -1, 'self_buyout');
+        self::assertSame(25.0, $total->netCostPricePct());
 
         $other = new SkuMetrics();
         $other->add('sale', L::REVENUE, 200000, 1);
         $other->add('cost_price', L::COST_PRICE, -90000, 1);
         $total->merge($other);
-        self::assertSame(43.33, $total->costPriceSoldPct());
+        self::assertSame(38.33, $total->netCostPricePct());
     }
 
     public function testLevelsAreNetOfVatAndPercentsFromRevenueBeforeSpp(): void

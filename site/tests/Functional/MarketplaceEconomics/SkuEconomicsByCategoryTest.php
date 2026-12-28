@@ -271,7 +271,8 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         [$owner, $category, $ozonId, $wbId] = $this->seed();
         $this->line('ozon', $ozonId, 'return', 'revenue', -100000, 1);
         $this->line('ozon', $ozonId, 'logistics_back', 'md1', -900);
-        $this->line('wildberries', $wbId, 'cost_price', 'cost_price', -12000, 2);
+        $this->line('wildberries', $wbId, 'cost_price', 'cost_price', -16000, 2);
+        $this->line('wildberries', $wbId, 'cost_price_return', 'cost_price', 4000, 1);
         $this->line('wildberries', $wbId, 'logistics_to', 'md1', -2100);
         $this->line('wildberries', $wbId, 'ads_cpc', 'md2', -1800);
         $this->login($client, $owner);
