@@ -3,7 +3,7 @@ import { ApiError } from '@/api/client';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Modal } from '@/react/shared/ui/Modal';
 import { day } from './format';
-import { importItems, listingTitle } from './selfBuyouts';
+import { PURPOSES, importItems, listingTitle } from './selfBuyouts';
 import type { SaveItem, SelfBuyoutPreview } from './self-buyouts.types';
 
 export interface SelfBuyoutImportModalProps {
@@ -73,10 +73,10 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                 <>
                     <p className="mb-2">
                         Первая строка — заголовки. Обязательные колонки: «Дата», «Артикул» (SKU маркетплейса или артикул продавца), «Штук».
-                        Необязательные: «Цена продажи, ₽» (цена продавца за штуку, если в этот день были продажи по другой цене), «Маркетплейс» (Ozon или WB — если артикул есть на обоих), «Вознаграждение, ₽».
+                        Необязательные: «Цена продажи, ₽» (цена продавца за штуку, если в этот день были продажи по другой цене), «Маркетплейс» (Ozon или WB — если артикул есть на обоих), «Вознаграждение, ₽», «Цель» («Продвижение» или «Возврат товара»).
                         {' '}<a href={templateHref} download>Скачать шаблон</a> — с колонками и списком ваших товаров.
                     </p>
-                    <p className="text-secondary small mb-3">Отметка за тот же товар, день и цену заменяет прежнюю; цена уточняет отметку без цены. Колонка «Товар вернулся» из прежнего шаблона не учитывается: себестоимость возвращается всегда. Ничего не записывается до подтверждения.</p>
+                    <p className="text-secondary small mb-3">Отметка за тот же товар, день, цену и цель заменяет прежнюю; без цели у прежней отметки она не меняется, новая — продвижение; цена уточняет отметку без цены. Колонка «Товар вернулся» из прежнего шаблона не учитывается: себестоимость возвращается всегда. Ничего не записывается до подтверждения.</p>
                     <input
                         type="file"
                         className="form-control"
@@ -97,6 +97,7 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                                     <th className="text-end">Строка</th>
                                     <th>Товар</th>
                                     <th>Дата</th>
+                                    <th>Цель</th>
                                     <th className="text-end">Штук</th>
                                     <th className="text-end">Цена, ₽</th>
                                     <th className="text-end">Вознагр., ₽</th>
@@ -115,6 +116,7 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                                                 {row.error !== null && <div className="text-danger small">{row.error}</div>}
                                             </td>
                                             <td>{day(row.date)}</td>
+                                            <td>{row.purpose === null ? <span className="text-secondary" title="У прежней отметки цель не изменится, новая — продвижение">не указана</span> : PURPOSES[row.purpose]}</td>
                                             <td className="text-end">{row.quantity ?? '—'}</td>
                                             <td className="text-end">{row.sale_price === null ? 'средняя' : <Amount value={row.sale_price} />}</td>
                                             <td className="text-end">{row.agent_fee === null ? '—' : <Amount value={row.agent_fee} />}</td>

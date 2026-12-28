@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutResponse',
-    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted', 'sale_price', 'sold_quantity', 'averaged', 'revenue', 'cost_price_unit', 'cost_price_return', 'cost_price_missing'],
+    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted', 'sale_price', 'sold_quantity', 'averaged', 'revenue', 'cost_price_unit', 'cost_price_return', 'cost_price_missing', 'purpose'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'date', type: 'string', format: 'date'),
@@ -31,6 +31,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'cost_price_unit', description: 'Себестоимость штуки на дату, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'cost_price_return', description: 'Возврат себестоимости учтённых штук, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'cost_price_missing', description: 'Штуки учтены, но себестоимость товара на дату не задана', type: 'boolean'),
+        new OA\Property(property: 'purpose', description: 'Цель: продвижение или возврат товара', type: 'string', enum: ['promotion', 'goods_return']),
     ],
 )]
 final readonly class SelfBuyoutResponse
@@ -61,6 +62,7 @@ final readonly class SelfBuyoutResponse
                 : Money::fromMinor($this->row->costPriceReturnMinor, 'RUB')->multiplyByRatio('1', (string) $this->row->matchedQuantity)->toDecimalString(),
             'cost_price_return' => self::rub($this->row->costPriceReturnMinor),
             'cost_price_missing' => $this->row->costPriceMissing(),
+            'purpose' => $this->row->purpose->value,
         ];
     }
 

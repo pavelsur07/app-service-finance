@@ -20,12 +20,12 @@ describe('parseRub', () => {
 });
 
 describe('validateForm', () => {
-    const values = { id: null, listing, date: '2026-11-10', quantity: '2', agentFee: '150,5', salePrice: '' };
+    const values = { id: null, listing, date: '2026-11-10', quantity: '2', agentFee: '150,5', salePrice: '', purpose: 'promotion' as const };
 
     it('исправная форма — пакетная строка API', () => {
         expect(validateForm(values, '2026-12-21')).toEqual({
             errors: {},
-            item: { listing_id: 'l1', date: '2026-11-10', quantity: 2, agent_fee: '150.50', sale_price: null },
+            item: { listing_id: 'l1', date: '2026-11-10', quantity: 2, agent_fee: '150.50', sale_price: null, purpose: 'promotion' },
         });
     });
 
@@ -49,8 +49,8 @@ describe('validateForm', () => {
     });
 
     it('правка: сумма с запятой, ноль — пустое поле', () => {
-        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false, day_counted: true, sale_price: null, sold_quantity: 3, averaged: false, revenue: null, cost_price_unit: null, cost_price_return: null, cost_price_missing: false };
-        expect(formFromRow(row)).toMatchObject({ id: 'x', agentFee: '', salePrice: '' });
+        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false, day_counted: true, sale_price: null, sold_quantity: 3, averaged: false, revenue: null, cost_price_unit: null, cost_price_return: null, cost_price_missing: false, purpose: 'goods_return' };
+        expect(formFromRow(row)).toMatchObject({ id: 'x', agentFee: '', salePrice: '', purpose: 'goods_return' });
         expect(['390.00', '390.50'].map((sale_price) => formFromRow({ ...row, sale_price }).salePrice)).toEqual(['390', '390,50']);
         expect(formFromRow({ ...row, agent_fee: '99.90' }).agentFee).toBe('99,90');
     });
@@ -58,9 +58,10 @@ describe('validateForm', () => {
 
 describe('importItems', () => {
     it('только исправные строки с товаром', () => {
-        const ok: SelfBuyoutPreviewRow = { row: 2, article: '123', date: '2026-11-10', listing, quantity: 1, agent_fee: '10.00', sale_price: '390.00', error: null };
+        const ok: SelfBuyoutPreviewRow = { row: 2, article: '123', date: '2026-11-10', listing, quantity: 1, agent_fee: '10.00', sale_price: '390.00', purpose: 'goods_return', error: null };
         const bad: SelfBuyoutPreviewRow = { ...ok, row: 3, error: 'Товар не найден.', listing: null };
-        expect(importItems([ok, bad])).toEqual([{ listing_id: 'l1', date: '2026-11-10', quantity: 1, agent_fee: '10.00', sale_price: '390.00' }]);
+        expect(importItems([ok, bad])).toEqual([{ listing_id: 'l1', date: '2026-11-10', quantity: 1, agent_fee: '10.00', sale_price: '390.00', purpose: 'goods_return' }]);
+        expect(importItems([{ ...ok, purpose: null }])[0].purpose).toBeNull();
     });
 });
 
@@ -81,7 +82,8 @@ describe('matchedText', () => {
 
     it('цена усреднена и продажа по цене не найдена', () => {
         expect(matchedText({ ...priced, matched_quantity: 1, sale_price: null, averaged: true })).toEqual({ text: 'Учтено, цена усреднена: уточните', warn: true });
-        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Продажа по этой цене не найдена');
+        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Продажа по этой цене не найдена или учтена другой отметкой');
+        expect(matchedText({ ...priced, matched_quantity: 0, sale_price: null, averaged: false }).text).toBe('Продажи дня учтены другой отметкой');
         expect(matchedText({ ...priced, matched_quantity: 0, sold_quantity: 0, sale_price: '391.00', averaged: false }).text).toBe('Нет продаж в этот день');
     });
 
@@ -97,7 +99,7 @@ describe('matchedText', () => {
 describe('журнал изменений', () => {
     const entry = (patch: Partial<SelfBuyoutHistory>): SelfBuyoutHistory => ({
         id: 'h1', at: '2026-12-21T18:05:00+03:00', action: 'update', actor: 'owner@example.test', listing_id: 'l1', listing, date: '2026-11-10',
-        quantity: null, agent_fee: null, goods_returned: null, sale_price: null, ...patch,
+        quantity: null, agent_fee: null, goods_returned: null, sale_price: null, purpose: null, ...patch,
     });
 
     it('изменение — только изменившиеся поля «было → стало»', () => {
@@ -105,6 +107,7 @@ describe('журнал изменений', () => {
         expect(text).toBe('Штук: 2 шт. → 3 шт.; Товар вернулся: да → нет');
         expect(historyAction(entry({}))).toBe('Изменена');
         expect(historyChanges(entry({ sale_price: { before: null, after: '390.00' } }))).toBe('Цена продажи: — → 390,00 ₽');
+        expect(historyChanges(entry({ purpose: { before: 'promotion', after: 'goods_return' } }))).toBe('Цель: Продвижение → Возврат товара');
     });
 
     it('добавление — новые значения, удаление — прежние', () => {

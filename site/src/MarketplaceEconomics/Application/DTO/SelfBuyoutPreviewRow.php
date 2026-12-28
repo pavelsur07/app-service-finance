@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
+
 /** Строка предпросмотра импорта: разобранные значения и найденный товар либо текст ошибки. */
 final readonly class SelfBuyoutPreviewRow
 {
@@ -18,6 +20,8 @@ final readonly class SelfBuyoutPreviewRow
         public ?string $error,
         /** Цена продавца за штуку; null — не указана. */
         public ?int $salePriceMinor = null,
+        /** null — не указана: у существующей отметки остаётся её цель, новая — «Продвижение». */
+        public ?SelfBuyoutPurpose $purpose = null,
     ) {
     }
 }

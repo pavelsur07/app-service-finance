@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { AbcClass, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
 import CostsBreakdown from './CostsBreakdown';
 import SppAmount from './SppAmount';
-import { BUYOUT_GROUPS, buyoutCells } from './buyoutColumns';
+import { BUYOUT_GROUPS, buyoutBreakdownTitle, buyoutCells } from './buyoutColumns';
 import { HEADERS, UnitExtendedHeader } from './UnitExtendedHeader';
 import type { SortDir, SortField } from './UnitExtendedHeader';
 import { formatMoney, formatQty } from '@/react/shared/format/number';
@@ -545,7 +545,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                             <td colSpan={colCount} className="p-0 bg-light">
                                                 <CostsBreakdown
                                                     groups={row.allCostsBreakdown.filter((group) => group.serviceGroup === BUYOUT_EXPENSE_GROUP)}
-                                                    title="Состав расходов на самовыкупы"
+                                                    title={buyoutBreakdownTitle(row)}
                                                     detailed
                                                 />
                                             </td>
