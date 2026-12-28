@@ -257,24 +257,20 @@ final readonly class WidgetSummaryQuery
         if ($selfBuyouts) {
             $buyout = new UnitBuyouts();
             $moves = array_intersect_key($moves, $sales);
-            $partners = [] !== $moves && (null === $marketplace || MarketplaceType::OZON->value === $marketplace)
-                ? $this->marketplaceFacade->ozonPartnerDropoffByDay($companyId, $dateFrom, $dateTo, array_keys($moves)) : [];
             foreach ($moves as $id => $move) {
-                $buyout->add($move, $sales[$id], $revenueWithSpp[$id] ?? null, $partners[$id] ?? []);
+                $buyout->add($move, $sales[$id], $revenueWithSpp[$id] ?? null);
             }
             $revenue = round($revenue - $buyout->revenue / 100, 2);
-            $vat += $buyout->vat / 100;
             $costPriceTotal += $buyout->costPrice / 100;
             $extra = $buyout->columns(array_sum(array_column($sales, 'quantity')) - $buyout->quantity, $revenue, $adSpend - $orderAdNet);
-            foreach ($buyout->costChanges() as $bucket => $change) {
-                $name = self::WIDGET_GROUPS[$bucket] ?? 'Самовыкупы';
-                $groups[$name] ??= ['serviceGroup' => $name, 'costsAmount' => 0.0, 'stornoAmount' => 0.0, 'netAmount' => 0.0, 'categories' => []];
-                $groups[$name]['netAmount'] -= $change;
-                $groups[$name]['costsAmount'] -= max(0, $change);
-                $groups[$name]['stornoAmount'] += max(0, -$change);
-                $groups[$name]['categories'][] = [
-                    'code' => 'self_buyout_'.$bucket, 'name' => 'Самовыкупы',
-                    'costsAmount' => -max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => -$change,
+            if (0 !== $buyout->expense) {
+                $change = $buyout->expense / 100.0;
+                $name = 'Самовыкупы';
+                $amounts = ['costsAmount' => -max(0.0, $change), 'stornoAmount' => max(0.0, -$change), 'netAmount' => -$change];
+                $groups[$name] = [
+                    'serviceGroup' => $name,
+                    ...$amounts,
+                    'categories' => [['code' => 'self_buyout_buyout', 'name' => $name, ...$amounts]],
                 ];
             }
         }

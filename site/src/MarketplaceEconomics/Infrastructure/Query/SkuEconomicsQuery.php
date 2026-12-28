@@ -17,8 +17,7 @@ use Doctrine\DBAL\Connection;
  *
  * НДС к уплате (`SkuMetrics::$vat`) — в SQL точной арифметикой: выручка с СПП (выручка − СПП −
  * соинвестирование) × ставка / (100 + ставка), округление по листингу × дню. День — общий делитель R1
- * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают. НДС с выручки самовыкупов (разница НДС со всей
- * выручки и с органической) — стоимость самовыкупа (`SkuMetrics::addSelfBuyoutVat`), итог НДС прежний.
+ * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают. НДС всей реализации остаётся в исходной статье.
  */
 final readonly class SkuEconomicsQuery
 {
@@ -116,44 +115,44 @@ final readonly class SkuEconomicsQuery
             $metrics[$key]->add((string) $row['measure'], EconomicsLevel::from((string) $row['level']), (int) $row['amount'], (int) $row['qty'], $row['allocation_key']);
         }
 
-        return $this->collectVat($bucket, $where, $params, $types, $vatRates, $metrics);
+        foreach ($this->vatByBucket($bucket, $where, $params, $types, $vatRates) as $key => $tax) {
+            $metrics[$key] ??= new SkuMetrics();
+            $metrics[$key]->vat = -$tax['all'];
+        }
+
+        return $metrics;
     }
 
     /**
      * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
      * @param array<string, int> $vatRates
-     * @param array<string, SkuMetrics> $metrics
      *
-     * @return array<string, SkuMetrics>
+     * @return array<string, array{all: int, buyout: int}> НДС реализации и справочная доля самовыкупов для Unit
      */
-    private function collectVat(string $bucket, string $where, array $params, array $types, array $vatRates, array $metrics = []): array
+    private function vatByBucket(string $bucket, string $where, array $params, array $types, array $vatRates): array
     {
         $rate = $this->rateSql($vatRates);
         if (null === $rate) {
-            return $metrics;
+            return [];
         }
         $discounts = self::DISCOUNT_MEASURES;
         $selfBuyout = DayEconomicsCalculator::SELF_BUYOUT_DIRECT_KEYS_SQL;
-        $goodsReturn = DayEconomicsCalculator::KEY_GOODS_RETURN;
+        $tax = [];
         $base = "(CASE WHEN level = 'revenue' THEN amount_minor ELSE -amount_minor END)";
-        $vatSql = "SELECT bucket, SUM(vat)::bigint AS vat, SUM(vat_all)::bigint AS vat_all, SUM(vat_promotion)::bigint AS vat_promotion FROM (
+        $vatSql = "SELECT bucket, SUM(vat)::bigint AS vat, SUM(vat_all)::bigint AS vat_all FROM (
                     SELECT $bucket AS bucket,
                            ROUND(SUM($base)::numeric * ($rate) / (100 + ($rate))) AS vat,
-                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS NULL OR allocation_key NOT IN $selfBuyout), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_all,
-                           -- без возврата товара: НДС рекламных выкупов — разница с vat_all, остальное — возврат товара
-                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS DISTINCT FROM '$goodsReturn'), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_promotion
+                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS NULL OR allocation_key NOT IN $selfBuyout), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_all
                     FROM me_day_line WHERE $where AND (level = 'revenue' OR measure IN $discounts)
                     GROUP BY 1, listing_id, operation_date
                 ) d GROUP BY 1";
         foreach ($this->connection->fetchAllAssociative($vatSql, $params, $types) as $row) {
             $key = (string) $row['bucket'];
-            $metrics[$key] ??= new SkuMetrics();
-            $metrics[$key]->vat = -(int) $row['vat'];
-            $metrics[$key]->addSelfBuyoutVat((int) $row['vat_promotion'] - (int) $row['vat_all'], (int) $row['vat'] - (int) $row['vat_promotion']);
+            $tax[$key] = ['all' => (int) $row['vat_all'], 'buyout' => (int) $row['vat_all'] - (int) $row['vat']];
         }
 
-        return $metrics;
+        return $tax;
     }
 
     /**
@@ -226,18 +225,16 @@ final readonly class SkuEconomicsQuery
              GROUP BY l.listing_id, l.operation_date, l.measure, l.level, l.allocation_key",
             $params, $types,
         );
-        $metrics = $loss = $external = $listings = $priced = $returned = [];
+        $metrics = $loss = $listings = $priced = $returned = [];
         foreach ($rows as $row) {
             $listings[$row['listing_id']] = true;
             $id = $row['listing_id'].'|'.$row['operation_date'];
             $metrics[$id] ??= new SkuMetrics();
             $level = EconomicsLevel::from($row['level']);
-            $metrics[$id]->add($row['measure'], $level, (int) $row['amount'], (int) $row['qty'], $row['allocation_key']);
-            if (EconomicsLevel::EXTERNAL === $level) {
-                $external[$id] = ($external[$id] ?? 0) - (int) $row['amount'];
-                if (DayEconomicsCalculator::KEY_GOODS_RETURN === $row['allocation_key']) {
-                    $returned[$id] = (int) $row['qty'];
-                }
+            // Прямые затраты самовыкупа нужны Unit справочно, без сторно в отчёте.
+            $metrics[$id]->add($row['measure'], $level, (int) $row['amount'], (int) $row['qty'], EconomicsLevel::MD1 === $level ? null : $row['allocation_key']);
+            if (EconomicsLevel::EXTERNAL === $level && DayEconomicsCalculator::KEY_GOODS_RETURN === $row['allocation_key']) {
+                $returned[$id] = (int) $row['qty'];
             }
             $loss[$id] = ($loss[$id] ?? 0) + (int) $row['loss'];
             $priced[$id] = (bool) $row['priced'];
@@ -247,21 +244,21 @@ final readonly class SkuEconomicsQuery
         }
         $params['listings'] = array_keys($listings);
         $types['listings'] = ArrayParameterType::STRING;
-        $tax = $this->collectVat("listing_id::text || '|' || operation_date::text", $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
+        $tax = $this->vatByBucket("listing_id::text || '|' || operation_date::text", $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
         $result = [];
         foreach ($metrics as $id => $m) {
             $buyerPrice = $m->spp - $m->revenue;
-            $vat = -($tax[$id]->selfBuyout ?? 0);
+            $vat = $tax[$id]['buyout'] ?? 0;
             [$listingId, $day] = explode('|', $id);
             $details = $m->costDetails();
             $result[$listingId][$day] = new DirectSelfBuyout(
                 $m->selfBuyoutQty, -$m->revenue, $buyerPrice, $vat, $m->costPrice,
                 $m->commission, $m->logisticsTo, $m->acquiring,
-                $external[$id] - $buyerPrice - ($loss[$id] ?? 0), $loss[$id] ?? 0, $vat - $m->selfBuyout,
+                -$m->selfBuyout - ($loss[$id] ?? 0), $loss[$id] ?? 0, -$m->selfBuyout,
                 $details[OperationKind::LOGISTICS_TO_LAST_MILE->value] ?? 0,
                 $priced[$id],
                 $returned[$id] ?? 0,
-                -($tax[$id]->goodsReturn ?? 0) - $m->goodsReturn,
+                -$m->goodsReturn,
             );
         }
 

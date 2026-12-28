@@ -85,7 +85,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'cac_per_unit', description: 'Реклама на единицу, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'average_check', description: 'Средний чек, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'self_buyout_qty', description: 'Самовыкупы, шт. (учтённые в продажах дня); в виде «как в отчёте МП» — 0', type: 'integer'),
-        new OA\Property(property: 'self_buyout', description: 'Стоимость самовыкупов обеих целей, ₽', type: 'string'),
+        new OA\Property(property: 'self_buyout', description: 'Вознаграждение агента и потеря товара по обеим целям, ₽', type: 'string'),
         new OA\Property(property: 'self_buyout_per_unit', description: 'Стоимость одного самовыкупа, ₽ (расход — «+»); без самовыкупов — null', type: 'string', nullable: true),
         new OA\Property(property: 'self_buyout_share', description: 'Доля самовыкупов в проданных штуках, %', type: 'number', format: 'float', nullable: true),
         new OA\Property(property: 'goods_return', description: 'Из неё — выкупы ради возврата товара: не входят в продвижение, ДРР и CAC, но входят в СМ2, ₽', type: 'string'),
