@@ -21,6 +21,7 @@ final readonly class SelfBuyoutMark
         public bool $goodsReturned,
         /** Цена продавца за штуку, копейки; null — не указана. */
         public ?int $salePriceMinor = null,
+        public SelfBuyoutPurpose $purpose = SelfBuyoutPurpose::PROMOTION,
     ) {
         Assert::uuid($listingId);
         Assert::greaterThan($quantity, 0);

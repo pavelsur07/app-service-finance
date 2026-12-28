@@ -77,6 +77,7 @@ final readonly class UnitExtendedXlsxExporter
         ['label' => 'Вознаграждение', 'field' => 'buyoutFee', 'type' => 'money'],
         ['label' => 'Потеря товара', 'field' => 'buyoutLoss', 'type' => 'money'],
         ['label' => 'Расходы на самовыкупы', 'field' => 'buyoutExpense', 'type' => 'money'],
+        ['label' => 'В т. ч. возврат товара', 'field' => 'buyoutGoodsReturn', 'type' => 'money'],
         ['label' => 'Стоимость самовыкупа', 'field' => 'buyoutUnit', 'type' => 'money'],
         ['label' => 'Продвижение всего', 'field' => 'promotion', 'type' => 'money'],
         ['label' => 'ДРР общий, %', 'field' => 'promotionDrr', 'type' => 'percent'],

@@ -20,7 +20,7 @@
 В минусе по СМ2: {{ s.losses }} SKU, худший — {{ _self.sku(s.worst[0], channels) }} ({{ s.worst[0].value|vf_minor|vf_money(0, rub) }})
 {% endif %}
 {% if s.total.selfBuyoutQty %}
-Самовыкупы: {{ s.total.selfBuyoutQty }} шт. на {{ (-s.total.selfBuyout)|vf_minor|vf_money(0, rub) }} — в продвижении, не в продажах
+Самовыкупы: {{ s.total.selfBuyoutQty }} шт. на {{ (-s.total.selfBuyout)|vf_minor|vf_money(0, rub) }} — не в продажах{{ s.total.goodsReturn ? ', из них возврат товара ' ~ ((-s.total.goodsReturn)|vf_minor|vf_money(0, rub)) ~ ' — не в продвижении' : ', в продвижении' }}
 {% endif %}
 {% if s.highSelfBuyout %}
 Доля самовыкупов выше {{ constant('App\\MarketplaceEconomics\\Application\\DTO\\WeeklyEconomicsSummary::HIGH_SELF_BUYOUT_SHARE') }} %: {{ s.highSelfBuyout }} SKU

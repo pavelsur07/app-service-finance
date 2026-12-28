@@ -6,6 +6,7 @@ namespace App\MarketplaceEconomics\Infrastructure\Query;
 
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutState;
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
 use App\MarketplaceEconomics\Entity\SelfBuyout;
 use App\Shared\Enum\AuditLogAction;
 use Doctrine\DBAL\Connection;
@@ -36,7 +37,7 @@ final readonly class SelfBuyoutAudit
      */
     public static function change(?SelfBuyoutState $old, SelfBuyoutInput $new): ?array
     {
-        $after = ['quantity' => $new->quantity, 'agent_fee_minor' => $new->agentFeeMinor, 'goods_returned' => $new->goodsReturned, 'sale_price_minor' => $new->salePriceMinor];
+        $after = ['quantity' => $new->quantity, 'agent_fee_minor' => $new->agentFeeMinor, 'goods_returned' => $new->goodsReturned, 'sale_price_minor' => $new->salePriceMinor, 'purpose' => ($new->purpose ?? SelfBuyoutPurpose::PROMOTION)->value];
         $key = ['listing_id' => $new->listingId, 'buyout_date' => $new->date->format('Y-m-d')];
         if (null === $old) {
             // цена не указана — поля в записи нет
@@ -44,7 +45,7 @@ final readonly class SelfBuyoutAudit
 
             return ['action' => AuditLogAction::CREATE, 'diff' => array_map(static fn (mixed $v): array => [null, $v], [...$key, ...$after])];
         }
-        $before = ['quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned, 'sale_price_minor' => $old->salePriceMinor];
+        $before = ['quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned, 'sale_price_minor' => $old->salePriceMinor, 'purpose' => $old->purpose->value];
         $diff = [];
         foreach ($after as $field => $value) {
             if ($before[$field] !== $value) {
@@ -64,7 +65,7 @@ final readonly class SelfBuyoutAudit
         return array_map(static fn (mixed $v): array => [$v, null], array_filter([
             'listing_id' => $old->listingId, 'buyout_date' => $old->date,
             'quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned,
-            'sale_price_minor' => $old->salePriceMinor,
+            'sale_price_minor' => $old->salePriceMinor, 'purpose' => $old->purpose->value,
         ], static fn (mixed $v): bool => null !== $v));
     }
 

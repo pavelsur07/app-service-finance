@@ -15,6 +15,7 @@ final readonly class SelfBuyoutFileRow
         public string $channel = '',
         public string $agentFee = '',
         public string $salePrice = '',
+        public string $purpose = '',
     ) {
     }
 }

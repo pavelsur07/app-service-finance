@@ -11,7 +11,7 @@ use App\Shared\Domain\ValueObject\Money;
  * Показатели SKU (или кабинета) за период, копейки со знаком канона: выручка «+», затраты «−».
  * Уровни (`REPORTS.md` §1; на экранах — СМ1/СМ2/СМ3 шаблона ОПиУ `pl_templates/marketplace.json`):
  * выручка без НДС = выручка + НДС (НДС — от выручки с СПП); gross = выручка без НДС + себестоимость;
- * md1 (СМ1) = gross + затраты СМ1; md2 (СМ2) = md1 + реклама; full (СМ3) = md2 + склад и прочие МП.
+ * md1 (СМ1) = gross + затраты СМ1; md2 (СМ2) = md1 + реклама + возврат товара выкупом; full (СМ3) = md2 + склад и прочие МП.
  * Проценты уровней — от выручки до СПП.
  */
 final class SkuMetrics
@@ -42,11 +42,13 @@ final class SkuMetrics
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
     /**
-     * Самовыкупы — продвижение (входят в `ads`): перенесённая доля продаж и затрат на них, оплата агенту за товар и
+     * Самовыкупы обеих целей; рекламные входят в `ads`, ради возврата товара — в `goodsReturn`. Перенесённая доля продаж и затрат на них, оплата агенту за товар и
      * вознаграждение, себестоимость не вернувшегося товара, НДС с выручки самовыкупов.
      */
     public int $selfBuyout = 0;
     public int $selfBuyoutQty = 0;
+    /** Часть `selfBuyout` с целью «Возврат товара»: в СМ2 своей статьёй, но не в продвижении, ДРР и CAC. */
+    public int $goodsReturn = 0;
 
     // Остаток — на конец периода. Суммируются только известные значения, в тысячных долях штуки.
     private int $stockMilli = 0;
@@ -93,9 +95,15 @@ final class SkuMetrics
                 $this->subscriptions += $amount;
             }
         }
+        $goodsReturn = false;
         if (DayEconomicsCalculator::SELF_BUYOUT === $measure) {
             $this->selfBuyout += $amount;
             $this->selfBuyoutQty += EconomicsLevel::EXTERNAL === $level ? $quantity : 0;
+            $goodsReturn = \in_array($allocationKey, [DayEconomicsCalculator::KEY_GOODS_RETURN, DayEconomicsCalculator::KEY_GOODS_RETURN_POOL], true);
+            if ($goodsReturn) {
+                $this->goodsReturn += $amount;
+                $measure = DayEconomicsCalculator::GOODS_RETURN;
+            }
         }
         if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD, EconomicsLevel::EXTERNAL], true)) {
             $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
@@ -104,7 +112,7 @@ final class SkuMetrics
         match ($level) {
             EconomicsLevel::REVENUE => $this->revenue += $amount,
             EconomicsLevel::COST_PRICE => $this->costPrice += $amount,
-            EconomicsLevel::MD2, EconomicsLevel::EXTERNAL => $this->ads += $amount,
+            EconomicsLevel::MD2, EconomicsLevel::EXTERNAL => $goodsReturn ? null : $this->ads += $amount,
             EconomicsLevel::OVERHEAD => $this->overhead += $amount,
             // удержание WB за рекламу (`ads_settlement`) — тоже справочное, но не скидка покупателю
             EconomicsLevel::INFO => \in_array($measure, [OperationKind::SPP->value, OperationKind::COINVESTMENT->value], true) ? $this->spp += $amount : null,
@@ -119,7 +127,7 @@ final class SkuMetrics
         if (EconomicsLevel::COST_PRICE === $level) {
             if (DayEconomicsCalculator::COST_PRICE_RETURN === $measure) {
                 $this->costPriceReturns += $amount;
-            } elseif (DayEconomicsCalculator::KEY_SELF_BUYOUT === $allocationKey) {
+            } elseif (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT, DayEconomicsCalculator::KEY_GOODS_RETURN], true)) {
                 $this->costPriceSelfBuyout += $amount;
             }
         }
@@ -132,12 +140,15 @@ final class SkuMetrics
     }
 
     /** НДС с выручки самовыкупов (знак затраты): стоимость самовыкупа, а не органических продаж. */
-    public function addSelfBuyoutVat(int $vat): void
+    public function addSelfBuyoutVat(int $promotion, int $goodsReturn = 0): void
     {
-        $this->selfBuyout += $vat;
-        $this->ads += $vat;
-        if (0 !== $vat) {
-            $this->costs[DayEconomicsCalculator::SELF_BUYOUT] = ($this->costs[DayEconomicsCalculator::SELF_BUYOUT] ?? 0) + $vat;
+        $this->selfBuyout += $promotion + $goodsReturn;
+        $this->ads += $promotion;
+        $this->goodsReturn += $goodsReturn;
+        foreach ([DayEconomicsCalculator::SELF_BUYOUT => $promotion, DayEconomicsCalculator::GOODS_RETURN => $goodsReturn] as $measure => $vat) {
+            if (0 !== $vat) {
+                $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $vat;
+            }
         }
     }
 
@@ -169,13 +180,14 @@ final class SkuMetrics
             DayEconomicsCalculator::STORAGE_SHARE => 'Доля хранения',
             DayEconomicsCalculator::OVERHEAD_SHARE => 'Доля общих расходов МП',
             DayEconomicsCalculator::SELF_BUYOUT => 'Самовыкупы',
+            DayEconomicsCalculator::GOODS_RETURN => 'Возврат товара выкупом',
             default => OperationKind::tryFrom($measure)?->label() ?? $measure,
         };
     }
 
     public function otherPromotion(): int
     {
-        return $this->ads - $this->advertising - $this->subscriptions - $this->selfBuyout;
+        return $this->ads - $this->advertising - $this->subscriptions - ($this->selfBuyout - $this->goodsReturn);
     }
 
     /** Себестоимость всех продаж, включая самовыкупы, до возвратов (знак затраты). */
@@ -223,7 +235,7 @@ final class SkuMetrics
 
     public function md2(): int
     {
-        return $this->md1() + $this->ads;
+        return $this->md1() + $this->ads + $this->goodsReturn;
     }
 
     public function full(): int

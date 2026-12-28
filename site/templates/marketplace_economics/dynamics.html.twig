@@ -103,8 +103,9 @@
                         {% if selfBuyouts %}<th class="text-end" title="Себестоимость отмеченных самовыкупов">Возврат себестоимости: самовыкупы, ₽</th>{% endif %}
                         <th class="text-end" title="Себестоимость продаж за вычетом возвратов себестоимости">Себестоимость, ₽</th>
                         <th class="text-end">СМ1, ₽</th>
-                        <th class="text-end" title="Реклама, подписки, прочее продвижение{{ selfBuyouts ? ' и самовыкупы' }}">Продвижение, ₽</th>
-                        {% if selfBuyouts %}<th class="text-end" title="Стоимость самовыкупов — входит в продвижение">Самовыкупы, ₽</th>{% endif %}
+                        <th class="text-end" title="Реклама, подписки, прочее продвижение{{ selfBuyouts ? ' и рекламные самовыкупы' }}">Продвижение, ₽</th>
+                        {% if selfBuyouts %}<th class="text-end" title="Стоимость самовыкупов: рекламные входят в продвижение, ради возврата товара — нет">Самовыкупы, ₽</th>{% endif %}
+                        {% if selfBuyouts %}<th class="text-end" title="Из самовыкупов — ради возврата товара: не продвижение, но уменьшают СМ2">Возврат товара выкупом, ₽</th>{% endif %}
                         <th class="text-end me-col-pct">ДРР, %</th>
                         <th class="text-end">СМ2, ₽</th>
                         {% if allocated %}<th class="text-end">СМ3, ₽</th>{% endif %}
@@ -135,6 +136,7 @@
                             <td class="text-end">{{ ui.money(m.md1) }}</td>
                             <td class="text-end">{{ ui.money(m.ads) }}</td>
                             {% if selfBuyouts %}<td class="text-end">{{ ui.money(m.selfBuyout) }}</td>{% endif %}
+                            {% if selfBuyouts %}<td class="text-end">{{ ui.money(m.goodsReturn) }}</td>{% endif %}
                             <td class="text-end">{{ ui.pct(m.drr) }}</td>
                             <td class="text-end">{{ ui.money(m.md2) }}</td>
                             {% if allocated %}<td class="text-end">{{ ui.money(m.full) }}</td>{% endif %}

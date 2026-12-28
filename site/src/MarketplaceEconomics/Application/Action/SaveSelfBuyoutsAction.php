@@ -7,6 +7,7 @@ namespace App\MarketplaceEconomics\Application\Action;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutState;
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
 use App\MarketplaceEconomics\Exception\InvalidSelfBuyoutException;
 use App\MarketplaceEconomics\Exception\SelfBuyoutNotFoundException;
 use App\MarketplaceEconomics\Infrastructure\Query\EconomicsStore;
@@ -18,8 +19,9 @@ use Webmozart\Assert\Assert;
 
 /**
  * Записать отметки самовыкупа пакетом (форма — одна, импорт файла — много): значение заменяет прежнее для
- * листинга, дня и цены продажи, повтор пакета ничего не меняет. За день у товара либо одна отметка без цены, либо
- * отметки с разными ценами: цена уточняет отметку без цены, а не добавляется к ней ({@see self::replaced()}). Пакет целиком или ничего. Транзакцией владеет Action:
+ * листинга, дня, цены продажи и цели, повтор пакета ничего не меняет. Строка без цели сохраняет цель отметки, которую
+ * заменяет, а новую заводит как «Продвижение». За день у товара либо одна отметка без цены, либо
+ * отметки с ценами (одной цели — с разными): цена уточняет отметку без цены, а не добавляется к ней ({@see self::replaced()}). Пакет целиком или ничего. Транзакцией владеет Action:
  * отметки, пометка дней витрины к пересчёту и журнал изменений (`SelfBuyoutAudit`, только изменившиеся значения) —
  * в одной транзакции. Порядок блокировок: дни витрины (по ключу), затем строки отметок (по листингу и дате) — так же,
  * как у удаления.
@@ -63,7 +65,7 @@ final readonly class SaveSelfBuyoutsAction
         $keys = $dates = $priced = [];
         foreach ($inputs as $input) {
             if (isset($keys[$input->key()])) {
-                throw new InvalidSelfBuyoutException(sprintf('Товар %s повторяется за %s: оставьте одну строку на товар, день и цену продажи.', $skus[$input->listingId], $input->date->format('d.m.Y')));
+                throw self::duplicate($input, $skus);
             }
             $hasPrice = null !== $input->salePriceMinor;
             if (($priced[$input->dayKey()] ??= $hasPrice) !== $hasPrice) {
@@ -75,30 +77,46 @@ final readonly class SaveSelfBuyoutsAction
             $keys[$input->key()] = true;
             $dates[$input->date->format('Y-m-d')] = true;
         }
-        // строки отметок — в одном порядке у всех пакетов: встречные пакеты не ждут друг друга
+        // строки — в одном порядке у всех пакетов: встречные пакеты не ждут друг друга, а результат не зависит от порядка строк
         usort($inputs, static fn (SelfBuyoutInput $a, SelfBuyoutInput $b): int => strcmp($a->key(), $b->key()));
         $this->connection->transactional(function () use ($companyId, $inputs, $userId, $dates, $skus): void {
             $this->economics->invalidateDays($companyId, array_keys($dates));
             $existing = $this->selfBuyouts->lockExisting($companyId, $inputs);
-            $before = [];
-            // сначала правки по id: иначе новая строка с ценой заняла бы их отметку без цены
-            $edits = array_filter($inputs, static fn (SelfBuyoutInput $input): bool => null !== $input->id);
-            foreach ([...$edits, ...array_filter($inputs, static fn (SelfBuyoutInput $input): bool => null === $input->id)] as $input) {
+            $before = $resolved = [];
+            // сначала правки по id, затем строки с целью: иначе строка без цели или с новой ценой заняла бы их отметку
+            $order = static fn (SelfBuyoutInput $input): int => null !== $input->id ? 0 : (null !== $input->purpose ? 1 : 2);
+            $ordered = $inputs;
+            usort($ordered, static fn (SelfBuyoutInput $a, SelfBuyoutInput $b): int => $order($a) <=> $order($b));
+            foreach ($ordered as $input) {
                 $marks = $existing[$input->dayKey()] ?? [];
+                $input = $input->withPurpose($input->purpose ?? self::inheritedPurpose($input, $marks));
+                if (\array_key_exists($input->key(), $before)) {
+                    throw self::duplicate($input, $skus);
+                }
                 $old = self::replaced($input, $marks, $skus[$input->listingId]);
                 $before[$input->key()] = $old;
+                $resolved[] = $input;
                 if (null === $old) {
                     continue;
                 }
-                if ($old->salePriceMinor !== $input->salePriceMinor) {
-                    $this->selfBuyouts->reprice($companyId, $old->id, $input->salePriceMinor);
+                if ($old->salePriceMinor !== $input->salePriceMinor || $old->purpose !== $input->purpose) {
+                    $this->selfBuyouts->rekey($companyId, $old->id, $input->salePriceMinor, $input->purpose ?? SelfBuyoutPurpose::PROMOTION);
                 }
                 // следующая строка пакета не должна заменить эту же отметку
                 $existing[$input->dayKey()] = array_values(array_filter($marks, static fn (SelfBuyoutState $mark): bool => $mark->id !== $old->id));
             }
-            $ids = $this->selfBuyouts->upsert($companyId, $inputs, $userId);
+            foreach ($resolved as $input) {
+                // отметки, которые пакет не заменил: у товара за день либо все с ценой, либо все без неё
+                foreach ($existing[$input->dayKey()] ?? [] as $mark) {
+                    if ((null === $mark->salePriceMinor) !== (null === $input->salePriceMinor)) {
+                        throw new InvalidSelfBuyoutException(sprintf(null === $input->salePriceMinor ? 'За %s у товара %s уже есть отметки с ценой продажи: укажите цену.' : 'За %s у товара %s есть отметка без цены продажи с другой целью: укажите цену и в ней.', $input->date->format('d.m.Y'), $skus[$input->listingId]));
+                    }
+                }
+            }
+            usort($resolved, static fn (SelfBuyoutInput $a, SelfBuyoutInput $b): int => strcmp($a->key(), $b->key()));
+            $ids = $this->selfBuyouts->upsert($companyId, $resolved, $userId);
             $entries = [];
-            foreach ($inputs as $input) {
+            foreach ($resolved as $input) {
                 $change = SelfBuyoutAudit::change($before[$input->key()], $input);
                 if (null !== $change) {
                     $entries[] = ['id' => $ids[$input->key()], ...$change];
@@ -118,20 +136,44 @@ final readonly class SaveSelfBuyoutsAction
         $byId = $samePrice = $unpriced = null;
         foreach ($marks as $mark) {
             $byId = $mark->id === $input->id ? $mark : $byId;
-            $samePrice = $mark->salePriceMinor === $input->salePriceMinor ? $mark : $samePrice;
-            $unpriced = null === $mark->salePriceMinor ? $mark : $unpriced;
+            if ($mark->purpose === $input->purpose) {
+                $samePrice = $mark->salePriceMinor === $input->salePriceMinor ? $mark : $samePrice;
+                $unpriced = null === $mark->salePriceMinor ? $mark : $unpriced;
+            }
         }
         if (null !== $input->id && null === $byId) {
             throw new SelfBuyoutNotFoundException();
         }
         if (null !== $byId && null !== $samePrice && $byId->id !== $samePrice->id) {
-            throw new InvalidSelfBuyoutException(sprintf('За %s у товара %s уже есть отметка с такой ценой продажи: измените её.', $input->date->format('d.m.Y'), $sku));
-        }
-        $old = $byId ?? $samePrice ?? $unpriced;
-        if (null === $input->salePriceMinor && \count($marks) > (null === $old ? 0 : 1)) {
-            throw new InvalidSelfBuyoutException(sprintf('За %s у товара %s уже есть отметки с ценой продажи: укажите цену.', $input->date->format('d.m.Y'), $sku));
+            throw new InvalidSelfBuyoutException(sprintf('За %s у товара %s уже есть отметка с такими ценой продажи и целью: измените её.', $input->date->format('d.m.Y'), $sku));
         }
 
-        return $old;
+        return $byId ?? $samePrice ?? $unpriced;
+    }
+
+    /**
+     * Цель строки, в которой её не указали: у заменяемой отметки — прежняя, иначе «Продвижение». Прежний файл,
+     * загруженный после смены цели, не заводит вторую отметку.
+     *
+     * @param list<SelfBuyoutState> $marks отметки товара за день, которые пакет ещё не заменил
+     */
+    private static function inheritedPurpose(SelfBuyoutInput $input, array $marks): SelfBuyoutPurpose
+    {
+        $byId = array_filter($marks, static fn (SelfBuyoutState $mark): bool => $mark->id === $input->id);
+        $samePrice = array_filter($marks, static fn (SelfBuyoutState $mark): bool => $mark->salePriceMinor === $input->salePriceMinor);
+        $unpriced = array_filter($marks, static fn (SelfBuyoutState $mark): bool => null === $mark->salePriceMinor);
+        foreach ([$byId, $samePrice, $unpriced] as $candidates) {
+            if ([] !== $candidates) {
+                return 1 === \count($candidates) ? reset($candidates)->purpose : SelfBuyoutPurpose::PROMOTION;
+            }
+        }
+
+        return SelfBuyoutPurpose::PROMOTION;
+    }
+
+    /** @param array<string, string> $skus */
+    private static function duplicate(SelfBuyoutInput $input, array $skus): InvalidSelfBuyoutException
+    {
+        return new InvalidSelfBuyoutException(sprintf('Товар %s повторяется за %s: оставьте одну строку на товар, день, цену продажи и цель.', $skus[$input->listingId], $input->date->format('d.m.Y')));
     }
 }

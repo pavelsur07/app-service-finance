@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
 use Webmozart\Assert\Assert;
 
 /** Отметка самовыкупа на запись: значение заменяет прежнее для листинга, дня и цены продажи. */
@@ -27,6 +28,8 @@ final readonly class SelfBuyoutInput
         public ?int $salePriceMinor = null,
         /** Правка существующей отметки: цена меняется у неё, а не заводит вторую. */
         public ?string $id = null,
+        /** null — не указана: у существующей отметки остаётся её цель, новая — «Продвижение». */
+        public ?SelfBuyoutPurpose $purpose = null,
     ) {
         Assert::uuid($listingId);
         Assert::range($quantity, 1, self::MAX_QUANTITY);
@@ -37,7 +40,12 @@ final readonly class SelfBuyoutInput
 
     public function key(): string
     {
-        return $this->dayKey().'|'.$this->salePriceMinor;
+        return $this->dayKey().'|'.$this->salePriceMinor.'|'.$this->purpose?->value;
+    }
+
+    public function withPurpose(SelfBuyoutPurpose $purpose): self
+    {
+        return new self($this->listingId, $this->date, $this->quantity, $this->agentFeeMinor, $this->goodsReturned, $this->salePriceMinor, $this->id, $purpose);
     }
 
     /** Товар и день: отметки одного товара за день. */

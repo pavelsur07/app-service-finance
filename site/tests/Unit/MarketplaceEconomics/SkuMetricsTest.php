@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\MarketplaceEconomics;
 
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\EconomicsLevel as L;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
 use PHPUnit\Framework\TestCase;
@@ -112,6 +113,37 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([null, null], [(new SkuMetrics())->selfBuyoutPerUnit(), (new SkuMetrics())->selfBuyoutShare()]);
         self::assertSame(-45000, $m->costDetails()['self_buyout']);
         self::assertSame('Самовыкупы', SkuMetrics::costLabel('self_buyout'));
+    }
+
+    /** Выкуп ради возврата товара — не продвижение: ДРР и CAC без него, СМ2 — с ним. */
+    public function testGoodsReturnBuyoutIsOutsidePromotionButInsideMd2(): void
+    {
+        $build = static function (string $key): SkuMetrics {
+            $m = new SkuMetrics();
+            $m->add('sale', L::REVENUE, 300000, 3);
+            $m->add('sale', L::REVENUE, -100000, -1, $key);
+            $m->add('ads_cpc', L::MD2, -20000, 0);
+            $m->add('self_buyout', L::MD2, 85000, 0, $key);
+            $m->add('self_buyout', L::EXTERNAL, -120000, 1, $key);
+            $m->add('cost_price', L::COST_PRICE, 30000, -1, $key);
+
+            return $m;
+        };
+        $promo = $build(DayEconomicsCalculator::KEY_SELF_BUYOUT);
+        $promo->addSelfBuyoutVat(-10000);
+        $return = $build(DayEconomicsCalculator::KEY_GOODS_RETURN);
+        $return->addSelfBuyoutVat(0, -10000);
+
+        self::assertSame([-65000, 0, 32.5], [$promo->ads, $promo->goodsReturn, $promo->drr()]);
+        self::assertSame([-20000, -45000, 10.0], [$return->ads, $return->goodsReturn, $return->drr()]);
+        foreach (['md2', 'full', 'totalCosts', 'otherPromotion', 'selfBuyoutPerUnit', 'selfBuyoutShare'] as $method) {
+            self::assertSame($promo->{$method}(), $return->{$method}(), $method.' не зависит от цели');
+        }
+        self::assertSame([-45000, 1, 30000], [$return->selfBuyout, $return->selfBuyoutQty, $return->costPriceSelfBuyout]);
+        self::assertSame(['ads_cpc' => -20000, 'self_buyout_return' => -45000], $return->costDetails());
+        self::assertSame('Возврат товара выкупом', SkuMetrics::costLabel('self_buyout_return'));
+        $promo->merge($return);
+        self::assertSame([-90000, -45000, -85000, 0], [$promo->selfBuyout, $promo->goodsReturn, $promo->ads, $promo->otherPromotion()]);
     }
 
     public function testCostPriceOfReturnsNetsIntoCostPriceAndPerUnit(): void

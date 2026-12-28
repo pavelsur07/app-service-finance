@@ -27,10 +27,12 @@ final class UnitBuyouts
     public int $fee = 0;
     public int $loss = 0;
     public int $expense = 0;
+    /** Часть `expense` с целью «Возврат товара»: в продвижение и ДРР не входит. */
+    public int $goodsReturn = 0;
 
     /**
      * @param array<string, DirectSelfBuyout> $days
-     * @param array<string, int> $partnerDropoff
+     * @param array<string, int>              $partnerDropoff
      */
     public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp, array $partnerDropoff = []): void
     {
@@ -71,6 +73,11 @@ final class UnitBuyouts
             $this->fee += $a->fee;
             $this->loss += $a->loss;
             $this->expense += $a->expense - $a->vat + $vat;
+            $this->goodsReturn += $a->goodsReturnExpense;
+            if ($vat !== $a->vat && $a->goodsReturnQuantity > 0) {
+                // НДС пересчитан по известным ценам дня: целям — по штукам
+                $this->goodsReturn += self::share($vat, $a->goodsReturnQuantity, $a->quantity) - self::share($a->vat, $a->goodsReturnQuantity, $a->quantity);
+            }
         }
     }
 
@@ -105,11 +112,11 @@ final class UnitBuyouts
         ], static fn (array $part): bool => 0 !== $part['amount']));
     }
 
-    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutPayment: float, buyoutCommission: float, buyoutLogistics: float, buyoutAcquiring: float, buyoutVat: float, buyoutCostPrice: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
+    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutPayment: float, buyoutCommission: float, buyoutLogistics: float, buyoutAcquiring: float, buyoutVat: float, buyoutCostPrice: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutGoodsReturn: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
     public function columns(int $organicQty, float $revenue, float $ads): array
     {
         $qty = $organicQty + $this->quantity;
-        $promotion = round($ads + $this->expense / 100.0, 2);
+        $promotion = round($ads + ($this->expense - $this->goodsReturn) / 100.0, 2);
 
         return [
             'buyoutQty' => $this->quantity,
@@ -124,6 +131,7 @@ final class UnitBuyouts
             'buyoutFee' => $this->fee / 100.0,
             'buyoutLoss' => $this->loss / 100.0,
             'buyoutExpense' => $this->expense / 100.0,
+            'buyoutGoodsReturn' => $this->goodsReturn / 100.0,
             'buyoutUnit' => $this->quantity > 0 ? round($this->expense / 100 / $this->quantity, 2) : null,
             'promotion' => $promotion,
             'promotionDrr' => $revenue > 0 ? round(100 * $promotion / $revenue, 2) : null,

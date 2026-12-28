@@ -150,7 +150,7 @@ final readonly class SkuEconomicsReportBuilder
      * Снимки хранятся по каналу. При неоднозначном кабинете его доля неизвестна.
      *
      * @param array<string, list<string>> $byChannel
-     * @param array<string, SkuMetrics> $current
+     * @param array<string, SkuMetrics>   $current
      *
      * @return list<string>
      */
@@ -196,10 +196,10 @@ final readonly class SkuEconomicsReportBuilder
      * листинга — по названию группы), группа без ключа последней. Показатели группы — сумма строк, проценты
      * считает SkuMetrics.
      *
-     * @param list<SkuEconomicsRow> $rows
-     * @param callable(SkuEconomicsRow): list<string> $keysOf ключи групп строки, '' — без категории/тегов
-     * @param array<string, string> $names ключ → название
-     * @param int $direction 1 — по возрастанию, −1 — по убыванию
+     * @param list<SkuEconomicsRow>                   $rows
+     * @param callable(SkuEconomicsRow): list<string> $keysOf    ключи групп строки, '' — без категории/тегов
+     * @param array<string, string>                   $names     ключ → название
+     * @param int                                     $direction 1 — по возрастанию, −1 — по убыванию
      *
      * @return list<SkuEconomicsGroup>
      */
@@ -330,6 +330,7 @@ final readonly class SkuEconomicsReportBuilder
             'selfBuyout' => -$m->selfBuyout,
             'selfBuyoutPerUnit' => $m->selfBuyoutPerUnit(),
             'selfBuyoutShare' => $m->selfBuyoutShare(),
+            'goodsReturn' => -$m->goodsReturn,
             default => $m->md2(),
         };
     }

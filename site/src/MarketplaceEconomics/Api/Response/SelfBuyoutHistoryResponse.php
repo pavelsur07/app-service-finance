@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutHistoryResponse',
-    required: ['id', 'at', 'action', 'actor', 'listing_id', 'listing', 'date', 'quantity', 'agent_fee', 'goods_returned', 'sale_price'],
+    required: ['id', 'at', 'action', 'actor', 'listing_id', 'listing', 'date', 'quantity', 'agent_fee', 'goods_returned', 'sale_price', 'purpose'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'at', description: 'Когда изменено', type: 'string', format: 'date-time'),
@@ -36,14 +36,18 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'before', type: 'string', nullable: true),
             new OA\Property(property: 'after', type: 'string', nullable: true),
         ]),
+        new OA\Property(property: 'purpose', description: 'Цель: было и стало; не менялась или запись до появления цели — null', type: 'object', nullable: true, required: ['before', 'after'], properties: [
+            new OA\Property(property: 'before', type: 'string', enum: ['promotion', 'goods_return'], nullable: true),
+            new OA\Property(property: 'after', type: 'string', enum: ['promotion', 'goods_return'], nullable: true),
+        ]),
     ],
 )]
 final readonly class SelfBuyoutHistoryResponse
 {
     /**
-     * @param array{id: string, entity_id: string, action: string, diff: ?string, actor_user_id: ?string, created_at: string} $row строка {@see \App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutAudit::historyQuery()}
-     * @param array<string, SelfBuyoutListing> $listings
-     * @param array<string, string> $actors id пользователя => подпись
+     * @param array{id: string, entity_id: string, action: string, diff: ?string, actor_user_id: ?string, created_at: string} $row      строка {@see \App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutAudit::historyQuery()}
+     * @param array<string, SelfBuyoutListing>                                                                                $listings
+     * @param array<string, string>                                                                                           $actors   id пользователя => подпись
      */
     public function __construct(private array $row, private array $listings, private array $actors)
     {
@@ -77,6 +81,7 @@ final readonly class SelfBuyoutHistoryResponse
             'agent_fee' => self::pair($diff['agent_fee_minor'] ?? null, $rub),
             'goods_returned' => self::pair($diff['goods_returned'] ?? null, static fn (mixed $v): ?bool => \is_bool($v) ? $v : null),
             'sale_price' => self::pair($diff['sale_price_minor'] ?? null, $rub),
+            'purpose' => self::pair($diff['purpose'] ?? null, static fn (mixed $v): ?string => \is_string($v) ? $v : null),
         ];
     }
 
