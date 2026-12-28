@@ -1,17 +1,23 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'Баланс' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Баланс<span class="d-block text-secondary fs-5 fw-normal mt-1">Состояние на конец выбранной даты</span>
-        </h1>
-    </div>
-    <form method="get" class="card vf-card mb-4"><div class="card-body row g-3 align-items-end">
-        <div class="col-12 col-sm-auto">
-            <label class="form-label" for="balance-date">Дата</label>
-            <input class="form-control" id="balance-date" type="date" name="date" required value="{{ date }}">
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead">Состояние на конец выбранной даты</p>
         </div>
-        <div class="col-auto">
-            <button class="btn btn-primary">Показать</button>
+    </div>
+    <form method="get" class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-sm-auto">
+                <label class="form-label" for="balance-date">Дата</label>
+                <input class="form-control" id="balance-date" type="date" name="date" required value="{{ date }}">
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-primary">Показать</button>
+            </div>
         </div>
     </div></form>
     {% if not report.initialized %}

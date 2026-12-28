@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { cn } from '@/react/shared/lib/cn';
 import { isSearch } from './tree';
 import type { TreeItem, TreeRow } from './tree';
 import type { CategoryTree, CategoryTreeView } from './useCategoryTree';
@@ -35,16 +36,18 @@ export interface CategoryTreeCardProps<T extends TreeItem> {
     columns: readonly [string, string, string, string, string];
     total: string;
     legend: ReactNode;
+    /** Таблица уже лежит внутри карточки страницы: своей рамки нет. */
+    embedded?: boolean;
     renderRow: (row: TreeRow<T>, searching: boolean) => ReactNode;
 }
 
 /** Таблица-дерево с поиском и раскрытием. */
-export function CategoryTreeCard<T extends TreeItem>({ tree, label, columns, total, legend, renderRow }: CategoryTreeCardProps<T>): JSX.Element {
+export function CategoryTreeCard<T extends TreeItem>({ tree, label, columns, total, legend, embedded = false, renderRow }: CategoryTreeCardProps<T>): JSX.Element {
     const searching = isSearch(tree.query);
     const allOpen = tree.hasBranches && tree.allOpen;
 
     return (
-        <section className="card vf-cat" aria-label={label}>
+        <section className={cn('vf-cat', !embedded && 'card')} aria-label={label}>
             <div className="vf-cat-bar">
                 <div className="input-icon vf-cat-search">
                     <span className="input-icon-addon"><i className="ti ti-search" aria-hidden="true" /></span>

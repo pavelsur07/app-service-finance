@@ -34,6 +34,12 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame($company->getId(), $props['companyId']);
         self::assertSame('/balance/structure/new', $props['newUrl']);
+        self::assertSelectorTextSame('[data-balance-root] h1.page-title', 'Статьи баланса');
+        self::assertSelectorTextSame('.vf-page-head .btn-list a[href="/balance/structure/new"]', 'Создать статью');
+        // Остров лежит в карточке под вкладками: они видны и до его загрузки.
+        self::assertSelectorExists('.vf-card > .card-header + [data-island="balance-structure"]');
+        self::assertSelectorTextSame('[data-island="balance-structure"] [role="status"]', 'Загрузка…');
+        self::assertSelectorNotExists('[data-island="balance-structure"] .card');
         self::assertCount(34, $props['items']);
         self::assertContains('Оборотные активы', array_column($props['items'], 'name'));
         $root = $props['items'][0];
@@ -70,6 +76,8 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertNotNull($raw);
         $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
         self::assertNull($props['newUrl']);
+        self::assertSelectorNotExists('[data-balance-root] a[href="/balance/structure/new"]');
+        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Статьи');
         self::assertNull($props['moveUrl']);
         self::assertNotEmpty($props['items']);
         foreach ($props['items'] as $item) {

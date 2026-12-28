@@ -1,0 +1,12 @@
+{# Путь страницы: title — её заголовок; sections, balanceSection и route — из layout. Раздел — ссылкой на вложенных страницах. #}
+<nav aria-label="Путь">
+    <ol class="breadcrumb">
+        {% if route != 'balance_index' %}
+            <li class="breadcrumb-item"><a href="{{ path('balance_index') }}">Баланс</a></li>
+        {% endif %}
+        {% if balanceSection not in [route, 'balance_index'] and sections[balanceSection] is defined %}
+            <li class="breadcrumb-item"><a href="{{ path(balanceSection) }}">{{ sections[balanceSection] }}</a></li>
+        {% endif %}
+        <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
+    </ol>
+</nav>

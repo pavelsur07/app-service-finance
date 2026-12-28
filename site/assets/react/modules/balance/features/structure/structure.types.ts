@@ -16,6 +16,5 @@ export interface Article extends TreeItem {
 export interface BalanceStructurePageProps {
     companyId: string;
     items: Article[];
-    newUrl: string | null;
     moveUrl: string | null;
 }

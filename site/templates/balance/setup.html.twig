@@ -1,22 +1,24 @@
 {% extends 'balance/layout.html.twig' %}
 {% form_theme form 'bootstrap_5_layout.html.twig' %}
 {% block balance_content %}
+    {% set title = 'Начало учета' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Начало учета</h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
     </div>
-    <div class="d-flex flex-wrap gap-3 mb-4">
-        <section class="card vf-card mb-4"><div class="card-body">
-            <p>Выберите валюту и дату, настройте статьи и счета, затем проведите начальные остатки. Стороны баланса должны быть равны.</p>
-            {% if book.initialized|default(false) %}
-                <p>Учет начат. Валюта и начальная дата зафиксированы.</p>
-            {% endif %}
-            {{ form_start(form) }}{{ form_widget(form) }}
-            {% if not book.initialized|default(false) %}
-                <button class="btn btn-primary">Сохранить настройки</button>
-            {% endif %}
-            {{ form_end(form) }}
-        </div></section>
-    </div>
+    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
+        <p>Выберите валюту и дату, настройте статьи и счета, затем проведите начальные остатки. Стороны баланса должны быть равны.</p>
+        {% if book.initialized|default(false) %}
+            <p>Учет начат. Валюта и начальная дата зафиксированы.</p>
+        {% endif %}
+        {{ form_start(form) }}{{ form_widget(form) }}
+        {% if not book.initialized|default(false) %}
+            <button class="btn btn-primary">Сохранить настройки</button>
+        {% endif %}
+        {{ form_end(form) }}
+    </div></section>
     {% if book %}
         <p>
             <a href="{{ path('balance_audit', {type: 'book', id: book.id}) }}">История настроек учета</a>

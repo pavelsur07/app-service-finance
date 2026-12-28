@@ -11,31 +11,6 @@
 {# Учётные даты приходят строкой из БД (Y-m-d, время — МСК без зоны): зону не пересчитываем. #}
 {% macro date(value) %}{{ value ? value|date('d.m.Y', false) : '—' }}{% endmacro %}
 {% macro datetime(value) %}{{ value ? value|date('d.m.Y H:i', false) : '—' }}{% endmacro %}
-{# comparison — две независимые даты, без пресетов диапазона. Параметры GET остаются from/to. #}
-{% macro period(from, to, comparison=false) %}
-    <form method="get" class="card vf-card mb-4">
-        <div class="card-body">
-            {% if not comparison %}
-                <div class="mb-3">
-                    {% include 'partials/_period_presets.html.twig' with {from: '#balance-from', to: '#balance-to'} only %}
-                </div>
-            {% endif %}
-            <div class="row g-3 align-items-end">
-                <div class="col-12 col-sm-auto">
-                    <label class="form-label" for="balance-from">{{ comparison ? 'Первая дата' : 'С даты' }}</label>
-                    <input class="form-control" id="balance-from" type="date" name="from" required value="{{ from }}">
-                </div>
-                <div class="col-12 col-sm-auto">
-                    <label class="form-label" for="balance-to">{{ comparison ? 'Вторая дата' : 'По дату' }}</label>
-                    <input class="form-control" id="balance-to" type="date" name="to" required value="{{ to }}">
-                </div>
-                <div class="col-auto">
-                    <button class="btn btn-primary">Показать</button>
-                </div>
-            </div>
-        </div>
-    </form>
-{% endmacro %}
 {# route и params явные: легаси partial сам не добавляет идентификаторы из маршрута. #}
 {% macro pager(pager, route, params) %}
     <div class="mt-3">

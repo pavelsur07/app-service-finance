@@ -1,12 +1,20 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'Документ № ' ~ document.number %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Документ № {{ document.number }}
-            <span class="d-block text-secondary fs-5 fw-normal mt-1">{% include 'balance/_status.html.twig' with {status: document.status, reversed: document.reversal_id} only %} · {{ ui.date(document.operation_date) }}</span>
-        </h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="page-title d-block">{{ title }}</h1>
+                <div>{% include 'balance/_status.html.twig' with {status: document.status, reversed: document.reversal_id} only %}</div>
+            </div>
+            <p class="vf-page-head__lead">{{ ui.date(document.operation_date) }}</p>
+        </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-body">
+    <section class="card vf-card mb-4">
+        <div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+        <div class="card-body">
         <p>{{ document.reason }}
         </p>
         {% if document.original_operation_id %}
