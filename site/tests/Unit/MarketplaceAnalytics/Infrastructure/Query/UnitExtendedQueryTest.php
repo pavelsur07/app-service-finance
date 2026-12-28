@@ -196,6 +196,12 @@ final class UnitExtendedQueryTest extends TestCase
         ]);
         $row = $this->query->execute(self::COMPANY_ID, 'ozon', self::PERIOD_FROM, self::PERIOD_TO, selfBuyouts: true)['items'][0];
         self::assertSame([100.0, 840.0, 140.0, -20.0], [$row['costPriceUnit'], $row['revenueWithSpp'], $row['vat'], $row['buyoutExpense']]);
+        $group = array_column($row['allCostsBreakdown'], null, 'serviceGroup')['Самовыкупы · Расходы'];
+        self::assertSame([980.0, 1000.0, -20.0], [$group['costsAmount'], $group['stornoAmount'], $group['netAmount']]);
+        self::assertSame(
+            ['Оплата за товар' => 840.0, 'Выручка самовыкупов' => -1000.0, 'НДС' => 140.0],
+            array_column($group['categories'], 'netAmount', 'name'),
+        );
     }
 
     public function testDirectBuyoutsAreChargedOnce(): void
@@ -215,6 +221,7 @@ final class UnitExtendedQueryTest extends TestCase
         foreach ([$result['items'][0], $result['totals'], $result['tagSummary'][0]] as $row) {
             self::assertSame([1, 1000.0, 300.0, 150.0, 350.0], [$row['quantity'], $row['revenue'], $row['costPriceTotal'], $row['commission'], $row['profit']]);
             self::assertSame([1, 50.0, 200.0, 20.0], [$row['buyoutQty'] ?? null, $row['buyoutShare'] ?? null, $row['buyoutExpense'] ?? null, $row['promotionDrr'] ?? null]);
+            self::assertSame(200.0, $row['buyoutPayment'] - $row['buyoutRevenue'] + $row['buyoutCommission'] + $row['buyoutLogistics'] + $row['buyoutAcquiring'] + $row['buyoutVat'] + $row['buyoutFee'] + $row['buyoutLoss']);
         }
     }
 

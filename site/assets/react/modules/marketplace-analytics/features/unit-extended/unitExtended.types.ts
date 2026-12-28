@@ -2,10 +2,13 @@ export interface BuyoutColumns {
     buyoutQty?: number;
     buyoutShare?: number | null;
     buyoutRevenue?: number;
+    buyoutPayment?: number;
     /** Возврат себестоимости по самовыкупам; уже вычтен из costPriceTotal. */
     buyoutCostPrice?: number;
     buyoutCommission?: number;
     buyoutLogistics?: number;
+    buyoutAcquiring?: number;
+    buyoutVat?: number;
     buyoutFee?: number;
     buyoutLoss?: number;
     buyoutExpense?: number;

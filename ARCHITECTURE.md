@@ -6042,7 +6042,7 @@ final class OzonStatisticsQueueFullException extends \RuntimeException
 
 ## Модуль MarketplaceAnalytics
 
-У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense` (включает НДС, эквайринг, вознаграждение и потерю товара за вычетом скидок). `promotion` — реклама плюс этот расход, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
+У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense` (включает НДС, эквайринг, вознаграждение и потерю товара за вычетом скидок). Его состав — `UnitBuyouts::expenseParts()`: `buyoutPayment` − `buyoutRevenue` + `buyoutCommission` + `buyoutLogistics` (с последней милей) + `buyoutAcquiring` + `buyoutVat` + `buyoutFee` + `buyoutLoss`; в `allCostsBreakdown` — группа «Самовыкупы · Расходы», в Excel — колонки. `promotion` — реклама плюс этот расход, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
 
 ### `UnitEconomyCostMapping` — поля
 
