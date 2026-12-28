@@ -3,13 +3,13 @@ import { useCategoryTreeView } from '@/react/shared/category-tree/useCategoryTre
 import { BalanceStructureView } from './BalanceStructureView';
 import type { Article, BalanceStructurePageProps } from './structure.types';
 
-export function BalanceStructureWidget({ companyId, items, ...urls }: BalanceStructurePageProps): JSX.Element {
+export function BalanceStructureWidget({ companyId, items, moveUrl }: BalanceStructurePageProps): JSX.Element {
     const tree = useCategoryTreeView(items, `vf.balance-structure.open.${companyId}`);
     const [selected, select] = useState<Article | null>(null);
 
     return (
         <BalanceStructureView
-            {...urls}
+            moveUrl={moveUrl}
             total={items.length}
             tree={tree}
             selected={selected}

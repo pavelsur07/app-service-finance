@@ -32,7 +32,10 @@ final class BalanceControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $client->request('GET', '/balance/');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root] h1.page-title', 'Баланс');
+        self::assertSelectorTextSame('[data-balance-root] h1.page-title', 'Баланс');
+        self::assertSelectorTextSame('[data-balance-root] .vf-page-head__lead', 'Состояние на конец выбранной даты');
+        self::assertSelectorNotExists('nav[aria-label="Путь"] a');
+        self::assertSelectorExists('form.vf-card > .card-header > [data-balance-nav]');
         // Ленивый сид: компания без структуры получает её при первом открытии раздела.
         self::assertSame(34, (int) $em->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id = ?', [$company->getId()]));
     }

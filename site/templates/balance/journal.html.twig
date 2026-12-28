@@ -1,15 +1,19 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'Документы баланса' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Документы баланса</h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
         {% if permissions.prepare %}
             <div class="btn-list">
                 <a class="btn btn-primary" href="{{ path('balance_document_new') }}">Новый документ</a>
             </div>
         {% endif %}
     </div>
-    <form method="get" class="card vf-card mb-4"><div class="card-body">
+    <form method="get" class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
         <div class="mb-3">{% include 'partials/_period_presets.html.twig' with {from: '#journal-from', to: '#journal-to'} only %}</div>
         <div class="row g-3 align-items-end">
         <div class="col-12 col-sm-6 col-lg-3">

@@ -1,9 +1,14 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'Ведомость изменений' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Ведомость изменений</h1>
-    </div>{{ ui.period(from, to) }}
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
+    </div>
+    {% include 'balance/_period.html.twig' %}
     {% if not statement.accounting_started %}
         <div class="d-flex flex-wrap gap-3 mb-4">
             <div class="alert alert-info" role="status"><div><p class="mb-0">Учет не начат в выбранном периоде.</p></div></div>

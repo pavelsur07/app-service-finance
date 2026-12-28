@@ -8,19 +8,24 @@
       {label: 'Требуют внимания', href: path('y'), count: 3, warn: true},
   ]} %}
   Клиентские вкладки Bootstrap: pane: 'id-панели' вместо href.
-  Необязательно: class — доп. классы <ul> (например, card-header-tabs), label — доступное имя tablist.
+  Необязательно: class — доп. классы <ul> (например, card-header-tabs), label — доступное имя tablist,
+  phoneVisible — сколько вкладок-ссылок видно до 768px, включая активную; остальные там уходят в «Ещё».
 #}
 {% set max_visible = 6 %}
 {% set hasPanes = tabs|filter(t => t.pane is defined)|length > 0 %}
 {# Клиентские вкладки-панели в «Ещё» не уходят: пункт меню — ссылка, а не переключатель панели. #}
 {% set overflows = tabs|length > max_visible and not hasPanes %}
-{% set visible = overflows ? tabs|slice(0, max_visible - 1) : tabs %}
+{% set visible = overflows ? tabs|slice(0, max_visible - 1) : tabs|slice(0) %}
 {% set overflow = overflows ? tabs|slice(max_visible - 1) : [] %}
 {% set overflow_active = overflow|filter(t => t.active ?? false)|first %}
+{# Активная вкладка дальше лимита встаёт на телефоне на последнее видимое место. #}
+{% set phoneLimit = hasPanes ? visible|length : phoneVisible ?? visible|length %}
+{% set phoneKeep = visible|slice(phoneLimit)|filter(t => t.active ?? false)|length > 0 ? phoneLimit - 1 : phoneLimit %}
+{% set phoneMoved = visible|filter((t, i) => i >= phoneKeep and not (t.active ?? false)) %}
 <ul class="nav nav-tabs {{ class ?? '' }}"{% if hasPanes %} role="tablist"{% if label is defined %} aria-label="{{ label }}"{% endif %}{% endif %}>
     {% for tab in visible %}
         {% set active = tab.active ?? false %}
-        <li class="nav-item"{% if tab.pane is defined %} role="presentation"{% endif %}>
+        <li class="nav-item{{ phoneMoved[loop.index0] is defined ? ' d-none d-md-block' : '' }}"{% if tab.pane is defined %} role="presentation"{% endif %}>
             <a class="nav-link {{ active ? 'active' : '' }}"
                 {% if tab.pane is defined %}
                     id="tab-{{ tab.pane }}" href="#{{ tab.pane }}" data-bs-toggle="tab" role="tab" aria-controls="{{ tab.pane }}"
@@ -35,13 +40,16 @@
             </a>
         </li>
     {% endfor %}
-    {% if overflow|length > 0 %}
+    {% if overflow|length > 0 or phoneMoved|length > 0 %}
         {# Активная вкладка из «Ещё» показывает своё название на переключателе. #}
-        <li class="nav-item dropdown">
+        <li class="nav-item dropdown{{ overflow is empty ? ' d-md-none' : '' }}">
             <a class="nav-link dropdown-toggle {{ overflow_active ? 'active' : '' }}" href="#" data-bs-toggle="dropdown" role="button" aria-expanded="false">
                 {{ overflow_active ? overflow_active.label : 'Ещё' }}
             </a>
             <div class="dropdown-menu">
+                {% for tab in phoneMoved %}
+                    <a class="dropdown-item d-md-none" href="{{ tab.href }}">{{ tab.label }}</a>
+                {% endfor %}
                 {% for tab in overflow %}
                     <a class="dropdown-item {{ (tab.active ?? false) ? 'active' : '' }}" href="{{ tab.href }}"{% if tab.active ?? false %} aria-current="page"{% endif %}>{{ tab.label }}</a>
                 {% endfor %}

@@ -2,17 +2,21 @@
 {% import 'balance/_macros.html.twig' as ui %}
 {% form_theme form 'bootstrap_5_layout.html.twig' %}
 {% block balance_content %}
+    {% set title = document ? 'Черновик № ' ~ document.number : 'Новый документ' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">{{ document ? 'Черновик № ' ~ document.number : 'Новый документ' }}
-        </h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
     </div>
-    {% if document.target_preparation|default(null) %}
-        <section class="card vf-card mb-4"><div class="card-body">
+    {% set recalculated = document.target_preparation|default(null) %}
+    {% if recalculated %}
+        <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
             <p>Это корректировка до заданного остатка. Если учет изменился после расчета, обновите корректировку перед проведением.</p>
             <a class="btn btn-outline-secondary" href="{{ path('balance_account_target', {id: document.target_preparation.accountId, document: document.id}) }}">Обновить расчет остатка</a>
         </div></section>
     {% endif %}
-    <section class="card vf-card mb-4"><div class="card-body">{{ form_start(form) }}{{ form_errors(form) }}{{ form_row(form.kind) }}{{ form_row(form.date) }}{{ form_row(form.reason) }}
+    <section class="card vf-card mb-4">{% if not recalculated %}<div class="card-header">{% include 'balance/_nav.html.twig' %}</div>{% endif %}<div class="card-body">{{ form_start(form) }}{{ form_errors(form) }}{{ form_row(form.kind) }}{{ form_row(form.date) }}{{ form_row(form.reason) }}
         {% include 'balance/_document_lines.html.twig' %}
         {{ form_rest(form) }}
         <p>Черновик не меняет остатки. Сначала сохраните изменения, затем проведите документ.</p>

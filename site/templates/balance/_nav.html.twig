@@ -1,0 +1,8 @@
+{# Вкладки раздела «Баланс» — в .card-header первой карточки страницы; sections и balanceSection считает layout. #}
+{% set tabs = [] %}
+{% for tabRoute, label in sections %}
+    {% set tabs = tabs|merge([{label: label, href: path(tabRoute), active: tabRoute == balanceSection}]) %}
+{% endfor %}
+<nav aria-label="Разделы баланса" data-balance-nav>
+    {% include 'partials/_tabs.html.twig' with {tabs: tabs, class: 'card-header-tabs', phoneVisible: 3} only %}
+</nav>

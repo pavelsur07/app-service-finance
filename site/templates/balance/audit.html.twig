@@ -1,10 +1,14 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'История изменений' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">История изменений</h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-body">
+    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
         <div class="table-responsive"><table class="table table-vcenter vf-table">
             <thead>
                 <tr>

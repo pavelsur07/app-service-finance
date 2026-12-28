@@ -1,16 +1,20 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = item.name %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">{{ item.name }}
-            <span class="d-block text-secondary fs-5 fw-normal mt-1">{{ article ? 'Карточка статьи' : 'Карточка счета' }}</span>
-        </h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead">{{ article ? 'Карточка статьи' : 'Карточка счета' }}</p>
+        </div>
         {% if not article and permissions.prepare and not item.is_archived %}
             <div class="btn-list">
                 <a class="btn btn-outline-secondary" href="{{ path('balance_account_target', {id: item.id}) }}">Установить остаток</a>
             </div>
         {% endif %}
-    </div>{{ ui.period(from, to) }}
+    </div>
+    {% include 'balance/_period.html.twig' %}
     {% if not card.accounting_started %}
         <div class="d-flex flex-wrap gap-3 mb-4">
             <div class="alert alert-info" role="status"><div><p class="mb-0">Учет не начат в выбранном периоде.</p></div></div>

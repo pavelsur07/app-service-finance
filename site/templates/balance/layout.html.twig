@@ -3,7 +3,7 @@
 {% set app_breadcrumb = 'Управленческий баланс' %}
 {% set currency = book.currency|default('RUB') %}
 {% block title %}Управленческий баланс{% endblock %}
-{# Вкладки разделов (DS-Tabs): вложенные страницы подсвечивают свой раздел. #}
+{# Разделы и активный раздел — для вкладок (_nav) и пути (_path): вложенные страницы относятся к своему разделу. #}
 {% set route = app.request.attributes.get('_route') %}
 {% set balanceSection = {
     balance_index: 'balance_index',
@@ -19,19 +19,12 @@
 {% if route == 'balance_audit' %}
     {% set balanceSection = {article: 'balance_structure_index', account: 'balance_accounts', operation: 'balance_journal', period: 'balance_periods', book: 'balance_setup', access: 'balance_access'}[app.request.attributes.get('type')]|default('balance_index') %}
 {% endif %}
+{% set sections = {'balance_index': 'Баланс', 'balance_structure_index': 'Статьи', 'balance_accounts': 'Счета', 'balance_journal': 'Документы', 'balance_statement': 'Движения', 'balance_compare': 'Сравнение', 'balance_periods': 'Периоды'} %}
+{% if permissions.manage %}
+    {% set sections = sections|merge({'balance_setup': 'Настройка', 'balance_access': 'Права'}) %}
+{% endif %}
 {% block content %}
     <main class="vf-balance" data-balance-root>
-        {% set sections = {'balance_index': 'Баланс', 'balance_structure_index': 'Статьи', 'balance_accounts': 'Счета', 'balance_journal': 'Документы', 'balance_statement': 'Движения', 'balance_compare': 'Сравнение', 'balance_periods': 'Периоды'} %}
-        {% if permissions.manage %}
-            {% set sections = sections|merge({'balance_setup': 'Настройка', 'balance_access': 'Права'}) %}
-        {% endif %}
-        {% set tabs = [] %}
-        {% for tab_route, label in sections %}
-            {% set tabs = tabs|merge([{label: label, href: path(tab_route), active: tab_route == balanceSection}]) %}
-        {% endfor %}
-        <nav class="mb-4" aria-label="Разделы баланса" data-balance-nav>
-            {% include 'partials/_tabs.html.twig' with {tabs: tabs} only %}
-        </nav>
         {% block balance_content %}
         {% endblock %}
         {% include 'partials/_confirm_modal.html.twig' with {id: 'balance-confirm'} only %}

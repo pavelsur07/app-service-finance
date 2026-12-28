@@ -12,7 +12,23 @@
 {% endblock %}
 
 {% block balance_content %}
-    <div data-island="balance-structure" data-props="{{ props|json_encode|e('html_attr') }}">
-        <div class="card vf-ops-empty" role="status">Загрузка…</div>
+    {% set title = 'Статьи баланса' %}
+    <div class="vf-page-head">
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead">В активе и пассиве можно создать до четырёх уровней статей. Счета находятся в конечных статьях.</p>
+        </div>
+        {% if props.newUrl %}
+            <div class="btn-list vf-cat-actions">
+                <a class="btn btn-primary" href="{{ props.newUrl }}"><i class="ti ti-plus me-1" aria-hidden="true"></i>Создать статью</a>
+            </div>
+        {% endif %}
     </div>
+    <section class="card vf-card mb-4">
+        <div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+        <div data-island="balance-structure" data-props="{{ props|json_encode|e('html_attr') }}">
+            <div class="vf-ops-empty" role="status">Загрузка…</div>
+        </div>
+    </section>
 {% endblock %}

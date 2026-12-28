@@ -7,7 +7,6 @@ import { Modal } from '@/react/shared/ui/Modal';
 import type { Article } from './structure.types';
 
 interface BalanceStructureViewProps {
-    newUrl: string | null;
     moveUrl: string | null;
     total: number;
     tree: CategoryTreeView<Article>;
@@ -17,24 +16,14 @@ interface BalanceStructureViewProps {
 
 const archiveLabel = (item: Article): string => item.archived ? 'Вернуть из архива' : 'Архивировать';
 
-export function BalanceStructureView({ newUrl, moveUrl, total, tree, selected, onSelect }: BalanceStructureViewProps): JSX.Element {
+export function BalanceStructureView({ moveUrl, total, tree, selected, onSelect }: BalanceStructureViewProps): JSX.Element {
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <h1>Статьи баланса</h1>
-                    <p className="vf-ops-head__lead">В активе и пассиве можно создать до четырёх уровней статей. Счета находятся в конечных статьях.</p>
-                </div>
-                {newUrl && (
-                    <div className="btn-list vf-cat-actions">
-                        <a className="btn btn-primary" href={newUrl}><i className="ti ti-plus me-1" aria-hidden="true" />Создать статью</a>
-                    </div>
-                )}
-            </div>
             {total === 0 ? (
-                <div className="card vf-cat-empty">Структура ещё не создана.</div>
+                <div className="vf-ops-empty">Структура ещё не создана.</div>
             ) : (
                 <CategoryTreeCard
+                    embedded
                     tree={{ ...tree, busy: false }}
                     label="Статьи баланса"
                     columns={['Статья', 'Сторона', 'Назначение', 'Код', 'Уровень']}

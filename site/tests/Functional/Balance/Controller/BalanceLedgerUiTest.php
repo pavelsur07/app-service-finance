@@ -60,6 +60,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             '/balance/history/account/'.$asset => 'Счета',
             '/balance/history/article/'.$articleId => 'Статьи',
             '/balance/history/operation/'.$documentId => 'Документы',
+            '/balance/history/period/'.$documentId => 'Периоды',
+            '/balance/history/book/'.$documentId => 'Настройка',
+            '/balance/history/access/'.$documentId => 'Права',
         ] as $path => $section) {
             $client->request('GET', $path);
             self::assertResponseIsSuccessful($path);
@@ -67,6 +70,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             self::assertSelectorExists('main[data-balance-root]', $path);
             self::assertSelectorExists('#sidebar-menu.d-lg-flex:not(.d-flex)', $path);
             self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', $section, $path);
+            $this->assertSectionHead($client, $section, $path);
             if ('Документы' === $section) {
                 self::assertSelectorTextSame('#navbar-balance .active', 'Документы', $path);
             }
@@ -431,6 +435,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $location = $client->getResponse()->headers->get('Location');
         $client->followRedirect();
         self::assertResponseIsSuccessful();
+        // Первой идёт карточка пересчёта — вкладки в ней, а не в форме черновика.
+        $this->assertSectionHead($client, 'Документы', (string) $location);
+        self::assertSelectorTextContains('.card-header + .card-body', 'Обновить расчет остатка');
         $client->clickLink('Обновить расчет остатка');
         self::assertResponseIsSuccessful();
         self::assertInputValueSame('balance_target[target]', '100.00');
@@ -535,6 +542,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('main', 'Черновик для проверки доступа');
         self::assertSelectorNotExists('form[action$="/post"]');
+        $this->assertSectionHead($client, 'Документы', $location);
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/setup"]');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
         $client->request('GET', '/balance/documents/new');
@@ -592,7 +600,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
         // Девять разделов владельца: пять вкладок видны, остальные — в «Ещё».
         self::assertCount(5, $crawler->filter('[data-balance-nav] .nav-link:not(.dropdown-toggle)'));
-        self::assertSame(['Сравнение', 'Периоды', 'Настройка', 'Права'], $crawler->filter('[data-balance-nav] .dropdown-menu a')->each(static fn ($a): string => trim($a->text())));
+        self::assertSame(['Сравнение', 'Периоды', 'Настройка', 'Права'], $crawler->filter('[data-balance-nav] .dropdown-menu a:not(.d-md-none)')->each(static fn ($a): string => trim($a->text())));
 
         $client->request('GET', '/balance/accounts/'.$asset.'/card?from=2026-08-01&to=2026-08-31');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
@@ -607,6 +615,29 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame("98\u{00A0}500,00\u{00A0}₽", trim($crawler->filter('[data-balance-value]')->first()->text()));
         self::assertSelectorNotExists('[data-balance-value].text-danger');
         self::assertSelectorTextSame('[data-balance-explanation]', 'Актив и пассив равны');
+    }
+
+    public function testPhoneShowsThreeTabsIncludingTheActiveOne(): void
+    {
+        $client = static::createClient();
+        $this->loginOwner($client);
+        $this->configure($client);
+        foreach ([
+            '/balance/' => [['Баланс', 'Статьи', 'Счета'], ['Документы', 'Движения'], 'Ещё'],
+            '/balance/journal' => [['Баланс', 'Статьи', 'Документы'], ['Счета', 'Движения'], 'Ещё'],
+            '/balance/statement' => [['Баланс', 'Статьи', 'Движения'], ['Счета', 'Документы'], 'Ещё'],
+            '/balance/periods' => [['Баланс', 'Статьи', 'Счета'], ['Документы', 'Движения'], 'Периоды'],
+        ] as $path => [$visible, $moved, $toggle]) {
+            $crawler = $client->request('GET', $path);
+            self::assertResponseIsSuccessful($path);
+            $texts = static fn (string $selector): array => $crawler->filter('[data-balance-nav] '.$selector)->each(static fn ($node): string => trim($node->text()));
+            self::assertSame($visible, $texts('.nav-item:not(.d-none):not(.dropdown) .nav-link'), $path);
+            // Скрытые на телефоне вкладки есть в «Ещё» и только там.
+            self::assertSame($moved, $texts('.nav-item.d-none.d-md-block .nav-link'), $path);
+            self::assertSame($moved, $texts('.dropdown-menu a.d-md-none'), $path);
+            self::assertSame([$toggle], $texts('.dropdown-toggle'), $path);
+            self::assertCount(1, $crawler->filter('[data-balance-nav] [aria-current="page"]'), $path);
+        }
     }
 
     public function testMismatchIsRedToTheKopeckWithExplanation(): void
@@ -629,6 +660,37 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertStringContainsString('border-danger', (string) $kpi->attr('class'));
         self::assertSame("0,40\u{00A0}₽", trim($kpi->filter('[data-balance-value].text-danger')->text()));
         self::assertStringContainsString("Актив больше пассива на 0,40\u{00A0}₽", $kpi->filter('[data-balance-explanation].text-danger')->text());
+    }
+
+    /** Путь → заголовок → карточка с вкладками в шапке; вложенная страница ссылается на свой раздел. */
+    private function assertSectionHead(KernelBrowser $client, string $section, string $path): void
+    {
+        $root = $client->getCrawler()->filter('[data-balance-root]');
+        self::assertCount(1, $root->filter('[data-balance-nav]'), $path);
+        self::assertCount(1, $root->filter('.vf-card > .card-header > [data-balance-nav] > .card-header-tabs'), $path);
+        self::assertCount(1, $root->filter('h1'), $path);
+        self::assertCount(1, $root->filterXPath('//h1[contains(@class, "page-title")]/following::nav[@data-balance-nav]'), $path);
+        self::assertCount(1, $root->filterXPath('//nav[@aria-label="Путь"]/following::h1'), $path);
+        self::assertCount(0, $root->filter('.card .card'), $path);
+        // Отрицательный отступ .row сразу под шапкой накрывает низ вкладок и съедает клики.
+        self::assertCount(0, $root->filter('.card-header + .row'), $path);
+
+        $sections = [
+            'Баланс' => '/balance/', 'Статьи' => '/balance/structure/', 'Счета' => '/balance/accounts', 'Документы' => '/balance/journal',
+            'Движения' => '/balance/statement', 'Сравнение' => '/balance/compare', 'Периоды' => '/balance/periods',
+            'Настройка' => '/balance/setup', 'Права' => '/balance/access',
+        ];
+        $expected = [];
+        if ('/balance/' !== $path) {
+            $expected[] = '/balance/';
+        }
+        if ($path !== $sections[$section]) {
+            $expected[] = $sections[$section];
+        }
+        self::assertSame($expected, $root->filter('nav[aria-label="Путь"] a')->each(static fn ($a): ?string => $a->attr('href')), $path);
+        $current = $root->filter('nav[aria-label="Путь"] [aria-current="page"]');
+        self::assertCount(1, $current, $path);
+        self::assertStringStartsWith($current->text(), $root->filter('h1')->text(), $path);
     }
 
     /**

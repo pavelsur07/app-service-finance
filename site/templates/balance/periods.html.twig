@@ -2,10 +2,14 @@
 {% import 'balance/_macros.html.twig' as ui %}
 {% form_theme form 'bootstrap_5_layout.html.twig' %}
 {% block balance_content %}
+    {% set title = 'Учетные периоды' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Учетные периоды</h1>
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-body">
+    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
         <p>Месяцы закрываются последовательно после их окончания. Черновики не входят в суммы. Переоткрыть можно только последний закрытый месяц.</p>
         {% if permissions.manage_periods or permissions.reopen_periods %}
             {{ form_start(form) }}{{ form_widget(form) }}

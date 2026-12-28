@@ -1,9 +1,14 @@
 {% extends 'balance/layout.html.twig' %}
 {% import 'balance/_macros.html.twig' as ui %}
 {% block balance_content %}
+    {% set title = 'Сравнение двух дат' %}
     <div class="vf-page-head">
-        <h1 class="page-title d-block">Сравнение двух дат</h1>
-    </div>{{ ui.period(from, to, true) }}
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+        </div>
+    </div>
+    {% include 'balance/_period.html.twig' with {twoDates: true} %}
     {% if not comparison.before.initialized or not comparison.after.initialized %}
         <div class="d-flex flex-wrap gap-3 mb-4">
             <div class="alert alert-info" role="status"><div><p class="mb-0">На одной из выбранных дат учет еще не начат.</p></div></div>
