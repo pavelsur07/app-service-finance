@@ -690,7 +690,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame($expected, $root->filter('nav[aria-label="Путь"] a')->each(static fn ($a): ?string => $a->attr('href')), $path);
         $current = $root->filter('nav[aria-label="Путь"] [aria-current="page"]');
         self::assertCount(1, $current, $path);
-        self::assertStringStartsWith($current->text(), $root->filter('h1')->text(), $path);
+        self::assertSame($root->filter('h1')->text(), $current->text(), $path);
     }
 
     /**
