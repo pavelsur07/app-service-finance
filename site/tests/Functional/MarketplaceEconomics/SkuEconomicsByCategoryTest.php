@@ -228,6 +228,10 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         $perUnit = static fn (array $metrics): array => [$metrics['cost_price_per_unit'], $metrics['logistics_per_unit'], $metrics['cac_per_unit'], $metrics['average_check']];
         $byCategory = $this->api($client, self::PERIOD + ['group' => 'category']);
         self::assertSame([$category, null], array_column($byCategory['groups'], 'id'));
+        self::assertSame(6, $byCategory['groups'][0]['metrics']['cost_price_sold_pct']);
+        self::assertSame(4.8, $byCategory['total']['cost_price_sold_pct']);
+        $sorted = $this->api($client, self::PERIOD + ['sort' => 'costPriceSoldPct', 'dir' => 'desc']);
+        self::assertSame(6, $sorted['rows'][0]['metrics']['cost_price_sold_pct']);
         self::assertSame(['60.00', '15.00', '9.00', '1000.00'], $perUnit($byCategory['groups'][0]['metrics']));
         self::assertSame('833.33', $byCategory['total']['average_check']);
 
@@ -277,6 +281,11 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             ['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', 'Возврат себестоимости: самовыкупы, ₽', 'Себестоимость']);
         self::assertEquals($cost[3], $cost[0] + $cost[1] + $cost[2], 'части себестоимости в сумме дают итог');
         self::assertLessThan(0, $cost[0]);
+        $share = array_search('Себес. %', $rows[1], true);
+        self::assertIsInt($share);
+        self::assertSame('Себестоимость продаж, ₽', $rows[1][$share - 1]);
+        self::assertSame(4.8, $last[$share]);
+        self::assertSame('—', $returnedRows[0][$share]);
         foreach (['Себест./ед., ₽' => 40, 'Логист./ед., ₽' => 10, 'CAC/ед., ₽' => 6, 'Ср. чек, ₽' => 833.33] as $header => $expected) {
             $index = array_search($header, $rows[1], true);
             self::assertIsInt($index);

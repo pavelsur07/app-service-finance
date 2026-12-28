@@ -13,6 +13,7 @@ use App\Shared\Domain\ValueObject\Money;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
+use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
@@ -56,7 +57,7 @@ final readonly class SkuEconomicsXlsxExporter
             if ($allocated) {
                 array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
             }
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, ...self::costPriceHeaders($selfBuyouts), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, ...self::costPriceHeaders($selfBuyouts, withShare: true), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
                 ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'] : [])]));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
@@ -130,14 +131,18 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @return list<string> из чего сложилась «Себестоимость»: в сумме колонки дают её */
-    private static function costPriceHeaders(bool $selfBuyouts): array
+    private static function costPriceHeaders(bool $selfBuyouts, bool $withShare = false): array
     {
-        return ['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];
+        return ['Себестоимость продаж, ₽', ...($withShare ? ['Себес. %'] : []), 'Возврат себестоимости: возвраты, ₽', ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];
     }
 
-    private function addCostPrice(Row $row, SkuMetrics $metrics, bool $selfBuyouts): void
+    private function addCostPrice(Row $row, SkuMetrics $metrics, bool $selfBuyouts, bool $withShare = false): void
     {
-        foreach ([$metrics->costPriceSold(), $metrics->costPriceReturns, ...($selfBuyouts ? [$metrics->costPriceSelfBuyout] : [])] as $minor) {
+        $row->addCell(Cell::fromValue($metrics->costPriceSold() / 100));
+        if ($withShare) {
+            $row->addCell(Cell::fromValue($metrics->costPriceSoldPct() ?? '—', (new Style())->setFormat('0.00')));
+        }
+        foreach ([$metrics->costPriceReturns, ...($selfBuyouts ? [$metrics->costPriceSelfBuyout] : [])] as $minor) {
             $row->addCell(Cell::fromValue($minor / 100));
         }
     }
@@ -164,7 +169,7 @@ final readonly class SkuEconomicsXlsxExporter
             $row->addCell(Cell::fromValue(null === $full ? null : $full / 100));
             $row->addCell(Cell::fromValue($metrics->roi()));
         }
-        $this->addCostPrice($row, $metrics, $selfBuyouts);
+        $this->addCostPrice($row, $metrics, $selfBuyouts, withShare: true);
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }
