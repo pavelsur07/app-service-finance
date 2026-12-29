@@ -7,10 +7,12 @@ namespace App\Tests\Functional\Cash\Api;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Message\EnqueueCashAutoRuleRun;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
@@ -22,6 +24,7 @@ use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Db\DbReset;
 use App\Tests\Support\Kernel\WebTestCaseBase;
@@ -88,6 +91,21 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         self::assertSame('validation_failed', $this->decode($client)['error']['code']);
     }
 
+    /** Форма `diff`, которую разбирает auditChanges.ts: сущность в журнале — `{}`, из API приходит как `[]`. */
+    public function testAuditKeepsShapeOfRelationChanges(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9416);
+        $this->em()->persist(new AuditLog((string) $company->getId(), CashTransaction::class, Uuid::uuid7()->toString(), AuditLogAction::UPDATE, ['moneyAccount' => [null, $account]]));
+        $this->em()->flush();
+        $this->em()->clear();
+        $this->login($client, $owner, $company);
+
+        $client->request('GET', '/api/cash/transactions/audit');
+
+        self::assertSame(['moneyAccount' => [null, []]], $this->decode($client)['items'][0]['diff']);
+    }
+
     public function testDeletedShowsOwnDeletedRowsAndTransferLegs(): void
     {
         $client = static::createClient();
@@ -97,7 +115,10 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         $this->tx($foreign, $foreignAccount)->markDeleted(null);
         $category = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($company)->withName('Аренда')->build();
         $this->em()->persist($category);
-        $deleted = $this->tx($company, $account)->setCashflowCategory($category)->setDescription('Оплата офиса');
+        $counterparty = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid7()->toString())->withCompany($company)->withName('Арендодатель')->build();
+        $this->em()->persist($counterparty);
+        $deleted = $this->tx($company, $account)->setCounterparty($counterparty)->setDescription('Оплата офиса');
+        $deleted->replaceSplits([new CashTransactionSplit($deleted, $category, '1000.00', CashTransactionSplitSource::MANUAL)]);
         $deleted->markDeleted((string) $owner->getId());
         $source = $this->tx($company, $account, transfer: true);
         $cash = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid7()->toString())->forCompany($company)->withName('Касса')->build();
@@ -120,6 +141,8 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         self::assertSame('1000.00', $row['amount']);
         self::assertSame('OUTFLOW', $row['direction']);
         self::assertSame($account->getName(), $row['account']);
+        self::assertSame(['Аренда'], $row['categories']);
+        self::assertSame('Арендодатель', $row['counterparty']);
         self::assertSame('Оплата офиса', $row['description']);
         self::assertNull($row['transfer_id']);
         self::assertNotNull($row['deleted_at']);
@@ -150,7 +173,13 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         for ($i = 0; $i < 5; ++$i) {
             $own = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid7()->toString())->forCompany($company)->withName('Счёт '.$i)->build();
             $this->em()->persist($own);
-            $this->tx($company, $own)->markDeleted(null);
+            $counterparty = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid7()->toString())->withCompany($company)->build();
+            $category = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($company)->withName('Статья '.$i)->build();
+            $this->em()->persist($counterparty);
+            $this->em()->persist($category);
+            $tx = $this->tx($company, $own)->setCounterparty($counterparty);
+            $tx->replaceSplits([new CashTransactionSplit($tx, $category, '1000.00', CashTransactionSplitSource::MANUAL)]);
+            $tx->markDeleted(null);
         }
         $this->em()->flush();
 
@@ -245,6 +274,7 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
             [['from' => '2026-12-31', 'to' => '2026-12-01'], 'validation_failed'],
             [['from' => '2024-01-01', 'to' => '2026-12-01'], 'validation_failed'],
             [['mode' => 'force'], 'validation_failed'],
+            [['accounts' => null], 'validation_failed'],
             [['accounts' => ['не-uuid']], 'validation_failed'],
             [['accounts' => [(string) $foreignAccount->getId()]], 'domain_rule_violated'],
             [['rules' => [Uuid::uuid7()->toString()]], 'domain_rule_violated'],
@@ -252,6 +282,12 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
             $this->call($client, 'POST', self::RUNS, array_replace($this->filter(), $change));
             self::assertResponseStatusCodeSame(422, json_encode($change, \JSON_THROW_ON_ERROR));
             self::assertSame($code, $this->decode($client)['error']['code']);
+        }
+        // Пустой список — «все»: пропущенное поле не должно молча расширять выборку.
+        foreach (['accounts', 'rules'] as $field) {
+            $this->call($client, 'POST', self::RUNS, array_diff_key($this->filter(), [$field => true]));
+            self::assertResponseStatusCodeSame(422, $field);
+            self::assertSame('validation_failed', $this->decode($client)['error']['code']);
         }
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_auto_rule_run WHERE company_id = ?', [$company->getId()]));
         $client->request('GET', self::RUNS.'/'.Uuid::uuid7()->toString());

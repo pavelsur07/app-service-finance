@@ -42,7 +42,7 @@ export function AuditPage(): JSX.Element {
     const list = usePagedList<AuditList>(API_URLS.audit);
 
     return (
-        <PageShell tab="audit" title="История" lead="Кто и когда создавал, менял, удалял и восстанавливал операции.">
+        <PageShell tab="audit" title="История" lead="Журнал изменений операций: что изменилось, когда и кем.">
             <PagedTable
                 list={list}
                 loadingLabel="Загружаю историю"

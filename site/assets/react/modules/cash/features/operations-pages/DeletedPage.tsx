@@ -22,7 +22,7 @@ interface RowProps {
     onRestore: () => void;
 }
 
-function DeletedRow({ item, allRub, canWrite, busy, onRestore }: RowProps): JSX.Element {
+export function DeletedRow({ item, allRub, canWrite, busy, onRestore }: RowProps): JSX.Element {
     const inflow = item.direction === 'INFLOW';
 
     return (
@@ -60,14 +60,13 @@ export function DeletedPage({ csrfToken, canWrite }: BasePageProps): JSX.Element
         setBusy(true);
         setNotice(null);
         api.restore([item.id]).then(
-            ({ restored }) => {
-                setNotice(restored > 0
-                    ? { variant: 'success', text: 'Операция восстановлена.' }
-                    : { variant: 'warning', text: 'Операция уже восстановлена или недоступна.' });
-                list.resource.reload();
-            },
+            () => setNotice({ variant: 'success', text: 'Операция восстановлена.' }),
             (e: unknown) => setNotice({ variant: 'danger', text: errorText(e) }),
-        ).finally(() => setBusy(false));
+        ).finally(() => {
+            setBusy(false);
+            // И после отказа: операцию могли восстановить в другой вкладке.
+            list.resource.reload();
+        });
     };
     const allRub = (data: DeletedList): boolean => data.items.every((item) => item.currency === 'RUB');
 

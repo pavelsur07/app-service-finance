@@ -1,4 +1,6 @@
+import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { dateTimeRu } from './format';
+import { directionLabel } from './runLabels';
 
 export interface AuditChange {
     label: string;
@@ -7,6 +9,7 @@ export interface AuditChange {
 
 const FIELDS: Readonly<Record<string, string>> = {
     moneyAccount: 'Счёт',
+    moneyAccountId: 'Счёт',
     counterparty: 'Контрагент',
     cashflowCategory: 'Статья ДДС',
     projectDirection: 'Проект',
@@ -34,7 +37,7 @@ const HIDDEN: ReadonlySet<string> = new Set(['updatedAt', 'deletedBy']);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+const isEmpty = (value: unknown): boolean => value === null || value === undefined || value === '';
 
 /** Значение для показа; `null` — показать нечего: ссылка на запись, снимок. */
 function shown(value: unknown): string | null {
@@ -47,8 +50,12 @@ function shown(value: unknown): string | null {
     if (typeof value === 'number') {
         return String(value);
     }
+    if (value === 'INFLOW' || value === 'OUTFLOW') {
+        return directionLabel(value);
+    }
     if (typeof value === 'string') {
-        return UUID.test(value) ? null : value;
+        // Не дата — formatDateRu вернёт строку как есть.
+        return UUID.test(value) ? null : formatDateRu(value);
     }
 
     return isRecord(value) && typeof value.date === 'string' ? dateTimeRu(value.date).replace(' 00:00', '') : null;
@@ -82,7 +89,9 @@ export function auditChanges(diff: Record<string, unknown> | null): AuditChange[
     for (const [field, change] of Object.entries(isRecord(diff.changes) ? diff.changes : diff)) {
         const values = HIDDEN.has(field) ? null : pair(change);
         if (values !== null) {
-            changes.push({ label: FIELDS[field] ?? field, text: describePair(values[0], values[1]) });
+            // Пустой список — «ничего» только у разбивки. У ссылки `[]` — это запись: сущность легла в журнал как `{}`.
+            const [before, after] = field === 'splits' ? values.map((value) => Array.isArray(value) && value.length === 0 ? null : value) : values;
+            changes.push({ label: FIELDS[field] ?? field, text: describePair(before, after) });
         }
     }
 

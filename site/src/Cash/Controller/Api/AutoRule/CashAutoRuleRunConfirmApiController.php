@@ -41,7 +41,7 @@ final class CashAutoRuleRunConfirmApiController extends AbstractController
     #[OA\Response(response: 204, description: 'Запуск подтверждён и отправлен в очередь')]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
     #[OA\Response(response: 422, description: 'Предпросмотр недоступен, пуст или не подтверждена замена: {error: {code: domain_rule_violated, message}}')]
-    #[OA\Response(response: 503, description: 'Очередь недоступна, запуск не подтверждён: auto_rule_run_dispatch_failed')]
+    #[OA\Response(response: 503, description: 'Очередь недоступна, состояние запуска не меняется: auto_rule_run_dispatch_failed')]
     public function __invoke(string $id, #[MapRequestPayload(validationFailedStatusCode: 422)] CashAutoRuleRunConfirmRequest $request): Response
     {
         $companyId = (string) $this->companyService->getActiveCompany()->getId();

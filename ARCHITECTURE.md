@@ -1958,7 +1958,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `GET /api/cash/auto-rule-runs` | `FINANCE_READ` | `{items:[{id, confirmed_at}]}` — последние 20 подтверждённых запусков |
 | `POST /api/cash/auto-rule-runs` | `FINANCE_WRITE` | `{from, to, mode, accounts, rules}` → 201 `{id}`; сохраняет предпросмотр, операции не меняет. Период до 366 дней |
 | `GET /api/cash/auto-rule-runs/{id}?page` | `FINANCE_READ` | `CashAutoRuleRunResponse`: выборка, итоги, причины, операции по 50 (номер за концом — последняя страница). Неподтверждённый предпросмотр — только автору, иначе 404 |
-| `POST /api/cash/auto-rule-runs/{id}/confirm` | `FINANCE_WRITE` | `{confirm_replace}` → 204; только автор, повтор досылает ожидающие. Очередь недоступна — 503 `auto_rule_run_dispatch_failed`, запуск не подтверждён |
+| `POST /api/cash/auto-rule-runs/{id}/confirm` | `FINANCE_WRITE` | `{confirm_replace}` → 204; только автор, повтор досылает ожидающие. Очередь недоступна — 503 `auto_rule_run_dispatch_failed`, состояние запуска не меняется |
 
 - Вкладки `/cash/transactions/audit`, `/finance/cash-transactions/deleted` и `/finance/cash-transactions/auto-rule-apply` — оболочки
   острова `cash-operations-pages` (Twig `cash/transaction/operations_island.html.twig`, Vite entry `cash_operations_pages`, страница —

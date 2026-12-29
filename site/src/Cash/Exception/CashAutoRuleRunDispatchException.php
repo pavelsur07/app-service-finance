@@ -6,7 +6,7 @@ namespace App\Cash\Exception;
 
 use App\Shared\Domain\Exception\UserFacingException;
 
-/** Очередь недоступна: запуск остался неподтверждённым, отправку можно повторить. */
+/** Очередь недоступна: состояние запуска прежнее, отправку можно повторить. */
 final class CashAutoRuleRunDispatchException extends \RuntimeException implements CashApiExceptionInterface, UserFacingException
 {
     public function __construct(?\Throwable $previous = null)

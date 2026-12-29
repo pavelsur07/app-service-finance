@@ -18,10 +18,20 @@ describe('auditChanges', () => {
     });
 
     it('ссылки без названий — только что произошло', () => {
-        expect(auditChanges({ counterparty: [null, {}], cashflowCategory: [{}, null], responsibilityCenterId: [A, A.replace('01a2', '01a3')] })).toEqual([
+        // Сущность в журнале записана как `{}`, а API после разбора JSON отдаёт `[]`.
+        expect(auditChanges({ counterparty: [null, []], cashflowCategory: [[], null], projectDirection: [[], []], responsibilityCenterId: [A, A.replace('01a2', '01a3')] })).toEqual([
             { label: 'Контрагент', text: 'задано' },
             { label: 'Статья ДДС', text: 'снято' },
+            { label: 'Проект', text: 'изменено' },
             { label: 'ЦФО', text: 'изменено' },
+        ]);
+    });
+
+    it('правка перевода: счёт по id, дата строкой, направление словами', () => {
+        expect(auditChanges({ moneyAccountId: [A, A.replace('01a2', '01a3')], occurredAt: ['2026-12-01', '2026-12-02'], direction: ['INFLOW', 'OUTFLOW'] })).toEqual([
+            { label: 'Счёт', text: 'изменено' },
+            { label: 'Дата операции', text: '01.12.2026 → 02.12.2026' },
+            { label: 'Направление', text: 'Приток → Отток' },
         ]);
     });
 
@@ -35,6 +45,7 @@ describe('auditChanges', () => {
 
     it('разбивка и сопоставление с планом', () => {
         expect(auditChanges({ splits: [[], [{ amount: '1.00' }]] })).toEqual([{ label: 'Разбивка по статьям', text: 'задано' }]);
+        expect(auditChanges({ splits: [[{ amount: '1.00' }], []] })).toEqual([{ label: 'Разбивка по статьям', text: 'снято' }]);
         expect(auditChanges({ paymentPlanMatch: { before: null, after: A }, paymentPlanStatus: ['APPROVED', 'PAID'] })).toEqual([
             { label: 'Плановый платёж', text: 'задано' },
             { label: 'Статус планового платежа', text: 'APPROVED → PAID' },

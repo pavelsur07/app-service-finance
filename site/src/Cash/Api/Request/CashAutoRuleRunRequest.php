@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
-/** Выборка пересчёта автоправил (POST /api/cash/auto-rule-runs). */
+/** Выборка пересчёта автоправил (POST /api/cash/auto-rule-runs). Все поля обязательны: пустой список значит «все». */
 #[OA\Schema(schema: 'CashAutoRuleRunRequest', required: ['from', 'to', 'mode', 'accounts', 'rules'], properties: [
     new OA\Property(property: 'from', type: 'string', format: 'date'),
     new OA\Property(property: 'to', description: 'Включительно, период до 366 дней', type: 'string', format: 'date'),
@@ -26,14 +26,14 @@ final readonly class CashAutoRuleRunRequest
      * @param list<string> $rules
      */
     public function __construct(
-        public string $from = '',
-        public string $to = '',
+        public string $from,
+        public string $to,
         #[Assert\Choice(callback: 'modes', message: 'Выберите режим применения автоправил.')]
-        public string $mode = '',
+        public string $mode,
         #[Assert\All([new Assert\NotBlank(), new Assert\Uuid(strict: false)])]
-        public array $accounts = [],
+        public array $accounts,
         #[Assert\All([new Assert\NotBlank(), new Assert\Uuid(strict: false)])]
-        public array $rules = [],
+        public array $rules,
     ) {
     }
 

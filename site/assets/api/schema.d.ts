@@ -3538,31 +3538,18 @@ export interface components {
             confirm_replace: boolean;
         };
         CashAutoRuleRunRequest: {
-            /**
-             * Format: date
-             * @default
-             */
+            /** Format: date */
             from: string;
             /**
              * Format: date
              * @description Включительно, период до 366 дней
-             * @default
              */
             to: string;
-            /**
-             * @default
-             * @enum {string}
-             */
+            /** @enum {string} */
             mode: "safe" | "replace_auto_assigned";
-            /**
-             * @description Пусто — все счета
-             * @default []
-             */
+            /** @description Пусто — все счета */
             accounts: string[];
-            /**
-             * @description Пусто — все активные правила
-             * @default []
-             */
+            /** @description Пусто — все активные правила */
             rules: string[];
         };
         CashPageRequest: {
@@ -9181,7 +9168,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Очередь недоступна, запуск не подтверждён: auto_rule_run_dispatch_failed */
+            /** @description Очередь недоступна, состояние запуска не меняется: auto_rule_run_dispatch_failed */
             503: {
                 headers: {
                     [name: string]: unknown;

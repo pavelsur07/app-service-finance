@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { navClick } from '@/react/shared/lib/navClick';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
@@ -15,6 +15,7 @@ import { PageShell } from './PageShell';
 import { RunForm } from './RunForm';
 import { RunResult } from './RunResult';
 import type { AutoRuleApplyPageProps } from './types';
+import { useActive } from './useActive';
 
 type Key = 'run' | 'edit' | 'page';
 /** `run` — предпросмотр или итог запуска, `edit` — форма с его выборкой, без них — новая выборка. */
@@ -34,16 +35,19 @@ interface RunPanelProps {
 function RunPanel({ runId, page, csrfToken, hrefFor, navigate, onNotice, onConfirmed }: RunPanelProps): JSX.Element {
     const resource = useResource<AutoRuleRun>(API_URLS.run(runId, page));
     const [busy, setBusy] = useState(false);
+    const active = useActive();
     const confirm = (confirmReplace: boolean): void => {
         setBusy(true);
         onNotice(null);
         confirmRun(runId, confirmReplace, csrfToken).then(
             () => {
-                onNotice({ variant: 'success', text: 'Запуск подтверждён.' });
                 onConfirmed();
-                resource.reload();
+                if (active()) {
+                    onNotice({ variant: 'success', text: 'Запуск подтверждён.' });
+                    resource.reload();
+                }
             },
-            (e: unknown) => onNotice({ variant: 'danger', text: errorText(e) }),
+            (e: unknown) => active() && onNotice({ variant: 'danger', text: errorText(e) }),
         ).finally(() => setBusy(false));
     };
 
@@ -82,6 +86,8 @@ export function AutoRuleApplyPage({ accounts, rules, defaultPeriod, csrfToken, c
     const { state, navigate, hrefFor } = useUrlState(codec.read, codec.toSearch);
     const recent = useResource<RecentRuns>(API_URLS.runs);
     const [notice, setNotice] = useState<Notice | null>(null);
+    // Уведомление относится к своему запуску: «Назад» браузера его убирает.
+    useEffect(() => setNotice(null), [state.run, state.edit]);
     const go = (next: Params<Key>): void => {
         setNotice(null);
         navigate(next);
