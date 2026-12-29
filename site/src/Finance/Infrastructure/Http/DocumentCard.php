@@ -84,12 +84,14 @@ final readonly class DocumentCard
             $document->getCounterparty()?->getId(),
             ...array_map(static fn (DocumentOperation $operation): ?string => $operation->getCounterparty()?->getId(), $operations),
         ]));
+        $active = array_column($this->centers->getActiveChoices($companyId), null, 'id');
         $centers = [];
         foreach (self::ids([
             $document->getResponsibilityCenterId(),
             ...array_map(static fn (DocumentOperation $operation): ?string => $operation->getResponsibilityCenterId(), $operations),
         ]) as $id) {
-            $center = $this->centers->findByIdAndCompany($id, $companyId);
+            // Действующие загружены одним запросом; по одному читается только архивный.
+            $center = $active[$id] ?? $this->centers->findByIdAndCompany($id, $companyId);
             if (null !== $center) {
                 $centers[$id] = ['id' => $id, 'name' => \sprintf('%s [%s]', $center->name, $center->code)];
             }

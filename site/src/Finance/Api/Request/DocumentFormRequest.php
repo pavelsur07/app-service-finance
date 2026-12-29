@@ -50,8 +50,10 @@ final readonly class DocumentFormRequest
         public ?string $description,
         #[Assert\Valid]
         public array $operations,
-        #[Assert\Uuid(message: 'Неверный ключ повтора.')]
+        #[Assert\NotBlank(allowNull: true, message: 'Неверный ключ повтора.')]
+        #[Assert\Uuid(message: 'Неверный ключ повтора.', versions: [Assert\Uuid::V7_MONOTONIC])]
         public ?string $idempotencyKey = null,
+        #[Assert\NotBlank(allowNull: true, message: 'Неверный исходный документ.')]
         #[Assert\Uuid(message: 'Неверный исходный документ.')]
         public ?string $sourceId = null,
         public ?string $version = null,

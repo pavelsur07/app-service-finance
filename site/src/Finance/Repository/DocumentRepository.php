@@ -418,7 +418,7 @@ class DocumentRepository extends ServiceEntityRepository
     }
 
     /**
-     * Сохранённое состояние документа компании, от которого зависит регистр ОПиУ: строка документа
+     * Сохранённое состояние полей документа, которые меняет ручная правка: строка документа
      * под `FOR UPDATE` и его операции. Правка из формы сверяет с ним то, что загрузила форма, —
      * параллельная правка того же документа не перезаписывается молча.
      *
@@ -429,14 +429,17 @@ class DocumentRepository extends ServiceEntityRepository
      *     deleted: bool,
      *     projectDirectionId: ?string,
      *     responsibilityCenterId: ?string,
-     *     operations: array<string, array{amount: string, categoryId: ?string, projectDirectionId: ?string, responsibilityCenterId: ?string}>
+     *     number: ?string,
+     *     description: ?string,
+     *     counterpartyId: ?string,
+     *     operations: array<string, array{amount: string, categoryId: ?string, projectDirectionId: ?string, responsibilityCenterId: ?string, comment: ?string}>
      * }|null
      */
-    public function lockStoredRegisterState(string $documentId, string $companyId): ?array
+    public function lockStoredState(string $documentId, string $companyId): ?array
     {
         $connection = $this->getEntityManager()->getConnection();
         $row = $connection->fetchAssociative(
-            'SELECT date, status, type, deleted_at, project_direction_id, responsibility_center_id FROM documents WHERE id = :id AND company_id = :company_id FOR UPDATE',
+            'SELECT date, status, type, deleted_at, project_direction_id, responsibility_center_id, number, description, counterparty_id FROM documents WHERE id = :id AND company_id = :company_id FOR UPDATE',
             ['id' => $documentId, 'company_id' => $companyId],
         );
         if (false === $row) {
@@ -445,7 +448,7 @@ class DocumentRepository extends ServiceEntityRepository
 
         $operations = [];
         foreach ($connection->fetchAllAssociative(
-            'SELECT id, amount, category_id, project_direction_id, responsibility_center_id FROM document_operations WHERE document_id = :id',
+            'SELECT id, amount, category_id, project_direction_id, responsibility_center_id, comment FROM document_operations WHERE document_id = :id',
             ['id' => $documentId],
         ) as $operation) {
             $operations[(string) $operation['id']] = [
@@ -453,6 +456,7 @@ class DocumentRepository extends ServiceEntityRepository
                 'categoryId' => null !== $operation['category_id'] ? (string) $operation['category_id'] : null,
                 'projectDirectionId' => null !== $operation['project_direction_id'] ? (string) $operation['project_direction_id'] : null,
                 'responsibilityCenterId' => null !== $operation['responsibility_center_id'] ? (string) $operation['responsibility_center_id'] : null,
+                'comment' => null !== $operation['comment'] ? (string) $operation['comment'] : null,
             ];
         }
 
@@ -463,6 +467,9 @@ class DocumentRepository extends ServiceEntityRepository
             'deleted' => null !== $row['deleted_at'],
             'projectDirectionId' => null !== $row['project_direction_id'] ? (string) $row['project_direction_id'] : null,
             'responsibilityCenterId' => null !== $row['responsibility_center_id'] ? (string) $row['responsibility_center_id'] : null,
+            'number' => null !== $row['number'] ? (string) $row['number'] : null,
+            'description' => null !== $row['description'] ? (string) $row['description'] : null,
+            'counterpartyId' => null !== $row['counterparty_id'] ? (string) $row['counterparty_id'] : null,
             'operations' => $operations,
         ];
     }

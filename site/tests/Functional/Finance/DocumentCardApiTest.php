@@ -157,6 +157,10 @@ final class DocumentCardApiTest extends WebTestCaseBase
     public function testCreateRequiresKey(): void
     {
         $this->send('POST', '', $this->body(), 422);
+        foreach (['', 'abc', Uuid::uuid4()->toString()] as $key) {
+            self::assertSame(['idempotencyKey'], array_keys($this->send('POST', '', $this->body(['idempotencyKey' => $key]), 422)['error']['fields']));
+        }
+        self::assertSame(['sourceId'], array_keys($this->send('POST', '', $this->body(['idempotencyKey' => Uuid::uuid7()->toString(), 'sourceId' => '']), 422)['error']['fields']));
         self::assertSame(0, $this->countDocuments());
     }
 
