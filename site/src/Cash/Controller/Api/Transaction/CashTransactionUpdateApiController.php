@@ -47,7 +47,7 @@ final class CashTransactionUpdateApiController extends AbstractController
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
     #[OA\Response(response: 404, description: 'Нет такой операции у компании')]
     #[OA\Response(response: 422, description: 'validation_failed — ошибки полей в fields; cash_transaction_multi_split — у операции несколько строк разбивки, сумму и статью менять нельзя; domain_rule_violated — перевод, удалённая операция, закрытый период, пара проекта и ЦФО')]
-    public function __invoke(string $id, #[MapRequestPayload(validationFailedStatusCode: 422)] CashTransactionFormRequest $request): Response
+    public function __invoke(string $id, #[MapRequestPayload(serializationContext: CashTransactionFormRequest::REQUIRE_ALL, validationFailedStatusCode: 422)] CashTransactionFormRequest $request): Response
     {
         $company = $this->companyService->getActiveCompany();
         $tx = $this->transactions->findOneByIdAndCompanyId($id, (string) $company->getId()) ?? throw new CashTransactionNotFoundException();

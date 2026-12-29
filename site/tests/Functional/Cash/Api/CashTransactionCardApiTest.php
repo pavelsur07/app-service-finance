@@ -355,6 +355,32 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         self::assertSame([$counterparty->getId(), $category->getId(), $this->project->getId(), $this->center->getId()], [$saved->getCounterparty()?->getId(), $saved->getSingleSplitCategory()?->getId(), $saved->getProjectDirection()?->getId(), $saved->getResponsibilityCenterId()]);
     }
 
+    /** Пропущенное поле — не то же, что null: неполная правка не должна молча снять статью, контрагента или описание. */
+    public function testMissingFieldIsRefusedAndNothingIsCleared(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9527);
+        $category = $this->category($company, 9527, 'Аренда');
+        $counterparty = CounterpartyBuilder::aCounterparty()->withIndex(9527)->withCompany($company)->build();
+        $this->em()->persist($counterparty);
+        $tx = $this->tx($company, $account, 1, $category)->setCounterparty($counterparty)->setDescription('Прежнее');
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $values = ['cashflow_category_id' => $category->getId(), 'counterparty_id' => $counterparty->getId(), 'description' => 'Новое'] + $this->values($account);
+
+        foreach (array_keys($values) as $missing) {
+            foreach (['PUT' => self::URL.'/'.$tx->getId(), 'POST' => self::URL] as $method => $url) {
+                $this->call($client, $method, $url, array_diff_key($values, [$missing => true]) + ('POST' === $method ? ['idempotency_key' => Uuid::uuid7()->toString()] : []));
+                self::assertResponseStatusCodeSame(422, $method.' без '.$missing);
+                self::assertSame('validation_failed', $this->decode($client)['error']['code']);
+            }
+        }
+        $this->em()->clear();
+        $saved = $this->reload($tx);
+        self::assertSame([$category->getId(), $counterparty->getId(), 'Прежнее'], [$saved->getSingleSplitCategory()?->getId(), $saved->getCounterparty()?->getId(), $saved->getDescription()]);
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_transaction WHERE company_id = ?', [$company->getId()]));
+    }
+
     public function testMultiSplitKeepsAmountButAllowsDescription(): void
     {
         $client = static::createClient();

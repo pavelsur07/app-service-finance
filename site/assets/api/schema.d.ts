@@ -3756,50 +3756,31 @@ export interface components {
              * @default null
              */
             idempotency_key: string | null;
-            /**
-             * Format: date
-             * @default null
-             */
-            occurred_at: string | null;
-            /**
-             * Format: uuid
-             * @default null
-             */
-            money_account_id: string | null;
-            /**
-             * @default null
-             * @enum {string|null}
-             */
-            direction: "INFLOW" | "OUTFLOW" | null;
+            /** Format: date */
+            occurred_at: string;
+            /** Format: uuid */
+            money_account_id: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
             /**
              * @description Больше нуля, до двух знаков; пробелы и запятая допустимы
-             * @default null
              * @example 1500.00
              */
-            amount: string | null;
-            /**
-             * Format: uuid
-             * @default null
-             */
+            amount: string;
+            /** Format: uuid */
             cashflow_category_id: string | null;
             /**
              * Format: uuid
              * @description Правка: null оставляет прежний
-             * @default null
              */
             project_direction_id: string | null;
             /**
              * Format: uuid
              * @description Правка: null оставляет прежний
-             * @default null
              */
             responsibility_center_id: string | null;
-            /**
-             * Format: uuid
-             * @default null
-             */
+            /** Format: uuid */
             counterparty_id: string | null;
-            /** @default null */
             description: string | null;
         };
         CashTransactionCreateFromRequest: {

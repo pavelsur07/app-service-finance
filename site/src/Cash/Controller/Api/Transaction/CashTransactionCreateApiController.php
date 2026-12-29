@@ -46,7 +46,7 @@ final class CashTransactionCreateApiController extends AbstractController
     #[OA\Response(response: 409, description: 'cash_transaction_already_saved — операция с этим ключом записана с другими данными')]
     #[OA\Response(response: 422, description: 'validation_failed — ошибки полей в fields (имена полей формы: occurredAt, moneyAccount, direction, amount, cashflowCategory, projectDirection, responsibilityCenterId, counterpartyId, idempotencyKey); domain_rule_violated — закрытый период, пара проекта и ЦФО')]
     public function __invoke(
-        #[MapRequestPayload(validationFailedStatusCode: 422)] CashTransactionFormRequest $request,
+        #[MapRequestPayload(serializationContext: CashTransactionFormRequest::REQUIRE_ALL, validationFailedStatusCode: 422)] CashTransactionFormRequest $request,
     ): JsonResponse {
         $dto = new CashTransactionDTO();
         $form = $this->form->create($this->companyService->getActiveCompany(), $dto, withKey: true);
