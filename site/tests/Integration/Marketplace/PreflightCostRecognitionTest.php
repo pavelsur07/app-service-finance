@@ -21,6 +21,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceFinancialReportSyncStatusBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -54,6 +55,8 @@ final class PreflightCostRecognitionTest extends IntegrationTestCase
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, MarketplaceType::OZON);
+        CostProjectFixture::persist($this->em, $this->company, MarketplaceType::WILDBERRIES);
         $this->em->flush();
 
         $this->action = self::getContainer()->get(MonthClosePreflightAction::class);

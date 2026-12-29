@@ -14,6 +14,7 @@ use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Infrastructure\Query\PreflightCostsQuery;
 use App\Marketplace\Infrastructure\Query\PreflightSalesReturnsQuery;
 use App\Marketplace\Ozon\Domain\OzonCostCategory;
+use App\Marketplace\Repository\MarketplaceConnectionRepository;
 use App\Marketplace\Repository\MarketplaceMonthCloseRepository;
 use App\Marketplace\Wildberries\Domain\WbCostCategory;
 
@@ -47,6 +48,7 @@ final class MonthClosePreflightAction
         private readonly MarketplaceMonthCloseRepository $monthCloseRepository,
         private readonly CompanyFacade $companyFacade,
         private readonly MarketplacePeriodIntegrityChecker $integrityChecker,
+        private readonly MarketplaceConnectionRepository $connections,
     ) {
     }
 
@@ -270,6 +272,21 @@ final class MonthClosePreflightAction
         $alreadyProcessed = (int) $costsStats['already_processed'];
         $excluded = (int) $costsStats['excluded_from_pl'];
         $netAmountForPl = $costsStats['net_amount_for_pl'] ?? '0';
+
+        $marketplace = MarketplaceType::from($command->marketplace);
+        if (in_array($marketplace, [MarketplaceType::OZON, MarketplaceType::WILDBERRIES], true)
+            && ($alreadyProcessed > 0 || (int) $costsStats['mapped_costs'] > 0)) {
+            $projectId = $this->connections->findByCompanyIdAndMarketplace(
+                $command->companyId, $marketplace,
+            )?->getProjectDirectionId();
+            if (null === $projectId
+                || null === $this->companyFacade->findProjectDirectionByIdAndCompany($projectId, $command->companyId)) {
+                $checks[] = PreflightCheck::error(
+                    'costs_project', 'Направление затрат',
+                    'Укажите направление ОПиУ текущей компании в настройках подключения продавца. Без него затраты не попадут в отчёт.',
+                );
+            }
+        }
 
         // Проверка 1: нет затрат за период (предупреждение)
         if (0 === $total) {

@@ -239,6 +239,11 @@ final class CloseMonthStageAction
             throw new NothingToCloseException();
         }
 
+        if (CloseStage::COSTS === $stage && in_array($marketplace, [MarketplaceType::OZON, MarketplaceType::WILDBERRIES], true)
+            && (null === $projectDirectionId || '' === $projectDirectionId)) {
+            throw new \DomainException('Не задано направление ОПиУ подключения продавца.');
+        }
+
         // Создаём один документ для всех Source-ов этапа
         if (!empty($allPlEntries)) {
             // Контрольная сумма ДО создания документа (только для COSTS).

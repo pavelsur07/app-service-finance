@@ -35,6 +35,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceRawDocumentBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use Ramsey\Uuid\Uuid;
 
 final class CloseMonthStageActionMarkProcessedScopeTest extends IntegrationTestCase
@@ -64,6 +65,7 @@ final class CloseMonthStageActionMarkProcessedScopeTest extends IntegrationTestC
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, self::MARKETPLACE);
         $this->em->flush();
     }
 

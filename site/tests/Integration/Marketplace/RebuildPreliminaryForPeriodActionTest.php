@@ -27,6 +27,7 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceSaleBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -61,6 +62,7 @@ final class RebuildPreliminaryForPeriodActionTest extends IntegrationTestCase
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, self::MARKETPLACE);
         $this->em->flush();
     }
 
@@ -172,6 +174,18 @@ final class RebuildPreliminaryForPeriodActionTest extends IntegrationTestCase
             ['c' => self::COMPANY_ID],
         );
         self::assertSame(0, $documentRows, 'PLDocument не должен создаваться при провальном preflight.');
+    }
+
+    public function testMissingDirectionPreservesPreliminaryDocument(): void
+    {
+        $this->seedCostsForCosts();
+        $this->rebuild();
+        $ids = $this->reloadMonthClose()?->getStagePLDocumentIds(CloseStage::COSTS);
+        self::assertNotEmpty($ids);
+        $this->em->getConnection()->executeStatement('UPDATE marketplace_connections SET settings = NULL WHERE company_id = ?', [self::COMPANY_ID]);
+        $this->em->clear();
+        $this->rebuild();
+        self::assertSame($ids, $this->reloadMonthClose()?->getStagePLDocumentIds(CloseStage::COSTS));
     }
 
     public function testPreservesExistingPreliminaryWhenPreflightFailsBeforeReopen(): void

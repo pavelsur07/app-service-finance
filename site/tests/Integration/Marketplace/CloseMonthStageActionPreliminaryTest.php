@@ -27,6 +27,7 @@ use App\Marketplace\Repository\MarketplaceMonthCloseRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
@@ -73,7 +74,22 @@ final class CloseMonthStageActionPreliminaryTest extends IntegrationTestCase
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, self::MARKETPLACE);
         $this->em->flush();
+    }
+
+    #[DataProvider('emptyEntriesModesProvider')]
+    public function testMissingSellerProjectBlocksCostsBeforeWriting(bool $preliminary): void
+    {
+        $this->seedCostsForCosts();
+        $this->em->getConnection()->executeStatement('UPDATE marketplace_connections SET settings = NULL WHERE company_id = ?', [self::COMPANY_ID]);
+        try {
+            $this->closeCosts($preliminary);
+            self::fail('Закрытие без направления прошло');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('направление', $e->getMessage());
+        }
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id = ?', [self::COMPANY_ID]));
     }
 
     public function testPreliminaryFlagAddsMarkerToEachOperationComment(): void
