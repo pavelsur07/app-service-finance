@@ -14,21 +14,17 @@ export const ROUTES = {
     assign: '/finance/cash-transactions/assign',
     mcpDrafts: '/finance/cash-transactions/mcp-drafts',
     review: '/finance/cash-transactions/review',
+    audit: '/cash/transactions/audit',
+    deleted: '/finance/cash-transactions/deleted',
+    autoRuleApply: '/finance/cash-transactions/auto-rule-apply',
+    deletedTransfers: '/finance/cash-transfers/deleted',
+    show: (id: string): string => `/finance/cash-transactions/${encodeURIComponent(id)}`,
     refunds: (id: string): string => `/finance/cash-transactions/${id}#refunds`,
     edit: (id: string): string => `/finance/cash-transactions/${id}/edit`,
     splits: (id: string): string => `/finance/cash-transactions/${id}/splits`,
     transfer: (id: string): string => `/finance/cash-transfers/${id}`,
     newRuleFrom: (id: string): string => `/cash-transaction-auto-rules/new?fromTransaction=${encodeURIComponent(id)}`,
 };
-
-/** Вкладки раздела — как `transaction/_tabs.html.twig`. */
-export const TABS = [
-    { label: 'Все', href: ROUTES.index, active: true },
-    { label: 'История', href: '/cash/transactions/audit', active: false },
-    { label: 'Удалённые', href: '/finance/cash-transactions/deleted', active: false },
-    { label: 'Авто-правило применено', href: '/finance/cash-transactions/auto-rule-apply', active: false },
-    { label: 'Проверка', href: ROUTES.review, active: false },
-] as const;
 
 export const transactionsUrl = (search: string): string => `${API_CASH}/transactions${search}`;
 

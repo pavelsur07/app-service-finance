@@ -106,10 +106,12 @@ final class CashTransferControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('RUB source', $crawler->filter('tbody')->text());
 
-        $deletedTransactions = $client->request('GET', '/finance/cash-transactions/deleted');
+        // «Удалённые операции»: обе ноги ведут на перевод, по отдельности не восстанавливаются.
+        $client->request('GET', '/api/cash/transactions/deleted');
         self::assertResponseIsSuccessful();
-        self::assertSame(2, $deletedTransactions->filter('a[href="'.$location.'"]')->count());
-        self::assertSame(0, $deletedTransactions->filter('form[action$="/restore"]')->count());
+        /** @var array{items: list<array{transfer_id: string|null}>} $deletedTransactions */
+        $deletedTransactions = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([$transferId, $transferId], array_column($deletedTransactions['items'], 'transfer_id'));
 
         $crawler = $client->request('GET', '/finance/cash-transfers/deleted');
 

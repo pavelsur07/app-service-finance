@@ -1953,6 +1953,18 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?, stale?}`. Требуется confirmation из GET. План повторно вычисляется под блокировкой операции |
 | `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
+| `GET /api/cash/transactions/audit?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50: `action`, `actor` (e-mail, null — система), `transaction_id`, `diff` как записан |
+| `GET /api/cash/transactions/deleted?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50; `transfer_id` — нога перевода, восстанавливается вместе с ним |
+| `GET /api/cash/auto-rule-runs` | `FINANCE_READ` | `{items:[{id, confirmed_at}]}` — последние 20 подтверждённых запусков |
+| `POST /api/cash/auto-rule-runs` | `FINANCE_WRITE` | `{from, to, mode, accounts, rules}` → 201 `{id}`; сохраняет предпросмотр, операции не меняет. Период до 366 дней |
+| `GET /api/cash/auto-rule-runs/{id}?page` | `FINANCE_READ` | `CashAutoRuleRunResponse`: выборка, итоги, причины, операции по 50 (номер за концом — последняя страница). Неподтверждённый предпросмотр — только автору, иначе 404 |
+| `POST /api/cash/auto-rule-runs/{id}/confirm` | `FINANCE_WRITE` | `{confirm_replace}` → 204; только автор, повтор досылает ожидающие. Очередь недоступна — 503 `auto_rule_run_dispatch_failed`, запуск не подтверждён |
+
+- Вкладки `/cash/transactions/audit`, `/finance/cash-transactions/deleted` и `/finance/cash-transactions/auto-rule-apply` — оболочки
+  острова `cash-operations-pages` (Twig `cash/transaction/operations_island.html.twig`, Vite entry `cash_operations_pages`, страница —
+  `data-page`: `audit`, `deleted`, `auto-rule-apply`). Props всех: `csrfToken` (`cash_api`), `canWrite`; у пересчёта ещё `accounts`,
+  `rules` (активные), `defaultPeriod`. В адресе — `page`, у пересчёта `run` (предпросмотр или итог) и `edit` (форма с его выборкой).
+  HTML POST `cash_transaction_restore` остаётся для карточки операции. Вкладка «Проверка» — Twig (`transaction/_tabs.html.twig`).
 
 - `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
   не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
