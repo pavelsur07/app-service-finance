@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
-/** Суммы к исключению из обычных продаж и прямых затрат в копейках, расход положительный. */
+/** Суммы в копейках. НДС и затраты МП справочные. Расход самовыкупа равен вознаграждению и потере товара. */
 final readonly class DirectSelfBuyout
 {
     public function __construct(
@@ -22,6 +22,9 @@ final readonly class DirectSelfBuyout
         public int $lastMile = 0,
         /** Суммы — по цене самих продаж, а не средняя дня. */
         public bool $priced = false,
+        /** Из них выкуплено ради возврата товара: штуки и часть `expense` — не продвижение. */
+        public int $goodsReturnQuantity = 0,
+        public int $goodsReturnExpense = 0,
     ) {
     }
 }

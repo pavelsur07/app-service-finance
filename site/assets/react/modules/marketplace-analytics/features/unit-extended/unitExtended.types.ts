@@ -12,6 +12,8 @@ export interface BuyoutColumns {
     buyoutFee?: number;
     buyoutLoss?: number;
     buyoutExpense?: number;
+    /** Часть buyoutExpense с целью «Возврат товара»: в promotion не входит. */
+    buyoutGoodsReturn?: number;
     buyoutUnit?: number | null;
     promotion?: number;
     promotionDrr?: number | null;

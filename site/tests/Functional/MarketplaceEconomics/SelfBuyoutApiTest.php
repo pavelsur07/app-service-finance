@@ -579,6 +579,39 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertNull($rows[5]['error']);
     }
 
+    public function testPurposeIsImportedSavedListedAndJournaled(): void
+    {
+        $client = static::createClient();
+        [, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([
+            ['Дата', 'Артикул', 'Штук', 'Цель'],
+            ['10.11.2026', 'SB-1', 1, 'Возврат товара'],
+            ['10.11.2026', 'SB-1', 1, ' продвижение '],
+            ['10.11.2026', 'SB-1', 1, ''],
+            ['11.11.2026', 'SB-1', 1, 'подарок'],
+            ['12.11.2026', 'SB-1', 1, ''],
+        ])], $headers);
+        self::assertResponseIsSuccessful();
+        $rows = $this->json($client)['rows'];
+        self::assertSame(['goods_return', 'promotion', null, null, null], array_column($rows, 'purpose'));
+        self::assertSame([null, null, null], [$rows[0]['error'], $rows[1]['error'], $rows[4]['error']], 'разные цели одного дня — разные отметки');
+        self::assertStringContainsString('Повтор строки 3', (string) $rows[2]['error'], 'пустая цель — продвижение');
+        self::assertStringContainsString('Цель «подарок» неизвестна', (string) $rows[3]['error']);
+
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1];
+        $client->jsonRequest('POST', self::URL, ['items' => [['purpose' => 'gift'] + $item]], $headers);
+        self::assertResponseStatusCodeSame(422);
+        $client->jsonRequest('POST', self::URL, ['items' => [['purpose' => 'goods_return'] + $item, ['purpose' => null] + $item]], $headers);
+        self::assertResponseIsSuccessful();
+        $marks = array_column($this->list($client)['items'], 'id', 'purpose');
+        self::assertSame(['goods_return', 'promotion'], array_keys($marks));
+
+        $client->request('GET', self::URL.'/history');
+        $history = array_column($this->json($client)['items'], 'purpose');
+        self::assertEqualsCanonicalizing([['before' => null, 'after' => 'goods_return'], ['before' => null, 'after' => 'promotion']], $history);
+    }
+
     public function testPageGivesIslandRoutesTokenAndWriteAccess(): void
     {
         $client = static::createClient();

@@ -11,7 +11,7 @@ use App\Shared\Domain\ValueObject\Money;
  * Показатели SKU (или кабинета) за период, копейки со знаком канона: выручка «+», затраты «−».
  * Уровни (`REPORTS.md` §1; на экранах — СМ1/СМ2/СМ3 шаблона ОПиУ `pl_templates/marketplace.json`):
  * выручка без НДС = выручка + НДС (НДС — от выручки с СПП); gross = выручка без НДС + себестоимость;
- * md1 (СМ1) = gross + затраты СМ1; md2 (СМ2) = md1 + реклама; full (СМ3) = md2 + склад и прочие МП.
+ * md1 (СМ1) = gross + затраты СМ1; md2 (СМ2) = md1 + реклама + возврат товара выкупом; full (СМ3) = md2 + склад и прочие МП.
  * Проценты уровней — от выручки до СПП.
  */
 final class SkuMetrics
@@ -42,11 +42,12 @@ final class SkuMetrics
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
     /**
-     * Самовыкупы — продвижение (входят в `ads`): перенесённая доля продаж и затрат на них, оплата агенту за товар и
-     * вознаграждение, себестоимость не вернувшегося товара, НДС с выручки самовыкупов.
+     * Вознаграждение и потеря товара по обеим целям. В продвижение входит только рекламная часть.
      */
     public int $selfBuyout = 0;
     public int $selfBuyoutQty = 0;
+    /** Часть `selfBuyout` с целью «Возврат товара»: в СМ2 своей статьёй, но не в продвижении, ДРР и CAC. */
+    public int $goodsReturn = 0;
 
     // Остаток — на конец периода. Суммируются только известные значения, в тысячных долях штуки.
     private int $stockMilli = 0;
@@ -79,6 +80,27 @@ final class SkuMetrics
 
     public function add(string $measure, EconomicsLevel $level, int $amount, int $quantity, ?string $allocationKey = null): void
     {
+        // Витрина хранит технические переносы для сверки. В отчёте расходы остаются в исходных статьях.
+        if (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT_POOL, DayEconomicsCalculator::KEY_GOODS_RETURN_POOL], true)) {
+            return;
+        }
+        if (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT, DayEconomicsCalculator::KEY_GOODS_RETURN], true)) {
+            if (EconomicsLevel::MD1 === $level || EconomicsLevel::MD2 === $level) {
+                return;
+            }
+            // external содержит минус оплату покупателя, вознаграждение и потерю.
+            // Исключаем оплату по её составляющим, независимо от порядка строк и группировки.
+            if (EconomicsLevel::REVENUE === $level || EconomicsLevel::INFO === $level) {
+                $this->addBuyoutExpense(EconomicsLevel::REVENUE === $level ? -$amount : $amount, $allocationKey);
+            }
+            if (EconomicsLevel::EXTERNAL === $level) {
+                $this->selfBuyoutQty += $quantity;
+                $this->addBuyoutExpense($amount, $allocationKey);
+
+                return;
+            }
+        }
+
         if (EconomicsLevel::MD2 === $level) {
             // Парные строки распределения кликов и заказов записаны под общим видом ads_allocated.
             if (DayEconomicsCalculator::ADS_ALLOCATED === $measure && null !== $allocationKey) {
@@ -92,10 +114,6 @@ final class SkuMetrics
             } elseif (\in_array($measure, [OperationKind::SUBSCRIPTION->value, OperationKind::PROMO_PREMIUM->value], true)) {
                 $this->subscriptions += $amount;
             }
-        }
-        if (DayEconomicsCalculator::SELF_BUYOUT === $measure) {
-            $this->selfBuyout += $amount;
-            $this->selfBuyoutQty += EconomicsLevel::EXTERNAL === $level ? $quantity : 0;
         }
         if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD, EconomicsLevel::EXTERNAL], true)) {
             $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
@@ -119,7 +137,7 @@ final class SkuMetrics
         if (EconomicsLevel::COST_PRICE === $level) {
             if (DayEconomicsCalculator::COST_PRICE_RETURN === $measure) {
                 $this->costPriceReturns += $amount;
-            } elseif (DayEconomicsCalculator::KEY_SELF_BUYOUT === $allocationKey) {
+            } elseif (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT, DayEconomicsCalculator::KEY_GOODS_RETURN], true)) {
                 $this->costPriceSelfBuyout += $amount;
             }
         }
@@ -131,14 +149,15 @@ final class SkuMetrics
         }
     }
 
-    /** НДС с выручки самовыкупов (знак затраты): стоимость самовыкупа, а не органических продаж. */
-    public function addSelfBuyoutVat(int $vat): void
+    private function addBuyoutExpense(int $amount, string $key): void
     {
-        $this->selfBuyout += $vat;
-        $this->ads += $vat;
-        if (0 !== $vat) {
-            $this->costs[DayEconomicsCalculator::SELF_BUYOUT] = ($this->costs[DayEconomicsCalculator::SELF_BUYOUT] ?? 0) + $vat;
+        $this->selfBuyout += $amount;
+        if (DayEconomicsCalculator::KEY_GOODS_RETURN === $key) {
+            $this->goodsReturn += $amount;
+        } else {
+            $this->ads += $amount;
         }
+        $this->costs[$key] = ($this->costs[$key] ?? 0) + $amount;
     }
 
     public function merge(self $other): void
@@ -169,13 +188,14 @@ final class SkuMetrics
             DayEconomicsCalculator::STORAGE_SHARE => 'Доля хранения',
             DayEconomicsCalculator::OVERHEAD_SHARE => 'Доля общих расходов МП',
             DayEconomicsCalculator::SELF_BUYOUT => 'Самовыкупы',
+            DayEconomicsCalculator::GOODS_RETURN => 'Возврат товара выкупом',
             default => OperationKind::tryFrom($measure)?->label() ?? $measure,
         };
     }
 
     public function otherPromotion(): int
     {
-        return $this->ads - $this->advertising - $this->subscriptions - $this->selfBuyout;
+        return $this->ads - $this->advertising - $this->subscriptions - ($this->selfBuyout - $this->goodsReturn);
     }
 
     /** Себестоимость всех продаж, включая самовыкупы, до возвратов (знак затраты). */
@@ -223,7 +243,7 @@ final class SkuMetrics
 
     public function md2(): int
     {
-        return $this->md1() + $this->ads;
+        return $this->md1() + $this->ads + $this->goodsReturn;
     }
 
     public function full(): int

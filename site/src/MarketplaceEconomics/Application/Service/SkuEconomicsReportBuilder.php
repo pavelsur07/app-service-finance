@@ -330,6 +330,7 @@ final readonly class SkuEconomicsReportBuilder
             'selfBuyout' => -$m->selfBuyout,
             'selfBuyoutPerUnit' => $m->selfBuyoutPerUnit(),
             'selfBuyoutShare' => $m->selfBuyoutShare(),
+            'goodsReturn' => -$m->goodsReturn,
             default => $m->md2(),
         };
     }

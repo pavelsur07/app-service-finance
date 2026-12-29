@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
+
 /** Значение отметки самовыкупа в базе — для журнала изменений. */
 final readonly class SelfBuyoutState
 {
@@ -16,6 +18,7 @@ final readonly class SelfBuyoutState
         public int $agentFeeMinor,
         public bool $goodsReturned,
         public ?int $salePriceMinor = null,
+        public SelfBuyoutPurpose $purpose = SelfBuyoutPurpose::PROMOTION,
     ) {
     }
 }

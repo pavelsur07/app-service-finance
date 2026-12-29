@@ -17,8 +17,7 @@ use Doctrine\DBAL\Connection;
  *
  * НДС к уплате (`SkuMetrics::$vat`) — в SQL точной арифметикой: выручка с СПП (выручка − СПП −
  * соинвестирование) × ставка / (100 + ставка), округление по листингу × дню. День — общий делитель R1
- * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают. НДС с выручки самовыкупов (разница НДС со всей
- * выручки и с органической) — стоимость самовыкупа (`SkuMetrics::addSelfBuyoutVat`), итог НДС прежний.
+ * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают. НДС всей реализации остаётся в исходной статье.
  */
 final readonly class SkuEconomicsQuery
 {
@@ -71,13 +70,13 @@ final readonly class SkuEconomicsQuery
     {
         $where = 'company_id = :company AND operation_date BETWEEN :from AND :to';
         if (!$selfBuyouts) {
-            // как в отчёте МП: без переноса самовыкупов (его строки — только с ключами self_buyout и self_buyout_pool)
+            // как в отчёте МП: без переноса самовыкупов (его строки — только с ключами SELF_BUYOUT_KEYS_SQL)
             $where .= ' AND (allocation_key IS NULL OR allocation_key NOT IN '.DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL.')';
         }
         if (!$allocated) {
             // строки разнесения идут парой (доля на SKU + обратная без SKU) и дают 0 — без них итог тот же;
-            // перенос самовыкупа — не разнесение, остаётся; перенос доли пулов (self_buyout_pool) уходит вместе с пулами
-            $where .= " AND (allocation_key IS NULL OR allocation_key = '".DayEconomicsCalculator::KEY_SELF_BUYOUT."')";
+            // перенос самовыкупа — не разнесение, остаётся; перенос доли пулов уходит вместе с пулами
+            $where .= ' AND (allocation_key IS NULL OR allocation_key IN '.DayEconomicsCalculator::SELF_BUYOUT_DIRECT_KEYS_SQL.')';
         }
         $params = ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
         $types = [];
@@ -116,41 +115,44 @@ final readonly class SkuEconomicsQuery
             $metrics[$key]->add((string) $row['measure'], EconomicsLevel::from((string) $row['level']), (int) $row['amount'], (int) $row['qty'], $row['allocation_key']);
         }
 
-        return $this->collectVat($bucket, $where, $params, $types, $vatRates, $metrics);
+        foreach ($this->vatByBucket($bucket, $where, $params, $types, $vatRates) as $key => $tax) {
+            $metrics[$key] ??= new SkuMetrics();
+            $metrics[$key]->vat = -$tax['all'];
+        }
+
+        return $metrics;
     }
 
     /**
      * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
      * @param array<string, int> $vatRates
-     * @param array<string, SkuMetrics> $metrics
      *
-     * @return array<string, SkuMetrics>
+     * @return array<string, array{all: int, buyout: int}> НДС реализации и справочная доля самовыкупов для Unit
      */
-    private function collectVat(string $bucket, string $where, array $params, array $types, array $vatRates, array $metrics = []): array
+    private function vatByBucket(string $bucket, string $where, array $params, array $types, array $vatRates): array
     {
         $rate = $this->rateSql($vatRates);
         if (null === $rate) {
-            return $metrics;
+            return [];
         }
         $discounts = self::DISCOUNT_MEASURES;
-        $selfBuyout = DayEconomicsCalculator::KEY_SELF_BUYOUT;
+        $selfBuyout = DayEconomicsCalculator::SELF_BUYOUT_DIRECT_KEYS_SQL;
+        $tax = [];
         $base = "(CASE WHEN level = 'revenue' THEN amount_minor ELSE -amount_minor END)";
         $vatSql = "SELECT bucket, SUM(vat)::bigint AS vat, SUM(vat_all)::bigint AS vat_all FROM (
                     SELECT $bucket AS bucket,
                            ROUND(SUM($base)::numeric * ($rate) / (100 + ($rate))) AS vat,
-                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS DISTINCT FROM '$selfBuyout'), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_all
+                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS NULL OR allocation_key NOT IN $selfBuyout), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_all
                     FROM me_day_line WHERE $where AND (level = 'revenue' OR measure IN $discounts)
                     GROUP BY 1, listing_id, operation_date
                 ) d GROUP BY 1";
         foreach ($this->connection->fetchAllAssociative($vatSql, $params, $types) as $row) {
             $key = (string) $row['bucket'];
-            $metrics[$key] ??= new SkuMetrics();
-            $metrics[$key]->vat = -(int) $row['vat'];
-            $metrics[$key]->addSelfBuyoutVat((int) $row['vat'] - (int) $row['vat_all']);
+            $tax[$key] = ['all' => (int) $row['vat_all'], 'buyout' => (int) $row['vat_all'] - (int) $row['vat']];
         }
 
-        return $metrics;
+        return $tax;
     }
 
     /**
@@ -207,31 +209,32 @@ final readonly class SkuEconomicsQuery
             AND d.operation_date = me_day_line.operation_date AND d.channel = me_day_line.channel
             AND d.connection_ref = me_day_line.connection_ref AND d.rules_version <> :stale)';
         $params['stale'] = EconomicsStore::STALE;
-        $key = DayEconomicsCalculator::KEY_SELF_BUYOUT;
+        $keys = DayEconomicsCalculator::SELF_BUYOUT_DIRECT_KEYS_SQL;
         $rows = $this->connection->fetchAllAssociative(
-            "SELECT l.listing_id, l.operation_date, l.measure, l.level, SUM(l.amount_minor) AS amount, SUM(l.quantity) AS qty,
+            "SELECT l.listing_id, l.operation_date, l.measure, l.level, l.allocation_key, SUM(l.amount_minor) AS amount, SUM(l.quantity) AS qty,
                     -- не вернулось ничего — вся себестоимость; часть отметок вернулась — отдельные строки потерь без штук
                     SUM(CASE WHEN NOT b.any_returned AND l.level = 'cost_price' THEN l.amount_minor
                              WHEN b.any_returned AND l.level = 'external' AND l.quantity IS NULL THEN -l.amount_minor ELSE 0 END) AS loss,
                     bool_and(b.priced) AS priced
-             FROM (SELECT * FROM me_day_line WHERE $where AND allocation_key = '$key') l
-             -- отметок товара за день может быть несколько (разные цены): одна строка на день, иначе суммы умножатся
+             FROM (SELECT * FROM me_day_line WHERE $where AND allocation_key IN $keys) l
+             -- отметок товара за день может быть несколько (разные цены и цели): одна строка на день, иначе суммы умножатся
              JOIN (SELECT company_id, listing_id, buyout_date, bool_or(goods_returned) AS any_returned,
                           bool_and(sale_price_minor IS NOT NULL) AS priced FROM me_self_buyout
                    WHERE company_id = :company GROUP BY company_id, listing_id, buyout_date) b
                ON b.company_id = l.company_id AND b.listing_id = l.listing_id AND b.buyout_date = l.operation_date
-             GROUP BY l.listing_id, l.operation_date, l.measure, l.level",
+             GROUP BY l.listing_id, l.operation_date, l.measure, l.level, l.allocation_key",
             $params, $types,
         );
-        $metrics = $loss = $external = $listings = $priced = [];
+        $metrics = $loss = $listings = $priced = $returned = [];
         foreach ($rows as $row) {
             $listings[$row['listing_id']] = true;
             $id = $row['listing_id'].'|'.$row['operation_date'];
             $metrics[$id] ??= new SkuMetrics();
             $level = EconomicsLevel::from($row['level']);
-            $metrics[$id]->add($row['measure'], $level, (int) $row['amount'], (int) $row['qty'], $key);
-            if (EconomicsLevel::EXTERNAL === $level) {
-                $external[$id] = -(int) $row['amount'];
+            // Прямые затраты самовыкупа нужны Unit справочно, без сторно в отчёте.
+            $metrics[$id]->add($row['measure'], $level, (int) $row['amount'], (int) $row['qty'], EconomicsLevel::MD1 === $level ? null : $row['allocation_key']);
+            if (EconomicsLevel::EXTERNAL === $level && DayEconomicsCalculator::KEY_GOODS_RETURN === $row['allocation_key']) {
+                $returned[$id] = (int) $row['qty'];
             }
             $loss[$id] = ($loss[$id] ?? 0) + (int) $row['loss'];
             $priced[$id] = (bool) $row['priced'];
@@ -241,19 +244,21 @@ final readonly class SkuEconomicsQuery
         }
         $params['listings'] = array_keys($listings);
         $types['listings'] = ArrayParameterType::STRING;
-        $tax = $this->collectVat("listing_id::text || '|' || operation_date::text", $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
+        $tax = $this->vatByBucket("listing_id::text || '|' || operation_date::text", $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
         $result = [];
         foreach ($metrics as $id => $m) {
             $buyerPrice = $m->spp - $m->revenue;
-            $vat = -($tax[$id]->selfBuyout ?? 0);
+            $vat = $tax[$id]['buyout'] ?? 0;
             [$listingId, $day] = explode('|', $id);
             $details = $m->costDetails();
             $result[$listingId][$day] = new DirectSelfBuyout(
                 $m->selfBuyoutQty, -$m->revenue, $buyerPrice, $vat, $m->costPrice,
                 $m->commission, $m->logisticsTo, $m->acquiring,
-                $external[$id] - $buyerPrice - ($loss[$id] ?? 0), $loss[$id] ?? 0, $vat - $m->selfBuyout,
+                -$m->selfBuyout - ($loss[$id] ?? 0), $loss[$id] ?? 0, -$m->selfBuyout,
                 $details[OperationKind::LOGISTICS_TO_LAST_MILE->value] ?? 0,
                 $priced[$id],
+                $returned[$id] ?? 0,
+                -$m->goodsReturn,
             );
         }
 

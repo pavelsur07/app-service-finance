@@ -7,6 +7,7 @@ namespace App\MarketplaceEconomics\Application\Service;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutFileRow;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutPreviewRow;
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
 use App\Shared\Domain\ValueObject\Money;
 
 /**
@@ -18,6 +19,11 @@ final readonly class SelfBuyoutImportParser
     private const CHANNELS = [
         'ozon' => 'ozon', 'озон' => 'ozon',
         'wb' => 'wildberries', 'wildberries' => 'wildberries', 'вб' => 'wildberries', 'вайлдберриз' => 'wildberries',
+    ];
+
+    private const PURPOSES = [
+        'продвижение' => SelfBuyoutPurpose::PROMOTION,
+        'возврат товара' => SelfBuyoutPurpose::GOODS_RETURN, 'возврат' => SelfBuyoutPurpose::GOODS_RETURN,
     ];
 
     public function __construct(private SelfBuyoutListings $listings)
@@ -46,6 +52,7 @@ final readonly class SelfBuyoutImportParser
             $fee = self::fee($row->agentFee);
             $hasPrice = '' !== trim($row->salePrice);
             $price = $hasPrice ? self::fee($row->salePrice) : null;
+            $purpose = self::PURPOSES[mb_strtolower(trim($row->purpose))] ?? null;
             $listing = $resolved[SelfBuyoutListings::key($row->article, $channel)] ?? null;
             $error = match (true) {
                 '' === trim($row->article) => 'Не указан артикул.',
@@ -56,12 +63,13 @@ final readonly class SelfBuyoutImportParser
                 null === $quantity || $quantity < 1 || $quantity > SelfBuyoutInput::MAX_QUANTITY => sprintf('Штук — целое число от 1 до %d.', SelfBuyoutInput::MAX_QUANTITY),
                 null === $fee => sprintf('Вознаграждение «%s» — сумма в рублях, например 1500 или 1500,50.', $row->agentFee),
                 $hasPrice && (null === $price || 0 === $price) => sprintf('Цена продажи «%s» — рубли больше нуля, например 390 или 390,50.', $row->salePrice),
+                '' !== trim($row->purpose) && null === $purpose => sprintf('Цель «%s» неизвестна — укажите «Продвижение» или «Возврат товара».', $row->purpose),
                 default => null,
             };
             $meta = \is_string($listing) ? null : $listing;
             if (null === $error && null !== $meta) {
                 $dayKey = $meta->id.'|'.$date;
-                $key = $dayKey.'|'.$price;
+                $key = $dayKey.'|'.$price.'|'.($purpose ?? SelfBuyoutPurpose::PROMOTION)->value;
                 $priced[$dayKey] ??= [$hasPrice, $row->rowNumber];
                 $error = match (true) {
                     isset($seen[$key]) => sprintf('Повтор строки %d: этот товар за эту дату уже есть.', $seen[$key]),
@@ -70,7 +78,7 @@ final readonly class SelfBuyoutImportParser
                 };
                 $seen[$key] ??= $row->rowNumber;
             }
-            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, $error, $price);
+            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, $error, $price, $purpose);
         }
 
         return $result;

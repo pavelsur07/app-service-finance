@@ -5,7 +5,9 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.457 | 2026-12-28 | MarketplaceEconomics — «Себес. %» R1 и XLSX от итоговой себестоимости с учётом возвратов и восстановления по самовыкупам. |
+| 2.459 | 2026-12-29 | MarketplaceEconomics — «Себес. %» R1 и XLSX от итоговой себестоимости с учётом возвратов и восстановления по самовыкупам. |
+| 2.458 | 2026-12-28 | MarketplaceEconomics, MarketplaceAnalytics — самовыкуп исключает реализацию из управленческих продаж. НДС и расходы МП сохраняются, дополнительный расход равен вознаграждению и потере товара. |
+| 2.457 | 2026-12-28 | MarketplaceEconomics, MarketplaceAnalytics — цель самовыкупа (`SelfBuyoutPurpose`): расходы на возврат товара не входят в продвижение, ДРР и CAC, СМ2 не меняется; `goods_return`, `buyoutGoodsReturn`. |
 | 2.456 | 2026-12-28 | MarketplaceEconomics — девять долей выручки до СПП в таблице R1, сортировке, API и XLSX. |
 | 2.455 | 2026-12-28 | MarketplaceAnalytics — полный состав расходов на самовыкупы в расшифровке и Excel Unit Extended: `buyoutPayment`, `buyoutAcquiring`, `buyoutVat`. |
 | 2.454 | 2026-12-28 | MarketplaceEconomics — доля себестоимости продаж в выручке до СПП в R1, API и XLSX. |

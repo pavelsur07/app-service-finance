@@ -328,7 +328,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             self::assertIsInt($index);
             self::assertSame($expected, $last[$index]);
         }
-        self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -6));
+        self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %', 'Возврат товара выкупом, ₽'], \array_slice($rows[1], -7));
         $cost = array_map(static fn (string $header): mixed => $last[(int) array_search($header, $rows[1], true)],
             ['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', 'Возврат себестоимости: самовыкупы, ₽', 'Себестоимость']);
         self::assertEquals($cost[3], $cost[0] + $cost[1] + $cost[2], 'части себестоимости в сумме дают итог');
@@ -364,14 +364,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame(['OZ-2', 'Носки', 'B', 'Ozon'], \array_slice($rows[2], 0, 4));
         self::assertSame('Итого', $rows[3][0]);
         self::assertSame('', $rows[3][2]);
-        self::assertSame(['Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -5));
+        self::assertSame(['Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %', 'Возврат товара выкупом, ₽'], \array_slice($rows[1], -6));
         $marketplaceView = $this->readXlsx($container->get(SkuEconomicsXlsxExporter::class)->writeFile($report, false, false));
         self::assertSame(['Ср. чек, ₽'], \array_slice($marketplaceView[1], -1), '«как в отчёте МП» — без колонок самовыкупов');
         self::assertCount(\count($marketplaceView[1]), $marketplaceView[2]);
         self::assertNotContains('Возврат себестоимости: самовыкупы, ₽', $marketplaceView[1]);
         self::assertContains('Возврат себестоимости: возвраты, ₽', $marketplaceView[1]);
         // без самовыкупов: 0 штук, 0 ₽, на единицу — пусто, доля — 0 % при продажах
-        self::assertSame([500, 0, 0, '', 0], \array_slice($rows[2], -5));
+        self::assertSame([500, 0, 0, '', 0, 0], \array_slice($rows[2], -6));
     }
 
     /** @return list<array<int, mixed>> */

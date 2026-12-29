@@ -5,6 +5,11 @@ import { columnsFor, firstDir, headerGroups, isSortId, toggleHidden, visibleColu
 const ids = (columns: readonly { id: string }[]): string[] => columns.map((column) => column.id);
 
 describe('columnsFor', () => {
+    it('поясняет расход самовыкупа', () => {
+        const column = columnsFor(true, true).find(({ id }) => id === 'selfBuyout');
+        expect(column?.hint).toContain('Вознаграждение агента + стоимость невозвращённого товара');
+    });
+
     it('в каждом режиме ставит долю выручки рядом с суммой и позволяет скрыть её отдельно', () => {
         for (const allocated of [true, false]) {
             for (const selfBuyouts of [true, false]) {
@@ -65,7 +70,7 @@ describe('columnsFor', () => {
     });
 
     it('колонки самовыкупов — только в управленческом виде, необязательные', () => {
-        const sb = ['costPriceSelfBuyout', 'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare'];
+        const sb = ['costPriceSelfBuyout', 'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare', 'goodsReturn'];
         expect(ids(columnsFor(true)).filter((id) => sb.includes(id))).toEqual(sb);
         expect(ids(columnsFor(false, false)).filter((id) => sb.includes(id))).toEqual([]);
         expect(columnsFor(true).filter((column) => sb.includes(column.id) && column.required)).toEqual([]);

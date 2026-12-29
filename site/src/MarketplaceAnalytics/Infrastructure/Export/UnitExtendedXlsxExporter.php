@@ -68,15 +68,16 @@ final readonly class UnitExtendedXlsxExporter
         ['label' => 'Самовыкупы, шт.', 'field' => 'buyoutQty', 'type' => 'integer'],
         ['label' => 'Доля самовыкупов, %', 'field' => 'buyoutShare', 'type' => 'percent'],
         ['label' => 'Выручка самовыкупов', 'field' => 'buyoutRevenue', 'type' => 'money'],
-        ['label' => 'Оплата за товар', 'field' => 'buyoutPayment', 'type' => 'money'],
+        ['label' => 'Оплата за товар (справочно)', 'field' => 'buyoutPayment', 'type' => 'money'],
         ['label' => 'Возврат себестоимости: самовыкупы', 'field' => 'buyoutCostPrice', 'type' => 'money'],
-        ['label' => 'Комиссия самовыкупов', 'field' => 'buyoutCommission', 'type' => 'money'],
-        ['label' => 'Логистика самовыкупов', 'field' => 'buyoutLogistics', 'type' => 'money'],
-        ['label' => 'Эквайринг самовыкупов', 'field' => 'buyoutAcquiring', 'type' => 'money'],
-        ['label' => 'НДС самовыкупов', 'field' => 'buyoutVat', 'type' => 'money'],
+        ['label' => 'Комиссия самовыкупов (справочно)', 'field' => 'buyoutCommission', 'type' => 'money'],
+        ['label' => 'Логистика самовыкупов (справочно)', 'field' => 'buyoutLogistics', 'type' => 'money'],
+        ['label' => 'Эквайринг самовыкупов (справочно)', 'field' => 'buyoutAcquiring', 'type' => 'money'],
+        ['label' => 'НДС самовыкупов (справочно)', 'field' => 'buyoutVat', 'type' => 'money'],
         ['label' => 'Вознаграждение', 'field' => 'buyoutFee', 'type' => 'money'],
         ['label' => 'Потеря товара', 'field' => 'buyoutLoss', 'type' => 'money'],
         ['label' => 'Расходы на самовыкупы', 'field' => 'buyoutExpense', 'type' => 'money'],
+        ['label' => 'В т. ч. возврат товара', 'field' => 'buyoutGoodsReturn', 'type' => 'money'],
         ['label' => 'Стоимость самовыкупа', 'field' => 'buyoutUnit', 'type' => 'money'],
         ['label' => 'Продвижение всего', 'field' => 'promotion', 'type' => 'money'],
         ['label' => 'ДРР общий, %', 'field' => 'promotionDrr', 'type' => 'percent'],
@@ -149,7 +150,7 @@ final readonly class UnitExtendedXlsxExporter
         );
 
         if ($request->selfBuyouts) {
-            $text .= ' | Управленческий · только прямые расходы самовыкупов';
+            $text .= ' | Управленческий · НДС и расходы МП сохранены. Расход самовыкупа = вознаграждение + потеря товара';
         }
         if ($sppMissingRows > 0) {
             $text .= sprintf(

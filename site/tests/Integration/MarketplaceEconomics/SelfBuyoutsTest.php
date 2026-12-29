@@ -16,12 +16,18 @@ use App\MarketplaceEconomics\Application\Action\DeleteSelfBuyoutAction;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Application\Action\SaveSelfBuyoutsAction;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
+use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
+use App\MarketplaceEconomics\Application\DTO\WeeklyEconomicsSummary;
 use App\MarketplaceEconomics\Command\EconomicsHealthCheckCommand;
 use App\MarketplaceEconomics\Command\RefreshEconomicsCommand;
+use App\MarketplaceEconomics\Domain\EconomicsLevel;
+use App\MarketplaceEconomics\Domain\SelfBuyoutPurpose;
+use App\MarketplaceEconomics\Domain\SkuMetrics;
 use App\MarketplaceEconomics\Exception\InvalidSelfBuyoutException;
 use App\MarketplaceEconomics\Exception\SelfBuyoutNotFoundException;
 use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use App\MarketplaceEconomics\Infrastructure\Query\EconomicsStore;
+use App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore;
 use App\MarketplaceEconomics\Infrastructure\Query\SkuEconomicsQuery;
 use App\MarketplaceOperations\Application\DTO\DayOperations;
 use App\MarketplaceOperations\Application\DTO\DayWindow;
@@ -77,7 +83,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
 
     #[TestWith([3, 95, 245])]
     #[TestWith([-7, 85, 235])]
-    public function testUnitReversesLastMileAndPartnerDropoffFromOtherCosts(int $partner, int $delivery, int $expense): void
+    public function testUnitKeepsLastMileAndPartnerDropoffInOtherCosts(int $partner, int $delivery, int $expense): void
     {
         $day = new \DateTimeImmutable(self::DATE);
         $listing = $this->listing;
@@ -100,20 +106,20 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $result = $this->container(UnitExtendedQuery::class)
             ->execute($this->companyId, 'ozon', self::DATE, self::DATE, withTagSummary: true, selfBuyouts: true);
         foreach ([$result['items'][0], $result['totals'], $result['tagSummary'][0]] as $row) {
-            self::assertEquals([0, 0, $delivery, $expense, -$expense], [$row['logistics'], $row['otherCosts'], $row['buyoutLogistics'], $row['buyoutExpense'], $row['profit']]);
+            self::assertEquals([67, 25 + $partner, $delivery, 0, -$expense], [$row['logistics'], $row['otherCosts'], $row['buyoutLogistics'], $row['buyoutExpense'], $row['profit']]);
             self::assertEquals([300, 0], [$row['buyoutCostPrice'], $row['costPriceTotal']], 'возврат себестоимости виден отдельно');
         }
         foreach ([$result['items'][0], $result['totals']] as $row) {
             self::assertEquals([300, 0], [$row['costPriceSold'], $row['costPriceReturns']]);
         }
         // сверка: вкладка «Самовыкупы», «Экономика SKU» и Unit Extended — одна сумма
-        $totals = $this->container(\App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore::class)->totals($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION);
+        $totals = $this->container(SelfBuyoutStore::class)->totals($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION);
         $metrics = $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, $day, $day)[$this->listingId];
         self::assertSame([30000, 30000, 1, 0], [$totals->costPriceReturnMinor, $metrics->costPriceSelfBuyout, $totals->quantity, $totals->withoutCostPrice]);
         $summary = $this->container(WidgetSummaryQuery::class)
             ->getSummary($this->companyId, 'ozon', $day, $day, selfBuyouts: true);
         $groups = array_column($summary['widgetGroups'], 'netAmount', 'serviceGroup');
-        self::assertEquals([0, 0, -$expense], [$groups['Логистика'], $groups['Прочие'], $summary['profit']]);
+        self::assertEquals([-67, -25 - $partner, -$expense], [$groups['Логистика'], $groups['Прочие'], $summary['profit']]);
     }
 
     public function testDirectAdjustmentsExcludeStorageAndLimitFeeToSoldQuantity(): void
@@ -125,14 +131,14 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $facade = $this->facade();
         $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', ['2026-11' => 20])[$this->listingId][self::DATE];
         self::assertSame([3, 300000, 45000, 50000], [$a->quantity, $a->revenue, $a->commission, $a->vat]);
-        self::assertSame([90000, 15000, 200000], [$a->loss, $a->fee, $a->expense]);
+        self::assertSame([90000, 15000, 105000], [$a->loss, $a->fee, $a->expense]);
         self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, 'wildberries', []));
         self::assertSame([], $facade->directSelfBuyouts(Uuid::uuid7()->toString(), $from, $to, null, []));
         $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1, 20000));
         self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, null, []));
         $this->refresh();
         $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
-        self::assertSame([0, 20000, 35000], [$a->loss, $a->fee, $a->expense]);
+        self::assertSame([0, 20000, 20000], [$a->loss, $a->fee, $a->expense]);
     }
 
     public function testMarkMovesShareToSelfBuyoutsAndKeepsCanonAndCostPriceForPl(): void
@@ -156,7 +162,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(Command::SUCCESS, $this->health());
     }
 
-    public function testReportGetsOrganicSalesAndSelfBuyoutWithItsVatAlsoWithoutAllocation(): void
+    public function testReportKeepsAllVatAndCommissionAlsoWithoutAllocation(): void
     {
         $this->canon(3);
         $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1));
@@ -164,13 +170,13 @@ final class SelfBuyoutsTest extends IntegrationTestCase
 
         foreach ([true, false] as $allocated) {
             $m = $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, ...[...$this->period(), null, null, ['2026-11' => 20], $allocated])[$this->listingId];
-            // НДС 20/120: органический с 2000 ₽ — 333,33; со всей выручки 3000 ₽ — 500,00; разница — самовыкупу
-            self::assertSame([2, 200000, -33333, -30000], [$m->salesQty, $m->revenue, $m->vat, $m->commission], 'alloc '.(int) $allocated);
-            self::assertSame([85000 - 100000 - 16667, 1], [$m->selfBuyout, $m->selfBuyoutQty], 'alloc '.(int) $allocated);
+            // НДС всей реализации остаётся в исходной статье.
+            self::assertSame([2, 200000, -50000, -45000], [$m->salesQty, $m->revenue, $m->vat, $m->commission], 'alloc '.(int) $allocated);
+            self::assertSame([0, 1], [$m->selfBuyout, $m->selfBuyoutQty], 'alloc '.(int) $allocated);
         }
     }
 
-    public function testSelfBuyoutTakesUnitShareOfPoolOnlyInManagerialAllocatedView(): void
+    public function testStorageStaysInOverheadAfterSelfBuyout(): void
     {
         // хранение без SKU 900 ₽ — целиком на единственный SKU (по выручке: остатков нет)
         $this->canon(3, 90000);
@@ -180,16 +186,15 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->refresh();
 
         $report = fn (bool $allocated, bool $selfBuyouts) => $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, ...[...$this->period(), null, null, [], $allocated, $selfBuyouts])[$this->listingId];
-        // управленческий вид: треть хранения (1 из 3 штук) — в «Самовыкупах»; СМ3 SKU — как без переноса
         $managerial = $report(true, true);
         $marketplace = $report(true, false);
-        self::assertSame([-60000, 85000 - 100000 - 30000], [$managerial->overhead, $managerial->selfBuyout]);
+        self::assertSame([-90000, 0], [$managerial->overhead, $managerial->selfBuyout]);
         self::assertSame([-90000, 0], [$marketplace->overhead, $marketplace->selfBuyout]);
         $full = static fn ($m): int => $m->revenue + $m->commission + $m->ads + $m->overhead;
-        self::assertSame($full($marketplace) - 100000, $full($managerial), 'СМ3 меньше только на оплату за товар вне канона');
+        self::assertSame($full($marketplace) - 100000, $full($managerial), 'СМ3 меньше только на сторнированную выручку');
         // без разнесения нет ни пула, ни его переноса
         $unallocated = $report(false, true);
-        self::assertSame([0, 85000 - 100000], [$unallocated->overhead, $unallocated->selfBuyout]);
+        self::assertSame([0, 0], [$unallocated->overhead, $unallocated->selfBuyout]);
         // затраты дня для гейта и R10 — прежние, гейт зелёный
         self::assertEquals($sumsBefore, $this->facade()->daySums($this->companyId, ...$this->period()));
         self::assertSame(Command::SUCCESS, $this->health());
@@ -225,6 +230,116 @@ final class SelfBuyoutsTest extends IntegrationTestCase
 
         $this->expectException(SelfBuyoutNotFoundException::class);
         $this->container(DeleteSelfBuyoutAction::class)($this->companyId, $id);
+    }
+
+    public function testMarksOfBothPurposesSplitPromotionAndKeepMargin(): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->canon(3);
+        $metrics = fn (bool $allocated = true) => $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, ...[...$this->period(), null, null, ['2026-11' => 20], $allocated])[$this->listingId];
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 2, 3000));
+        $this->refresh();
+        $before = $metrics();
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, 1000), new SelfBuyoutInput($this->listingId, $day, 1, 2000, purpose: SelfBuyoutPurpose::GOODS_RETURN));
+        $this->refresh();
+
+        foreach ([true, false] as $allocated) {
+            $m = $metrics($allocated);
+            self::assertSame([2, -1000, -2000], [$m->selfBuyoutQty, $m->ads, $m->goodsReturn]);
+            self::assertSame([$before->md2(), $before->selfBuyout, $before->vat, $before->costPriceSelfBuyout], [$m->md2(), $m->selfBuyout, $m->vat, $m->costPriceSelfBuyout], 'прибыль не зависит от цели');
+        }
+        $direct = $this->facade()->directSelfBuyouts($this->companyId, ...[...$this->period(), 'ozon', ['2026-11' => 20]])[$this->listingId][self::DATE];
+        self::assertSame([2, 1, 3000, 2000], [$direct->quantity, $direct->goodsReturnQuantity, $direct->expense, $direct->goodsReturnExpense]);
+        $rows = array_map(SelfBuyoutStore::row(...), $this->container(SelfBuyoutStore::class)->listQuery($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION)->executeQuery()->fetchAllAssociative());
+        self::assertSame([[SelfBuyoutPurpose::GOODS_RETURN, 1, 100000, 30000], [SelfBuyoutPurpose::PROMOTION, 1, 100000, 30000]],
+            array_map(static fn ($r): array => [$r->purpose, $r->matchedQuantity, $r->revenueMinor, $r->costPriceReturnMinor], $rows));
+        $totals = $this->container(SelfBuyoutStore::class)->totals($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION);
+        self::assertSame([2, 200000, 60000], [$totals->quantity, $totals->revenueMinor, $totals->costPriceReturnMinor]);
+        // «Как в отчёте МП» и гейт канона новых ключей не видят
+        $plain = $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, ...[...$this->period(), null, null, [], true, false])[$this->listingId];
+        self::assertSame([3, 300000, 0, 0], [$plain->salesQty, $plain->revenue, $plain->selfBuyout, $plain->goodsReturn]);
+        self::assertSame(Command::SUCCESS, $this->health());
+    }
+
+    #[TestWith(['self_buyout', 'Самовыкупы: 1 шт., расходы 1 000 ₽ — не в продажах, в продвижении'])]
+    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт., расходы 1 000 ₽ — не в продажах, из них возврат товара 1 000 ₽ — не в продвижении'])]
+    #[TestWith(['self_buyout_return', 'Самовыкупы: 1 шт. без дополнительных расходов — не в продажах', true])]
+    public function testWeeklyReportNamesPurposeOfSelfBuyouts(string $key, string $expected, bool $noFee = false): void
+    {
+        $total = new SkuMetrics();
+        $total->add('self_buyout', EconomicsLevel::EXTERNAL, -100000, 1, $key);
+        if ($noFee) {
+            $total->add('sale', EconomicsLevel::REVENUE, -100000, -1, $key);
+        }
+        $day = new \DateTimeImmutable(self::DATE);
+        $summary = WeeklyEconomicsSummary::fromReport(new SkuEconomicsReport($day, $day, $day, $day, [], null, $total, new SkuMetrics(), [], 7, 0));
+
+        $text = $this->container(\Twig\Environment::class)->render('notifications/email/economics_weekly_report.txt.twig', ['summary' => $summary]);
+
+        self::assertStringContainsString($expected."\n", (string) preg_replace('/[^\S\n]+/u', ' ', $text));
+    }
+
+    /** Две цели по одной цене: список делит продажи так же, как расчёт дня, — продвижение первым. */
+    public function testListSplitsSamePriceBetweenPurposes(): void
+    {
+        $this->mixedPrices();
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->save(
+            new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::GOODS_RETURN),
+            new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::PROMOTION),
+            new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 500000, purpose: SelfBuyoutPurpose::GOODS_RETURN),
+        );
+        $this->refresh();
+        $store = $this->container(SelfBuyoutStore::class);
+        $rows = $this->container(\App\MarketplaceEconomics\Application\Service\SelfBuyoutSales::class)->describe($this->companyId,
+            array_values(array_map($store::row(...), $store->listQuery($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION)->fetchAllAssociative())));
+
+        self::assertSame([['goods_return', 39000, 0, null], ['promotion', 39000, 1, 39000], ['goods_return', 500000, 1, 500000]],
+            array_map(static fn ($row): array => [$row->purpose->value, $row->salePriceMinor, $row->matchedQuantity, $row->revenueMinor], $rows));
+    }
+
+    public function testRowWithoutPurposeKeepsPurposeOfExistingMark(): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $marks = fn (): array => $this->connection->fetchAllKeyValue('SELECT purpose, quantity FROM me_self_buyout WHERE company_id = ? ORDER BY purpose', [$this->companyId]);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1));
+        self::assertSame(['promotion' => 1], $marks(), 'новая без цели — продвижение');
+
+        $id = (string) $this->connection->fetchOne('SELECT id FROM me_self_buyout WHERE company_id = ?', [$this->companyId]);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, id: $id, purpose: SelfBuyoutPurpose::GOODS_RETURN));
+        self::assertSame(['goods_return' => 1], $marks(), 'цель изменена у отметки, а не заведена вторая');
+        self::assertSame(['promotion', 'goods_return'], json_decode((string) $this->connection->fetchOne("SELECT diff FROM audit_log WHERE company_id = ? AND entity_id = ? AND action = 'UPDATE'", [$this->companyId, $id]), true)['purpose']);
+
+        // повторная загрузка прежнего файла без цели
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 2));
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 2));
+        self::assertSame(['goods_return' => 2], $marks());
+
+        // цена уточняет обе отметки дня одним пакетом, одну из двух — нельзя
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, purpose: SelfBuyoutPurpose::PROMOTION));
+        self::assertSame(['goods_return' => 2, 'promotion' => 1], $marks());
+        // правка обеих по id без цели: у каждой остаётся своя
+        $other = (string) $this->connection->fetchOne('SELECT id FROM me_self_buyout WHERE company_id = ? AND id <> ?', [$this->companyId, $id]);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 5, id: $other), new SelfBuyoutInput($this->listingId, $day, 6, id: $id));
+        self::assertSame(['goods_return' => 6, 'promotion' => 5], $marks());
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, id: $other), new SelfBuyoutInput($this->listingId, $day, 2, id: $id));
+        foreach ([
+            'вторая осталась без цены' => [new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::PROMOTION)],
+            'цель занята другой отметкой' => [new SelfBuyoutInput($this->listingId, $day, 1, id: $id, purpose: SelfBuyoutPurpose::PROMOTION)],
+            'без цели и с той же целью' => [new SelfBuyoutInput($this->listingId, $day->modify('-1 day'), 1), new SelfBuyoutInput($this->listingId, $day->modify('-1 day'), 1, purpose: SelfBuyoutPurpose::PROMOTION)],
+        ] as $case => $batch) {
+            try {
+                $this->save(...$batch);
+                self::fail($case);
+            } catch (InvalidSelfBuyoutException) {
+            }
+            self::assertSame(['goods_return' => 2, 'promotion' => 1], $marks(), $case);
+        }
+        $this->save(
+            new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::PROMOTION),
+            new SelfBuyoutInput($this->listingId, $day, 2, salePriceMinor: 39000, purpose: SelfBuyoutPurpose::GOODS_RETURN),
+        );
+        self::assertSame(['goods_return' => 2, 'promotion' => 1], $marks());
     }
 
     public function testForeignListingFutureDateAndDuplicatesAreRejectedWholeBatch(): void
@@ -361,7 +476,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame([39000, 500000], array_column($this->marks(), 'sale_price_minor'));
         [$from, $to] = $this->period();
         // в списке у каждой отметки — её цена и её доля себестоимости, вместе — итог дня
-        $store = $this->container(\App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore::class);
+        $store = $this->container(SelfBuyoutStore::class);
         $rows = $this->container(\App\MarketplaceEconomics\Application\Service\SelfBuyoutSales::class)->describe($this->companyId,
             array_values(array_map($store::row(...), $store->listQuery($this->companyId, $from, $to, RefreshEconomicsDayAction::RULES_VERSION)->fetchAllAssociative())));
         self::assertSame([[39000, 30000], [500000, 30000]], array_map(static fn ($row): array => [$row->revenueMinor, $row->costPriceReturnMinor], $rows));
@@ -382,7 +497,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->save(new SelfBuyoutInput($this->listingId, $day, 3, salePriceMinor: 3333), new SelfBuyoutInput($this->listingId, $day, 5, salePriceMinor: 500000));
         $this->refresh();
 
-        $store = $this->container(\App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore::class);
+        $store = $this->container(SelfBuyoutStore::class);
         $rows = $this->container(\App\MarketplaceEconomics\Application\Service\SelfBuyoutSales::class)->describe($this->companyId,
             array_values(array_map($store::row(...), $store->listQuery($this->companyId, $day, $day, RefreshEconomicsDayAction::RULES_VERSION)->fetchAllAssociative())));
         self::assertSame([[3, 10000, 90000], [1, 500000, 30000]], array_map(static fn ($row): array => [$row->matchedQuantity, $row->revenueMinor, $row->costPriceReturnMinor], $rows));

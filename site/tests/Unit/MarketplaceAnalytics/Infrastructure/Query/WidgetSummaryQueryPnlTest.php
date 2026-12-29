@@ -90,7 +90,7 @@ final class WidgetSummaryQueryPnlTest extends TestCase
             ]),
         ]);
         $this->economics->expects(self::once())->method('directSelfBuyouts')->willReturn([
-            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 20000)],
+            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 5000)],
         ]);
         $this->stubReturns([]);
         $this->stubCostRows([
@@ -98,7 +98,7 @@ final class WidgetSummaryQueryPnlTest extends TestCase
         ]);
         $row = $this->query->getSummary(self::COMPANY_ID, 'ozon', new \DateTimeImmutable('2026-04-01'), new \DateTimeImmutable('2026-04-30'), selfBuyouts: true);
         self::assertSame([1000.0, -300.0, -350.0, 350.0], [$row['revenue'], $row['costPriceTotal'], $row['totalCosts'], $row['profit']]);
-        self::assertSame([1, 50.0, 200.0, 20.0], [$row['buyoutQty'] ?? null, $row['buyoutShare'] ?? null, $row['buyoutExpense'] ?? null, $row['promotionDrr'] ?? null]);
+        self::assertSame([1, 50.0, 50.0, 5.0], [$row['buyoutQty'] ?? null, $row['buyoutShare'] ?? null, $row['buyoutExpense'] ?? null, $row['promotionDrr'] ?? null]);
     }
 
     public function testReturnsNegativeReturnsTotal(): void

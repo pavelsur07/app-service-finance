@@ -23,16 +23,16 @@ final class UnitBuyouts
     public int $commission = 0;
     public int $logistics = 0;
     public int $acquiring = 0;
-    private int $partnerLogistics = 0;
     public int $fee = 0;
     public int $loss = 0;
     public int $expense = 0;
+    /** Часть `expense` с целью «Возврат товара»: в продвижение и ДРР не входит. */
+    public int $goodsReturn = 0;
 
     /**
      * @param array<string, DirectSelfBuyout> $days
-     * @param array<string, int> $partnerDropoff
      */
-    public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp, array $partnerDropoff = []): void
+    public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp): void
     {
         if (array_sum(array_column($days, 'quantity')) > $sale->quantity) {
             return;
@@ -61,16 +61,11 @@ final class UnitBuyouts
             $this->vat += $vat;
             $this->commission += $a->commission;
             $this->logistics += $a->logistics;
-            // Unit относит последнюю милю (включая ПВЗ WB) и партнёрский Drop-off Ozon к прочим.
-            $partner = $a->lastMile;
-            if (isset($partnerDropoff[$day])) {
-                $partner += self::share($partnerDropoff[$day], $a->quantity, $prices['qty']);
-            }
-            $this->partnerLogistics += $partner;
             $this->acquiring += $a->acquiring;
             $this->fee += $a->fee;
             $this->loss += $a->loss;
-            $this->expense += $a->expense - $a->vat + $vat;
+            $this->expense += $a->expense;
+            $this->goodsReturn += $a->goodsReturnExpense;
         }
     }
 
@@ -94,22 +89,16 @@ final class UnitBuyouts
     public function expenseParts(): array
     {
         return array_values(array_filter([
-            ['code' => 'payment', 'name' => 'Оплата за товар', 'amount' => $this->payment],
-            ['code' => 'revenue', 'name' => 'Выручка самовыкупов', 'amount' => -$this->revenue],
-            ['code' => 'commission', 'name' => 'Комиссия', 'amount' => $this->commission],
-            ['code' => 'logistics', 'name' => 'Логистика, включая последнюю милю', 'amount' => $this->logistics],
-            ['code' => 'acquiring', 'name' => 'Эквайринг', 'amount' => $this->acquiring],
-            ['code' => 'vat', 'name' => 'НДС', 'amount' => $this->vat],
             ['code' => 'fee', 'name' => 'Вознаграждение', 'amount' => $this->fee],
             ['code' => 'loss', 'name' => 'Потеря товара', 'amount' => $this->loss],
         ], static fn (array $part): bool => 0 !== $part['amount']));
     }
 
-    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutPayment: float, buyoutCommission: float, buyoutLogistics: float, buyoutAcquiring: float, buyoutVat: float, buyoutCostPrice: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
+    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutPayment: float, buyoutCommission: float, buyoutLogistics: float, buyoutAcquiring: float, buyoutVat: float, buyoutCostPrice: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutGoodsReturn: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
     public function columns(int $organicQty, float $revenue, float $ads): array
     {
         $qty = $organicQty + $this->quantity;
-        $promotion = round($ads + $this->expense / 100.0, 2);
+        $promotion = round($ads + ($this->expense - $this->goodsReturn) / 100.0, 2);
 
         return [
             'buyoutQty' => $this->quantity,
@@ -124,20 +113,10 @@ final class UnitBuyouts
             'buyoutFee' => $this->fee / 100.0,
             'buyoutLoss' => $this->loss / 100.0,
             'buyoutExpense' => $this->expense / 100.0,
+            'buyoutGoodsReturn' => $this->goodsReturn / 100.0,
             'buyoutUnit' => $this->quantity > 0 ? round($this->expense / 100 / $this->quantity, 2) : null,
             'promotion' => $promotion,
             'promotionDrr' => $revenue > 0 ? round(100 * $promotion / $revenue, 2) : null,
         ];
-    }
-
-    /** @return array<string, float> поправки к расходам (расход положительный) */
-    public function costChanges(): array
-    {
-        return array_filter([
-            'commission' => -$this->commission / 100.0,
-            'logistics' => ($this->partnerLogistics - $this->logistics) / 100.0,
-            'other' => -($this->acquiring + $this->partnerLogistics) / 100.0,
-            'buyout' => $this->expense / 100.0,
-        ]);
     }
 }

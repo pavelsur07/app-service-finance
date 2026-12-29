@@ -186,7 +186,7 @@ enum AbcClass: string
 листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
 `sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
 Для листингов из `detailListingIds` фасад дополнительно отдаёт `saleDays` — известные цены, себестоимость, количество и базу НДС по дням. При частичном покрытии Unit переносит долю известных сумм пропорционально штукам самовыкупов за тот же день.
-`MarketplaceFacade::ozonPartnerDropoffByDay` даёт нетто партнёрского Drop-off в копейках по листингу и дню. В Unit Extended партнёрская обработка и последняя миля сторнируются из прочих услуг, оставаясь в полной логистике самовыкупов.
+`MarketplaceFacade::ozonPartnerDropoffByDay` даёт нетто партнёрского Drop-off в копейках по листингу и дню. В Unit Extended партнёрская обработка и последняя миля остаются в прочих услугах. Логистика самовыкупов показана справочно.
 
 ### Shared Value Objects — `Money`
 
@@ -6042,7 +6042,7 @@ final class OzonStatisticsQueueFullException extends \RuntimeException
 
 ## Модуль MarketplaceAnalytics
 
-У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense` (включает НДС, эквайринг, вознаграждение и потерю товара за вычетом скидок). Его состав — `UnitBuyouts::expenseParts()`: `buyoutPayment` − `buyoutRevenue` + `buyoutCommission` + `buyoutLogistics` (с последней милей) + `buyoutAcquiring` + `buyoutVat` + `buyoutFee` + `buyoutLoss`; в `allCostsBreakdown` — группа «Самовыкупы · Расходы», в Excel — колонки. `promotion` — реклама плюс этот расход, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
+У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense`. Состав по `UnitBuyouts::expenseParts()` равен `buyoutFee` + `buyoutLoss`. Оплата, комиссия, логистика, эквайринг и НДС самовыкупа справочные. В `allCostsBreakdown` — группа «Самовыкупы · Расходы», в Excel — колонки. `buyoutGoodsReturn` — часть расхода с целью «Возврат товара»; `promotion` — реклама плюс расход без неё, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
 
 ### `UnitEconomyCostMapping` — поля
 
@@ -6213,7 +6213,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 | `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `cost_price_return` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
 | `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
 | `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил (`stale` — изменилась отметка самовыкупа) | `(company_id, channel, connection_ref, operation_date)` |
-| `me_self_buyout` | отметка самовыкупа «N штук SKU в дату»: `quantity` (> 0), `agent_fee_minor` (вознаграждение агента за N штук, ≥ 0), `goods_returned`, `sale_price_minor` (цена продавца за штуку, > 0; NULL — не указана), `updated_at`, `updated_by`; сущность-схема `SelfBuyout`, запись — `SelfBuyoutStore` (DBAL) | `id`; unique `(company_id, listing_id, buyout_date, sale_price_minor)` `NULLS NOT DISTINCT`, индекс `(company_id, buyout_date)` |
+| `me_self_buyout` | отметка самовыкупа «N штук SKU в дату»: `quantity` (> 0), `agent_fee_minor` (вознаграждение агента за N штук, ≥ 0), `goods_returned`, `sale_price_minor` (цена продавца за штуку, > 0; NULL — не указана), `purpose` (`SelfBuyoutPurpose`: `promotion` — по умолчанию, `goods_return` — выкуп ради возврата своего товара), `updated_at`, `updated_by`; сущность-схема `SelfBuyout`, запись — `SelfBuyoutStore` (DBAL) | `id`; unique `(company_id, listing_id, buyout_date, sale_price_minor, purpose)` `NULLS NOT DISTINCT`, индекс `(company_id, buyout_date)` |
 
 - Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость — цена на дату (D5) × штуки двумя строками уровня
   `cost_price`: продано (`cost_price`, минус) и возвращено (`cost_price_return`, плюс), их сумма — `me_day.cost_price_minor`; реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
@@ -6223,13 +6223,16 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
   та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
   Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
-- `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам и датам в копейках, включая НДС и разделение оплаты агента и потери товара. Только пересчитанные дни, без `self_buyout_pool`.
+- `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам и датам в копейках, включая НДС и разделение оплаты агента и потери товара; `goodsReturnQuantity` и `goodsReturnExpense` — часть с целью «Возврат товара». Только пересчитанные дни, без доли пулов.
+- Цель самовыкупа (`SelfBuyoutPurpose`) меняет только ключ строк витрины: продвижение — `self_buyout` и `self_buyout_pool`,
+  возврат товара — `self_buyout_return` и `self_buyout_return_pool`; `measure` и суммы те же. Отметки двух целей с одной ценой
+  (или без цены) делят продажи дня подряд, продвижение первым. Ниже ключи названы для продвижения.
 - Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
   отметка — штуки SKU за день, с ценой продавца за штуку или без неё. С ценой (`Domain\SalePrices`): n = min(отмечено,
   продано по этой цене); операции с той же ссылкой `source_refs`, что у этих продаж (СПП, комиссия, логистика
   отправления), — долей n среди продаж по цене, операции без ссылки (эквайринг Ozon) — по штукам, со ссылкой возврата
   или продажи без количества — не переносятся; продажи по цене нет — ничего не переносится. Один SKU дважды в одном отправлении по разным ценам: ссылка
-  общая, комиссия и СПП делятся по штукам. За день у SKU — одна отметка без цены либо отметки с разными ценами; доли «по
+  общая, комиссия и СПП делятся по штукам. За день у SKU — отметки без цены либо отметки с ценами, по одной на цену и цель; доли «по
   штукам» идут подряд (`partAfter`) и вместе не превышают дня. Потеря невернувшегося товара при нескольких отметках —
   отдельная строка `external` без штук. Без цены: n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
   `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме
@@ -6242,12 +6245,17 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   `cost_price` с ключом; `me_day.cost_price_minor` и `costPrice()` её не видят — ОПиУ считает самовыкуп продажей.
   Отметка без продаж в этот день (n = 0) ничего не переносит. Уровни `cost_price`, `info`, `external` — вне тождества
   с каноном (`EconomicsLevel::OUT_OF_CANON_SQL`); затраты гейта и `daySums()` — без строк с ключами
-  `DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL` (`self_buyout`, `self_buyout_pool`).
-- `SkuMetrics::$selfBuyout` (входит в `ads`, СМ2; ДРР и CAC — с ним) и `$selfBuyoutQty`; НДС с выручки самовыкупа
-  (НДС со всей выручки − с органической, `SkuEconomicsQuery`) — в `selfBuyout`, итог НДС прежний.
+  `DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL` (все четыре ключа).
+- `SkuMetrics::$selfBuyout` и `$selfBuyoutQty` — обе цели; `$goodsReturn` — часть с целью «Возврат товара». В `ads`, ДРР и
+  CAC входит `selfBuyout − goodsReturn`; СМ2 = СМ1 + `ads` + `goodsReturn`, поэтому СМ2 и СМ3 от цели не зависят.
+- В управленческих отчётах `SkuMetrics` исключает штуки, полную выручку, справочные скидки и восстанавливает себестоимость.
+  Технические переносы расходов МП и пулов из витрины игнорируются при чтении. Полный НДС реализации остаётся в НДС.
+  Оплата товара в `external` взаимно погашается с выручкой выкупа за вычетом скидок. Расход обеих целей состоит из
+  вознаграждения и стоимости невозвращённого товара. Правило применяется к историческим дням без пересчёта витрины.
 - Запись отметок — `SaveSelfBuyoutsAction(companyId, list<SelfBuyoutInput>, ?userId)`: пакет ≤ 5000 целиком или ничего,
-  значение заменяет прежнее для листинга, дня и цены (повтор ничего не меняет); строка с ценой уточняет отметку без цены,
-  без цены рядом с ценами — ошибка; `id` — правка этой отметки, в том числе её цены; листинг — компании
+  значение заменяет прежнее для листинга, дня, цены и цели (повтор ничего не меняет); строка с ценой уточняет отметку той же
+  цели без цены, без цены рядом с ценами — ошибка; строка без цели сохраняет цель заменяемой отметки, новая —
+  продвижение; `id` — правка этой отметки, в том числе её цены и цели; листинг — компании
   (`MarketplaceFacade::getListingsMetaByIds`), дата не в будущем, без дублей в пакете (`InvalidSelfBuyoutException`).
   `DeleteSelfBuyoutAction(companyId, id)` (`SelfBuyoutNotFoundException`). Транзакцией владеет Action: отметки и
   `EconomicsStore::invalidateDays` (`rules_version = 'stale'`) — одна транзакция; cron пересчитывает такие дни через
@@ -6279,16 +6287,16 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   возврат себестоимости сходится с ними до копейки); `GET …/self-buyouts/sales?listing_id&date` — продажи товара за день: цена продавца, оплата покупателя, штук
   (`SelfBuyoutSales`); `GET …/self-buyouts/hints?from&to` — подсказки «похоже на самовыкуп» (`SelfBuyoutHints`): неотмеченные
   продажи дешевле 20 % обычной цены товара (медиана за период и 60 дней до него, продаж не меньше 3), свежие 200 и `total`;
-  расчёт не меняют; медиана — по всем продажам, поэтому у товара, проданного в основном самовыкупами, подсказок нет; отметка без цены закрывает весь день, с ценой — свою цену; `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
+  расчёт не меняют; медиана — по всем продажам, поэтому у товара, проданного в основном самовыкупами, подсказок нет; отметка без цены закрывает весь день, с ценой — свою цену; `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?, purpose?}]}` →
   `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
   — активные товары компании (SKU, артикул продавца, название; ≤ 20; поиск — в памяти по всем активным листингам); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
   поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
-  необязательные «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽») → `SelfBuyoutImportParser` (артикул — SKU
+  необязательные «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽», «Цель») → `SelfBuyoutImportParser` (артикул — SKU
   маркетплейса или артикул продавца, неоднозначный — ошибка строки; дата ДД.ММ.ГГГГ, ГГГГ-ММ-ДД или ячейка-дата),
   исправные строки остров отправляет в `POST …/self-buyouts`. `GET …/self-buyouts/template` — шаблон xlsx
   (`SelfBuyoutTemplateXlsx`): лист «Самовыкупы» — заголовки ридера без строк, «Товары» — активные товары компании,
   «Как заполнить». `GET …/self-buyouts/history?page&limit` — журнал изменений (`SelfBuyoutHistoryResponse`: когда, кто —
-  e-mail участника через `CompanyFacade::listMembers`, действие, товар, дата, было/стало штук, вознаграждения, «вернулся»). Товары — через `SelfBuyoutListings`
+  e-mail участника через `CompanyFacade::listMembers`, действие, товар, дата, было/стало штук, вознаграждения, «вернулся», цели). Товары — через `SelfBuyoutListings`
   (`MarketplaceFacade`, свой DTO `SelfBuyoutListing`). CSRF изменяющих запросов — заголовок `X-CSRF-Token`, id
   `marketplace_self_buyouts` (`SelfBuyoutApiCsrfListener` по имени маршрута `api_marketplace_economics_self_buyouts*`;
   токен — `csrfToken` в props вкладки «Самовыкупы»). В списке `day_counted` — день есть в витрине (иначе «ещё не
@@ -6308,14 +6316,14 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   `costPriceTotal` = `costPriceSold` − `costPriceReturns` − `buyoutCostPrice`; себестоимость там — из `marketplace_sales.cost_price`
   (записана в продажу), а не цена на дату, как в витрине: если цену задали или изменили после загрузки продажи и продажи не
   пересчитаны, либо день витрины ждёт пересчёта, возврат отличается от R1 и списка самовыкупов.
-- Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж в
-  продвижение; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
-  с ключами `self_buyout` и `self_buyout_pool`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
+- Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж: рекламные —
+  в продвижение, ради возврата товара — в `goods_return`; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
+  с ключами `SELF_BUYOUT_KEYS_SQL`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
   `self_buyout_per_unit` (`SkuMetrics::selfBuyoutPerUnit()`, расход «+»), `self_buyout_share` (% от органики +
-  самовыкупов, `selfBuyoutShare()`) — в ответе, сортировке и xlsx (в виде «как в отчёте МП» колонок нет). R2
-  «Динамика» и её xlsx — колонка «Продвижение» (всё продвижение) и «Самовыкупы» в управленческом виде.
+  самовыкупов, `selfBuyoutShare()`), `goods_return` — в ответе, сортировке и xlsx (в виде «как в отчёте МП» колонок нет). R2
+  «Динамика» и её xlsx — колонка «Продвижение» (всё продвижение), «Самовыкупы» и «Возврат товара выкупом» в управленческом виде.
 - R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
-  `allocation_key` (пары разнесения дают 0), кроме `self_buyout` (перенос доли пулов `self_buyout_pool` уходит вместе с пулами): у SKU только свои затраты, затраты без SKU — в
+  `allocation_key` (пары разнесения дают 0), кроме `self_buyout` и `self_buyout_return` (перенос доли пулов уходит вместе с пулами): у SKU только свои затраты, затраты без SKU — в
   «Нераспределено», итог кабинета тот же.
 - `app:marketplace-economics:refresh` (cron `*/15` со сдвигом 5 мин после перевода; `--recent=45` ночью;
   `--from/--to` вручную; дни с прежней `RULES_VERSION` пересчитываются сами) — точка входа и владелец транзакций: день — одна транзакция,
