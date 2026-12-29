@@ -128,12 +128,12 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         $prices = $facade->getRevenueWithSppByListing($id, null, $date, $date, ['2026-08' => 20], [$listing]);
         $transfer = new \App\MarketplaceAnalytics\Infrastructure\Query\UnitBuyouts();
         $transfer->add([$day => new \App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout(
-            2, 200000, 168000, 28000, 20000, 0, 0, 0, 0, 20000, 16000,
+            2, 200000, 168000, 28000, 20000, 0, 0, 0, 0, 20000, 20000,
         )], $sales[$listing], $prices[$listing]);
-        self::assertSame([10000, 1.0, 84000, 14000, 2000], [
+        self::assertSame([10000, 1.0, 84000, 14000, 20000], [
             $transfer->costPrice, $transfer->costQuantity, $transfer->buyerPrice, $transfer->vat, $transfer->expense,
         ]);
-        self::assertSame(2000, array_sum(array_column($transfer->expenseParts(), 'amount')));
+        self::assertSame(20000, array_sum(array_column($transfer->expenseParts(), 'amount')));
     }
 
     public function testRowsWithoutSppPriceAreReportedInsteadOfGuessed(): void

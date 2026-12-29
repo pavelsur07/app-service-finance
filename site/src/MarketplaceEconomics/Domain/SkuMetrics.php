@@ -42,8 +42,7 @@ final class SkuMetrics
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
     /**
-     * Самовыкупы обеих целей; рекламные входят в `ads`, ради возврата товара — в `goodsReturn`. Перенесённая доля продаж и затрат на них, оплата агенту за товар и
-     * вознаграждение, себестоимость не вернувшегося товара, НДС с выручки самовыкупов.
+     * Вознаграждение и потеря товара по обеим целям. В продвижение входит только рекламная часть.
      */
     public int $selfBuyout = 0;
     public int $selfBuyoutQty = 0;
@@ -81,6 +80,27 @@ final class SkuMetrics
 
     public function add(string $measure, EconomicsLevel $level, int $amount, int $quantity, ?string $allocationKey = null): void
     {
+        // Витрина хранит технические переносы для сверки. В отчёте расходы остаются в исходных статьях.
+        if (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT_POOL, DayEconomicsCalculator::KEY_GOODS_RETURN_POOL], true)) {
+            return;
+        }
+        if (\in_array($allocationKey, [DayEconomicsCalculator::KEY_SELF_BUYOUT, DayEconomicsCalculator::KEY_GOODS_RETURN], true)) {
+            if (EconomicsLevel::MD1 === $level || EconomicsLevel::MD2 === $level) {
+                return;
+            }
+            // external содержит минус оплату покупателя, вознаграждение и потерю.
+            // Исключаем оплату по её составляющим, независимо от порядка строк и группировки.
+            if (EconomicsLevel::REVENUE === $level || EconomicsLevel::INFO === $level) {
+                $this->addBuyoutExpense(EconomicsLevel::REVENUE === $level ? -$amount : $amount, $allocationKey);
+            }
+            if (EconomicsLevel::EXTERNAL === $level) {
+                $this->selfBuyoutQty += $quantity;
+                $this->addBuyoutExpense($amount, $allocationKey);
+
+                return;
+            }
+        }
+
         if (EconomicsLevel::MD2 === $level) {
             // Парные строки распределения кликов и заказов записаны под общим видом ads_allocated.
             if (DayEconomicsCalculator::ADS_ALLOCATED === $measure && null !== $allocationKey) {
@@ -95,16 +115,6 @@ final class SkuMetrics
                 $this->subscriptions += $amount;
             }
         }
-        $goodsReturn = false;
-        if (DayEconomicsCalculator::SELF_BUYOUT === $measure) {
-            $this->selfBuyout += $amount;
-            $this->selfBuyoutQty += EconomicsLevel::EXTERNAL === $level ? $quantity : 0;
-            $goodsReturn = \in_array($allocationKey, [DayEconomicsCalculator::KEY_GOODS_RETURN, DayEconomicsCalculator::KEY_GOODS_RETURN_POOL], true);
-            if ($goodsReturn) {
-                $this->goodsReturn += $amount;
-                $measure = DayEconomicsCalculator::GOODS_RETURN;
-            }
-        }
         if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD, EconomicsLevel::EXTERNAL], true)) {
             $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
         }
@@ -112,7 +122,7 @@ final class SkuMetrics
         match ($level) {
             EconomicsLevel::REVENUE => $this->revenue += $amount,
             EconomicsLevel::COST_PRICE => $this->costPrice += $amount,
-            EconomicsLevel::MD2, EconomicsLevel::EXTERNAL => $goodsReturn ? null : $this->ads += $amount,
+            EconomicsLevel::MD2, EconomicsLevel::EXTERNAL => $this->ads += $amount,
             EconomicsLevel::OVERHEAD => $this->overhead += $amount,
             // удержание WB за рекламу (`ads_settlement`) — тоже справочное, но не скидка покупателю
             EconomicsLevel::INFO => \in_array($measure, [OperationKind::SPP->value, OperationKind::COINVESTMENT->value], true) ? $this->spp += $amount : null,
@@ -139,17 +149,15 @@ final class SkuMetrics
         }
     }
 
-    /** НДС с выручки самовыкупов (знак затраты): стоимость самовыкупа, а не органических продаж. */
-    public function addSelfBuyoutVat(int $promotion, int $goodsReturn = 0): void
+    private function addBuyoutExpense(int $amount, string $key): void
     {
-        $this->selfBuyout += $promotion + $goodsReturn;
-        $this->ads += $promotion;
-        $this->goodsReturn += $goodsReturn;
-        foreach ([DayEconomicsCalculator::SELF_BUYOUT => $promotion, DayEconomicsCalculator::GOODS_RETURN => $goodsReturn] as $measure => $vat) {
-            if (0 !== $vat) {
-                $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $vat;
-            }
+        $this->selfBuyout += $amount;
+        if (DayEconomicsCalculator::KEY_GOODS_RETURN === $key) {
+            $this->goodsReturn += $amount;
+        } else {
+            $this->ads += $amount;
         }
+        $this->costs[$key] = ($this->costs[$key] ?? 0) + $amount;
     }
 
     public function merge(self $other): void

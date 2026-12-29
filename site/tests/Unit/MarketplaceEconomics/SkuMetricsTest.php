@@ -89,7 +89,32 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([56.0, 51.0, 5.0], [$m->percentOfRevenue($m->md1()), $m->percentOfRevenue($m->md2()), $m->drr()]);
     }
 
-    public function testSelfBuyoutIsPromotionWithItsVatAndLeavesOrganicSales(): void
+    public function testFullBuyoutKeepsMarketplaceExpensesAndNoSppIncome(): void
+    {
+        $m = new SkuMetrics();
+        foreach ([
+            ['sale', L::REVENUE, 556450, 2, null], ['spp', L::INFO, 172250, 0, null],
+            ['cost_price', L::COST_PRICE, -179274, 2, null], ['commission', L::MD1, -227476, 0, null],
+            ['logistics_to', L::MD1, -18336, 0, null], ['acquiring', L::MD1, -15368, 0, null],
+            ['logistics_to_last_mile', L::MD1, -1500, 0, 'sales_qty_share'],
+            ['ads_cpc', L::MD2, -50200, 0, null], ['storage', L::OVERHEAD, -397, 0, null],
+            ['storage_share', L::OVERHEAD, -80, 0, 'stock_share'],
+            ['sale', L::REVENUE, -556450, -2, 'self_buyout'], ['spp', L::INFO, -172250, 0, 'self_buyout'],
+            ['cost_price', L::COST_PRICE, 179274, -2, 'self_buyout'], ['commission', L::MD1, 227476, 0, 'self_buyout'],
+            ['logistics_to', L::MD1, 18336, 0, 'self_buyout'], ['acquiring', L::MD1, 15368, 0, 'self_buyout'],
+            ['self_buyout', L::MD2, 295270, 0, 'self_buyout'], ['self_buyout', L::EXTERNAL, -384200, 2, 'self_buyout'],
+            ['logistics_to_last_mile', L::MD1, 1500, 0, 'self_buyout_pool'],
+            ['storage_share', L::OVERHEAD, 80, 0, 'self_buyout_pool'], ['self_buyout', L::MD2, -1580, 0, 'self_buyout_pool'],
+        ] as [$measure, $level, $amount, $qty, $key]) {
+            $m->add($measure, $level, $amount, $qty, $key);
+        }
+        $m->vat = -18295;
+        self::assertSame([0, 0, 0, 0, 2], [$m->revenue, $m->spp, $m->costPrice, $m->selfBuyout, $m->selfBuyoutQty]);
+        self::assertSame([-280975, -331175, -331652], [$m->md1(), $m->md2(), $m->full()]);
+        self::assertArrayNotHasKey('self_buyout', $m->costDetails());
+    }
+
+    public function testOnlyAgentFeeIsPromotionAndAllVatStaysInSales(): void
     {
         $m = new SkuMetrics();
         foreach ([
@@ -100,18 +125,16 @@ final class SkuMetricsTest extends TestCase
         ] as [$measure, $level, $amount, $qty, $key]) {
             $m->add($measure, $level, $amount, $qty, $key);
         }
-        // НДС 20 %: органический с 180 000 — 30 000, со всей выручки с СПП 270 000 — 45 000; разница — самовыкупу
-        $m->vat = -30000;
-        $m->addSelfBuyoutVat(-15000);
+        $m->vat = -45000;
 
-        self::assertSame([2, 200000, 20000, -40000, -60000], [$m->salesQty, $m->revenue, $m->spp, $m->commission, $m->costPrice]);
-        self::assertSame([-45000, 1, -45000, 0, 0], [$m->selfBuyout, $m->selfBuyoutQty, $m->ads, $m->advertising, $m->otherPromotion()]);
-        self::assertSame([170000, 110000, 70000, 25000], [$m->revenueNet(), $m->gross(), $m->md1(), $m->md2()]);
-        self::assertSame(22.5, $m->drr());
-        // стоимость одного самовыкупа 450 ₽; доля — 1 из 3 проданных штук
-        self::assertSame([45000, 33.3], [$m->selfBuyoutPerUnit(), $m->selfBuyoutShare()]);
+        self::assertSame([2, 200000, 20000, -60000, -60000], [$m->salesQty, $m->revenue, $m->spp, $m->commission, $m->costPrice]);
+        self::assertSame([-20000, 1, -20000, 0, 0], [$m->selfBuyout, $m->selfBuyoutQty, $m->ads, $m->advertising, $m->otherPromotion()]);
+        self::assertSame([155000, 95000, 35000, 15000], [$m->revenueNet(), $m->gross(), $m->md1(), $m->md2()]);
+        self::assertSame(10.0, $m->drr());
+        // стоимость одного самовыкупа 200 ₽; доля — 1 из 3 проданных штук
+        self::assertSame([20000, 33.3], [$m->selfBuyoutPerUnit(), $m->selfBuyoutShare()]);
         self::assertSame([null, null], [(new SkuMetrics())->selfBuyoutPerUnit(), (new SkuMetrics())->selfBuyoutShare()]);
-        self::assertSame(-45000, $m->costDetails()['self_buyout']);
+        self::assertSame(-20000, $m->costDetails()['self_buyout']);
         self::assertSame('Самовыкупы', SkuMetrics::costLabel('self_buyout'));
     }
 
@@ -130,20 +153,18 @@ final class SkuMetricsTest extends TestCase
             return $m;
         };
         $promo = $build(DayEconomicsCalculator::KEY_SELF_BUYOUT);
-        $promo->addSelfBuyoutVat(-10000);
         $return = $build(DayEconomicsCalculator::KEY_GOODS_RETURN);
-        $return->addSelfBuyoutVat(0, -10000);
 
-        self::assertSame([-65000, 0, 32.5], [$promo->ads, $promo->goodsReturn, $promo->drr()]);
-        self::assertSame([-20000, -45000, 10.0], [$return->ads, $return->goodsReturn, $return->drr()]);
+        self::assertSame([-40000, 0, 20.0], [$promo->ads, $promo->goodsReturn, $promo->drr()]);
+        self::assertSame([-20000, -20000, 10.0], [$return->ads, $return->goodsReturn, $return->drr()]);
         foreach (['md2', 'full', 'totalCosts', 'otherPromotion', 'selfBuyoutPerUnit', 'selfBuyoutShare'] as $method) {
             self::assertSame($promo->{$method}(), $return->{$method}(), $method.' не зависит от цели');
         }
-        self::assertSame([-45000, 1, 30000], [$return->selfBuyout, $return->selfBuyoutQty, $return->costPriceSelfBuyout]);
-        self::assertSame(['ads_cpc' => -20000, 'self_buyout_return' => -45000], $return->costDetails());
+        self::assertSame([-20000, 1, 30000], [$return->selfBuyout, $return->selfBuyoutQty, $return->costPriceSelfBuyout]);
+        self::assertSame(['ads_cpc' => -20000, 'self_buyout_return' => -20000], $return->costDetails());
         self::assertSame('Возврат товара выкупом', SkuMetrics::costLabel('self_buyout_return'));
         $promo->merge($return);
-        self::assertSame([-90000, -45000, -85000, 0], [$promo->selfBuyout, $promo->goodsReturn, $promo->ads, $promo->otherPromotion()]);
+        self::assertSame([-40000, -20000, -60000, 0], [$promo->selfBuyout, $promo->goodsReturn, $promo->ads, $promo->otherPromotion()]);
     }
 
     public function testCostPriceOfReturnsNetsIntoCostPriceAndPerUnit(): void

@@ -137,8 +137,8 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $period = ['from' => '2026-11-10', 'to' => '2026-11-10'];
 
         $m = $this->api($client, $period)['total'];
-        self::assertSame([2, '2000.00', 1, '-200.00', '200.00', 33.3], [$m['sales_qty'], $m['revenue'], $m['self_buyout_qty'], $m['self_buyout'], $m['self_buyout_per_unit'], $m['self_buyout_share']]);
-        self::assertSame(['-200.00', '800.00'], [$m['ads'], $m['md2']]);
+        self::assertSame([2, '2000.00', 1, '0.00', '0.00', 33.3], [$m['sales_qty'], $m['revenue'], $m['self_buyout_qty'], $m['self_buyout'], $m['self_buyout_per_unit'], $m['self_buyout_share']]);
+        self::assertSame(['-600.00', '0.00', '800.00'], [$m['commission'], $m['ads'], $m['md2']]);
 
         $mp = $this->api($client, $period + ['self_buyouts' => '0'])['total'];
         self::assertSame([3, '3000.00', 0, '0.00', null, '1500.00'], [$mp['sales_qty'], $mp['revenue'], $mp['self_buyout_qty'], $mp['self_buyout'], $mp['self_buyout_per_unit'], $mp['md2']]);
@@ -151,7 +151,7 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/marketplace/economics/dynamics', $period + ['step' => 'day']);
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('th:contains("Самовыкупы, ₽")');
-        self::assertMatchesRegularExpression('/−200,00.*−200,00.*800,00/u', $crawler->filter('tr.me-totals')->text());
+        self::assertMatchesRegularExpression('/−600,00 800,00 0,00 0,00 0,00/u', $crawler->filter('tr.me-totals')->text());
         $crawler = $client->request('GET', '/marketplace/economics/dynamics', $period + ['step' => 'day', 'self_buyouts' => '0']);
         self::assertSelectorNotExists('th:contains("Самовыкупы, ₽")');
         self::assertMatchesRegularExpression('/^Итого 3 3\s000,00 .* 1\s500,00 1\s500,00 50,0 %$/u', $crawler->filter('tr.me-totals')->text(), 'самовыкуп — обычная продажа, СМ2 как у R1');

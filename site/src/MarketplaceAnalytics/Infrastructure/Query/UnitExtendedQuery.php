@@ -60,8 +60,6 @@ final readonly class UnitExtendedQuery
         $costs = $this->marketplaceFacade->getCostAggregatesByListing($companyId, $marketplace, $from, $to);
         $rates = $this->vatRates->rates($companyId, $from, $to);
         $moves = $selfBuyouts ? $this->economics->directSelfBuyouts($companyId, $from, $to, $marketplace, $rates) : [];
-        $partners = [] !== $moves && (null === $marketplace || MarketplaceType::OZON->value === $marketplace)
-            ? $this->marketplaceFacade->ozonPartnerDropoffByDay($companyId, $from, $to, array_keys($moves)) : [];
         $buyoutTotal = new UnitBuyouts();
         $revenueWithSppByListing = $this->marketplaceFacade->getRevenueWithSppByListing(
             $companyId,
@@ -194,7 +192,7 @@ final readonly class UnitExtendedQuery
             $returnsQuantity = null !== $ret ? $ret->returnsQuantity : 0;
             $buyout = new UnitBuyouts();
             if (isset($moves[$listingId], $sale)) {
-                $buyout->add($moves[$listingId], $sale, $revenueWithSppByListing[$listingId] ?? null, $partners[$listingId] ?? []);
+                $buyout->add($moves[$listingId], $sale, $revenueWithSppByListing[$listingId] ?? null);
                 $buyoutTotal->merge($buyout);
                 $revenue = round($revenue - $buyout->revenue / 100, 2);
                 $quantity -= $buyout->quantity;
@@ -207,7 +205,7 @@ final readonly class UnitExtendedQuery
             }
             // null = цены с СПП нет ни у одной операции листинга; без продаж и возвратов — 0.
             $revenueWithSpp = null === $spp ? 0.0 : $knownRevenueWithSpp;
-            $vat = round((float) ($spp->vat ?? '0') - $buyout->vat / 100, 2);
+            $vat = round((float) ($spp->vat ?? '0'), 2);
             $sppMissingRows = $spp->missingRows ?? 0;
             $vatMissingRows = $spp->missingVatRows ?? 0;
             $salesCostPrice = null !== $sale ? (float) $sale->costPriceTotal : 0.0;
@@ -293,10 +291,6 @@ final readonly class UnitExtendedQuery
                 }
             }
 
-            $changes = $buyout->costChanges();
-            $commission = round($commission + ($changes['commission'] ?? 0), 2);
-            $logistics = round($logistics + ($changes['logistics'] ?? 0), 2);
-            $otherCosts = round($otherCosts + ($changes['other'] ?? 0), 2);
             $adSpend = round((float) ($adSpendByListing[$listingId] ?? '0') + $orderAdAccrued, 2);
             $totalCostsVal = round($commission + $logistics + $otherCosts + $adSpend + $buyout->expense / 100, 2);
             $profit = round(
@@ -310,19 +304,6 @@ final readonly class UnitExtendedQuery
             $otherBreakdown = $this->buildBreakdown($allCategoriesRaw, true);
             $allBreakdown = $this->buildBreakdown($allCategoriesRaw, false);
 
-            unset($changes['buyout']);
-            foreach ($changes as $bucket => $change) {
-                $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Прочие услуги'][$bucket];
-                $group = ['serviceGroup' => 'Самовыкупы · '.$name, 'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change, 'categories' => []];
-                $group['categories'][] = [
-                    'code' => 'self_buyout_'.$bucket, 'name' => 'Перенос в самовыкупы',
-                    'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change,
-                ];
-                $allBreakdown[] = $group;
-                if ('other' === $bucket) {
-                    $otherBreakdown[] = $group;
-                }
-            }
             if ($buyout->quantity > 0) {
                 $parts = array_map(static fn (array $part): array => [
                     'code' => 'self_buyout_'.$part['code'], 'name' => $part['name'],

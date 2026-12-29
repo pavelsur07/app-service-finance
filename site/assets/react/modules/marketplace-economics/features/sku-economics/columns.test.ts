@@ -5,6 +5,11 @@ import { columnsFor, firstDir, headerGroups, isSortId, toggleHidden, visibleColu
 const ids = (columns: readonly { id: string }[]): string[] => columns.map((column) => column.id);
 
 describe('columnsFor', () => {
+    it('поясняет расход самовыкупа', () => {
+        const column = columnsFor(true, true).find(({ id }) => id === 'selfBuyout');
+        expect(column?.hint).toContain('Вознаграждение агента + стоимость невозвращённого товара');
+    });
+
     it('в каждом режиме ставит долю выручки рядом с суммой и позволяет скрыть её отдельно', () => {
         for (const allocated of [true, false]) {
             for (const selfBuyouts of [true, false]) {

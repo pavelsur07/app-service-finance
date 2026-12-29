@@ -12,6 +12,13 @@ const header = (showBuyouts: boolean, widths?: number[]): string => renderToStat
 const labels = (html: string): string[] => [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
 
 describe('UnitExtendedHeader', () => {
+    it('отделяет расходы МП от расходов на выкуп', () => {
+        const html = header(true);
+        expect(html).toContain('до исключения самовыкупов');
+        expect(html).toContain('Вознаграждение агента + стоимость невозвращённого товара');
+        expect(html).not.toContain('входит в расходы на самовыкупы');
+    });
+
     it('колонки самовыкупов собраны под группой, слово «самовыкупы» в них не повторяется', () => {
         const [, first, second] = header(true).split('<tr>');
 
@@ -56,6 +63,11 @@ describe('buyoutBreakdownTitle', () => {
 });
 
 describe('buyoutCells', () => {
+    it('не предлагает раскрывать пустой состав расходов', () => {
+        const cells = buyoutCells({ buyoutQty: 2, buyoutExpense: 0 }, { isExpanded: false, onToggle: () => undefined });
+        expect(renderToStaticMarkup(createElement('tr', null, cells))).not.toContain('<button');
+    });
+
     it('суммы в целых рублях, точная — в подсказке', () => {
         const row = { buyoutQty: 2, buyoutRevenue: 1234.56, buyoutShare: 12.5 } as unknown as BuyoutColumns;
         const html = renderToStaticMarkup(createElement('table', null, createElement('tbody', null, createElement('tr', null, buyoutCells(row)))))

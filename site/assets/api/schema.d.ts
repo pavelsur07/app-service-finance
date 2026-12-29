@@ -6419,7 +6419,7 @@ export interface components {
             average_check: string | null;
             /** @description Самовыкупы, шт. (учтённые в продажах дня); в виде «как в отчёте МП» — 0 */
             self_buyout_qty: number;
-            /** @description Стоимость самовыкупов обеих целей, ₽ */
+            /** @description Вознаграждение агента и потеря товара по обеим целям, ₽ */
             self_buyout: string;
             /** @description Стоимость одного самовыкупа, ₽ (расход — «+»); без самовыкупов — null */
             self_buyout_per_unit: string | null;
