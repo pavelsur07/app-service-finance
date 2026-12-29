@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Infrastructure\Http;
 
+use App\Finance\Exception\DocumentConflictException;
 use App\Finance\Exception\PLCategoryInUseException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -15,6 +16,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
+use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /** CSRF и формат ошибок JSON API журнала документов и «Категорий ОПиУ». */
 final readonly class DocumentJournalApiSubscriber implements EventSubscriberInterface
@@ -48,6 +50,11 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             return;
         }
         $exception = $event->getThrowable();
+        if ($exception instanceof DocumentConflictException) {
+            $event->setResponse(new JsonResponse(['error' => ['code' => $exception->errorCode, 'message' => $exception->getMessage()]], 409));
+
+            return;
+        }
         if ($exception instanceof \DomainException || $exception instanceof PLCategoryInUseException) {
             $event->setResponse(new JsonResponse(['error' => ['code' => 'domain_rule_violated', 'message' => $exception->getMessage()]], 422));
 
@@ -65,6 +72,12 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             default => null,
         };
         if (null !== $error) {
+            $previous = $exception->getPrevious();
+            if ($previous instanceof ValidationFailedException) {
+                foreach ($previous->getViolations() as $violation) {
+                    $error['fields'][$violation->getPropertyPath()] ??= (string) $violation->getMessage();
+                }
+            }
             $event->setResponse(new JsonResponse(['error' => $error], $status, $exception->getHeaders()));
         }
     }
@@ -77,6 +90,11 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             'api_finance_documents',
             'api_finance_documents_operations',
             'api_finance_documents_deleted',
+            'api_finance_documents_form',
+            'api_finance_documents_get',
+            'api_finance_documents_copy',
+            'api_finance_documents_create',
+            'api_finance_documents_update',
             'api_finance_documents_delete',
             'api_finance_documents_restore',
             'api_finance_pl_categories',

@@ -7,6 +7,7 @@ namespace App\Finance\Application;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\Document;
 use App\Finance\Enum\DocumentStatus;
+use App\Finance\Exception\DocumentConflictException;
 use App\Finance\Repository\DocumentRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -144,7 +145,7 @@ final readonly class UpdateManualDocumentAction
         }
 
         if ($changed) {
-            throw new \DomainException('Документ изменён другим пользователем — откройте его заново.');
+            throw DocumentConflictException::changed();
         }
     }
 

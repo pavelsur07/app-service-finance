@@ -288,23 +288,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/finance/documents/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Удалить документ ОПиУ */
-        delete: operations["delete_api_finance_documents_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/finance/documents": {
         parameters: {
             query?: never;
@@ -314,6 +297,63 @@ export interface paths {
         };
         /** Журнал документов ОПиУ активной компании */
         get: operations["get_api_finance_documents"];
+        put?: never;
+        /** Создать документ ОПиУ */
+        post: operations["post_api_finance_documents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Документ ОПиУ */
+        get: operations["get_api_finance_documents_get"];
+        /** Изменить документ ОПиУ */
+        put: operations["put_api_finance_documents_update"];
+        post?: never;
+        /** Удалить документ ОПиУ */
+        delete: operations["delete_api_finance_documents_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Заполнение копии документа ОПиУ
+         * @description Ничего не создаёт: копия сохраняется обычным созданием с sourceId. Валютные суммы — в рублях по курсу оригинала.
+         */
+        get: operations["get_api_finance_documents_copy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Варианты выбора формы документа ОПиУ */
+        get: operations["get_api_finance_documents_form"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3375,6 +3415,64 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        DocumentOperationInput: {
+            /** Format: uuid */
+            id: string | null;
+            /**
+             * Format: uuid
+             * @description Без статьи операция не входит в ОПиУ
+             */
+            categoryId: string | null;
+            /**
+             * @description До двух знаков, может быть отрицательной
+             * @example 1500.00
+             */
+            amount: string;
+            /**
+             * Format: uuid
+             * @description null — проект шапки
+             */
+            projectDirectionId: string | null;
+            /**
+             * Format: uuid
+             * @description null — ЦФО шапки
+             */
+            responsibilityCenterId: string | null;
+            comment: string | null;
+        };
+        DocumentFormRequest: {
+            /** Format: date */
+            date: string;
+            number: string | null;
+            /** @description Значение из types вариантов формы */
+            type: string;
+            /** Format: uuid */
+            counterpartyId: string | null;
+            /** Format: uuid */
+            projectDirectionId: string | null;
+            /** Format: uuid */
+            responsibilityCenterId: string | null;
+            description: string | null;
+            /** @description Все операции документа: сохранённая, которой нет в списке, удаляется */
+            operations: components["schemas"]["DocumentOperationInput"][];
+            /**
+             * Format: uuid
+             * @description Только создание, обязателен: UUIDv7, он же ID документа
+             * @default null
+             */
+            idempotencyKey: string | null;
+            /**
+             * Format: uuid
+             * @description Только создание: документ, с которого снята копия
+             * @default null
+             */
+            sourceId: string | null;
+            /**
+             * @description Только правка, обязательна: version карточки
+             * @default null
+             */
+            version: string | null;
+        };
         /** @enum {string} */
         PLCategoryMoveDirection: "up" | "down";
         MovePLCategoryRequest: {
@@ -4765,6 +4863,146 @@ export interface components {
             filters: components["schemas"]["DocumentJournalFilters"];
             choices: components["schemas"]["DocumentJournalChoices"];
             categoryId: string | null;
+        };
+        DocumentCardResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @description Возвращается в запросе правки */
+            version: string;
+            /** Format: date */
+            date: string;
+            number: string | null;
+            type: string;
+            typeLabel: string;
+            /** @enum {string} */
+            status: "DRAFT" | "ACTIVE" | "INACTIVE" | "TO_DELETE";
+            statusLabel: string;
+            /** @description Создан без полного маппинга статей */
+            unmapped: boolean;
+            /** @enum {string} */
+            nature: "INCOME" | "EXPENSE" | "MIXED" | "UNKNOWN";
+            refund: boolean;
+            description: string | null;
+            counterparty: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            project: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            responsibilityCenter: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            /**
+             * @description Валюта сумм операций
+             * @example RUB
+             */
+            currency: string;
+            /** @description Курс ЦБ на дату оплаты; null — рублёвый документ */
+            fx: {
+                rate: string | null;
+                /** Format: date */
+                rateDate: string | null;
+                basisRub: string | null;
+            } | null;
+            /** @description Операция ДДС */
+            basis: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                date: string;
+                account: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                amount: string;
+                allocated: string;
+                remaining: string;
+                /** @description Остаток без операций этого документа */
+                available: string;
+            } | null;
+            operations: {
+                /** Format: uuid */
+                id: string;
+                category: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @enum {string|null} */
+                nature: "INCOME" | "EXPENSE" | null;
+                /** @description Возврат: вычитается */
+                refund: boolean;
+                amount: string;
+                /** @description Вклад в ОПиУ; null — нет статьи или курса */
+                amountRub: string | null;
+                counterparty: string | null;
+                project: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                responsibilityCenter: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                comment: string | null;
+            }[];
+            actions: {
+                edit: boolean;
+                copy: boolean;
+                delete: boolean;
+            };
+            /** @description null — раздел недоступен */
+            links: {
+                settlementSource: string | null;
+                settlementCard: string | null;
+                payroll: string | null;
+            };
+        };
+        DocumentFormOptionsResponse: {
+            /** Format: date */
+            defaultDate: string;
+            types: {
+                value: string;
+                label: string;
+            }[];
+            /** @description Статьи ОПиУ в порядке дерева */
+            categories: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                level: number;
+                /** Format: uuid */
+                parentId: string | null;
+                /**
+                 * @description NONE — доход или расход по знаку суммы
+                 * @enum {string}
+                 */
+                flow: "INCOME" | "EXPENSE" | "NONE";
+            }[];
+            /** @description Проекты в порядке дерева */
+            projects: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                level: number;
+                /** Format: uuid */
+                parentId: string | null;
+                /** @description Узел с дочерними */
+                disabled: boolean;
+            }[];
+            /** @description Действующие ЦФО; архивный ЦФО документа — в его карточке */
+            responsibilityCenters: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            }[];
         };
         /** @enum {string} */
         PLCategoryType: "LEAF_INPUT" | "SUBTOTAL" | "KPI";
@@ -8489,6 +8727,197 @@ export interface operations {
             };
         };
     };
+    get_api_finance_documents: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: 20 | 30 | 50;
+                q?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                direction?: "income" | "expense";
+                type?: string;
+                status?: string;
+                number?: string;
+                projectDirection?: string;
+                counterpartyId?: string;
+                responsibilityCenter?: string;
+                category?: string;
+                includeChildren?: "1";
+                amountFrom?: string;
+                amountTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница журнала */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentJournalPage"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_documents_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан (или уже был создан этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Исходный документ копии не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description document_already_saved — документ с этим ключом записан с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields, операции — operations[N].поле; domain_rule_violated — бизнес-правило */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Документ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCardResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден или удалён */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_finance_documents_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден или удалён */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description document_changed — документ изменён после открытия */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields, операции — operations[N].поле; domain_rule_violated — превышен остаток операции ДДС, документ сделки или зарплаты, сторно */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     delete_api_finance_documents_delete: {
         parameters: {
             query?: never;
@@ -8532,39 +8961,65 @@ export interface operations {
             };
         };
     };
-    get_api_finance_documents: {
+    get_api_finance_documents_copy: {
         parameters: {
-            query?: {
-                page?: number;
-                limit?: 20 | 30 | 50;
-                q?: string;
-                dateFrom?: string;
-                dateTo?: string;
-                direction?: "income" | "expense";
-                type?: string;
-                status?: string;
-                number?: string;
-                projectDirection?: string;
-                counterpartyId?: string;
-                responsibilityCenter?: string;
-                category?: string;
-                includeChildren?: "1";
-                amountFrom?: string;
-                amountTo?: string;
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Несохранённая копия; id, version и id операций — временные */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCardResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден или удалён */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — документ сделки, зарплаты или возврата, нет курса ЦБ */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_documents_form: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Страница журнала */
+            /** @description Варианты */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentJournalPage"];
+                    "application/json": components["schemas"]["DocumentFormOptionsResponse"];
                 };
             };
             /** @description Нет доступа к модулю «Финансы» */
