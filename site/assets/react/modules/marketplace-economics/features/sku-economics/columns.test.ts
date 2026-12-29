@@ -38,6 +38,7 @@ describe('columnsFor', () => {
             const columns = columnsFor(allocated);
             expect(columns[ids(columns).indexOf('costPriceSold') + 1]).toMatchObject({
                 id: 'costPriceSoldPct', metric: 'cost_price_sold_pct', short: 'Себес. %', kind: 'percent',
+                hint: expect.stringContaining('Итоговая себестоимость'),
             });
         }
         expect([pct(40, 2), pct(43.33, 2), pct(null, 2), pct(40)]).toEqual(['40,00 %', '43,33 %', '—', '40,0 %']);

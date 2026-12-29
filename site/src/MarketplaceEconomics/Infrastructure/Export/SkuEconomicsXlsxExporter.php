@@ -152,7 +152,7 @@ final readonly class SkuEconomicsXlsxExporter
     {
         $row->addCell(Cell::fromValue($metrics->costPriceSold() / 100));
         if ($withShares) {
-            $row->addCell(self::shareCell($metrics->costPriceSoldPct()));
+            $row->addCell(self::shareCell($metrics->netCostPricePct()));
         }
         $row->addCell(Cell::fromValue($metrics->costPriceReturns / 100));
         if ($withShares) {

@@ -204,9 +204,9 @@ final class SkuMetrics
         return $this->costPrice - $this->costPriceReturns - $this->costPriceSelfBuyout;
     }
 
-    public function costPriceSoldPct(): ?float
+    public function netCostPricePct(): ?float
     {
-        return $this->expensePct($this->costPriceSold());
+        return $this->expensePct($this->costPrice);
     }
 
     public function costPriceReturnsPct(): ?float
