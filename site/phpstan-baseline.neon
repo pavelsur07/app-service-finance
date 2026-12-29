@@ -6823,24 +6823,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashTransactionExportControllerTest.php
 
 		-
-			message: '#^Cannot call method select\(\) on array\<array\<Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\.$#'
-			identifier: method.nonObject
-			count: 4
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenter constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenterProject constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
 			message: '#^Call to an undefined method object\:\:getSplits\(\)\.$#'
 			identifier: method.notFound
 			count: 1

@@ -47,6 +47,7 @@ export default defineConfig({
                 payroll_page: "./assets/react/entrypoints/payroll_page.tsx",
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
                 cash_operations_pages: "./assets/react/entrypoints/cash_operations_pages.tsx",
+                cash_operation_pages: "./assets/react/entrypoints/cash_operation_pages.tsx",
                 cash_assignment_page: "./assets/react/entrypoints/cash_assignment_page.tsx",
                 onec_documents_page: "./assets/react/entrypoints/onec_documents_page.tsx",
                 onec_connection_page: "./assets/react/entrypoints/onec_connection_page.tsx",

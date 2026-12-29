@@ -51,9 +51,6 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
             self::assertSelectorExists('#refunds a[href="'.$path.'"]');
             self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
         }
-        $client->request('GET', '/finance/cash-transactions/'.$payment->getId().'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
         $this->createFrom($client, $refund, false);
         self::assertResponseIsSuccessful();
         self::assertSame($path, json_decode((string) $client->getResponse()->getContent(), true)['redirect']);
@@ -220,39 +217,6 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
     {
         yield [false];
         yield [true];
-    }
-
-    public function testOrdinaryFormCanEditMultiSplitDescription(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->prepareCompanyContext();
-        [$tx, $category] = $this->persistTransaction($company);
-        $category->setAllowPlDocument(false);
-        $other = (new CashflowCategory(Uuid::uuid7()->toString(), $company))->setName('Other')->setAllowPlDocument(false);
-        $this->em()->persist($other);
-        $this->em()->flush();
-        $input = new \App\Cash\Application\DTO\CashTransactionSplitsInput();
-        foreach ([[$category->getId(), '600'], [$other->getId(), '400']] as [$id, $amount]) {
-            $row = new \App\Cash\Application\DTO\CashTransactionSplitInput();
-            $row->cashflowCategoryId = $id;
-            $row->amount = $amount;
-            $input->rows[] = $row;
-        }
-        self::getContainer()->get(\App\Cash\Application\Transaction\SaveCashTransactionSplitsAction::class)($tx, $input);
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/finance/cash-transactions/'.$tx->getId().'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('[data-multi-split-notice] a[href$="/splits"]'));
-        self::assertStringContainsString('Общую сумму, валюту и статью', $crawler->text());
-        $form = $crawler->filter('form[name="cash_transaction"]')->form();
-        $form['cash_transaction[description]'] = 'Description changed';
-        $client->submit($form);
-        self::assertResponseRedirects('/finance/cash-transactions/');
-        $stored = $this->em()->getConnection()->fetchAssociative('SELECT amount, description FROM cash_transaction WHERE id = :id', ['id' => $tx->getId()]);
-        self::assertIsArray($stored);
-        self::assertSame('1000.00', $stored['amount']);
-        self::assertSame('Description changed', $stored['description']);
     }
 
     private function post(KernelBrowser $client, User $user, Company $company, CashTransaction $tx): void

@@ -17,6 +17,8 @@ export interface CreateFromResult {
     redirect?: string;
     success?: boolean;
     flash?: string;
+    /** Созданный документ. */
+    document_id?: string;
 }
 
 /** Пропсы острова `cash-transactions` из `templates/transaction/index.html.twig`. */

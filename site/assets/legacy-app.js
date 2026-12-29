@@ -28,7 +28,6 @@ import './autosubmit.js';
 import './busy_submit.js';
 import { showFlashToasts } from './flash_toasts.js';
 import { initDdsTreePickers, observeDdsTreePickers } from './dds_tree_picker.js';
-import { initDdsOperation } from './pages/dds_operation.js';
 import { initSettlementUi } from './pages/settlement.js';
 import { initCashTransfer } from './pages/cash_transfer.js';
 import { initMoneyAccountForm } from './pages/money_account.js';
@@ -81,7 +80,6 @@ document.addEventListener('click', (event) => {
 const initDds = () => {
   initDdsTreePickers();
   observeDdsTreePickers();
-  initDdsOperation();
   initSettlementUi();
   initCashTransfer();
   initMoneyAccountForm();

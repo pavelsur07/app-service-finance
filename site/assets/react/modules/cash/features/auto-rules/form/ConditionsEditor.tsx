@@ -2,7 +2,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import type { RuleForm } from '../common/autoRules.api';
 import { availableFields, CARD_OPERATIONS, conditionErrorKey, operatorsOf, valueControl } from './conditions';
 import type { ConditionDraft, Version } from './conditions';
-import { CounterpartyField } from './pickers';
+import { CounterpartyField } from '@/react/shared/filters/PickerFields';
 
 export interface ConditionsEditorProps {
     form: RuleForm;

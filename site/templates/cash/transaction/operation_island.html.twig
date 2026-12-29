@@ -1,0 +1,29 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cash_operation_pages') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cash_operation_pages') }}
+{% endblock %}
+
+{% block breadcrumbs %}
+    {% include 'partials/_breadcrumbs.html.twig' with {
+        breadcrumbs: [
+            {label: 'Деньги'},
+            {label: 'Операции ДДС', path: 'cash_transaction_index', params: app.request.query.all},
+            {label: crumb}
+        ]
+    } %}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова страниц одной операции: страница — data-page, данные — /api/cash/transactions
+   (assets/react/modules/cash/features/operation). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
+{% set islandProps = props|merge({csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')}) %}
+<div data-island="cash-operation-pages" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
+{% endblock %}

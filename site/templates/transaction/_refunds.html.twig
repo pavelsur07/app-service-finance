@@ -1,15 +1,10 @@
 {# tx — текущая операция, links — подтверждённые пары, candidates — возможные оплаты, canLink — право записи, page и more — пагинация. #}
-{% set editing = editing|default(false) %}
-{% set pageRoute = editing ? 'cash_transaction_edit' : 'cash_transaction_show' %}
-{% set pageParams = (editing ? app.request.query.all : {})|merge({id: tx.id, _fragment: 'refunds'}) %}
-<section id="refunds" class="card{{ editing ? '' : ' mt-3' }}">
+{% set pageParams = {id: tx.id, _fragment: 'refunds'} %}
+<section id="refunds" class="card mt-3">
     <div class="card-header">
         <h2 class="card-title">Возвраты</h2>
     </div>
-    {% if editing %}
-        <p class="card-body dds-op__refund-note mb-0" role="status">Сохраните изменения операции, чтобы продолжить работу с возвратами.</p>
-    {% endif %}
-    <div class="card-body dds-op__refund-content">
+    <div class="card-body">
         {% if links is not empty %}
             {% set original = links[0].original_id == tx.id %}
             {% if original %}
@@ -71,10 +66,10 @@
         {% if canLink and links is empty and (more or page > 1) %}
             <nav aria-label="Подбор оплаты" class="d-flex gap-3 mb-3">
                 {% if page > 1 %}
-                    <a rel="prev" href="{{ path(pageRoute, pageParams|merge({refundPage: page - 1})) }}">Предыдущие оплаты</a>
+                    <a rel="prev" href="{{ path('cash_transaction_show', pageParams|merge({refundPage: page - 1})) }}">Предыдущие оплаты</a>
                 {% endif %}
                 {% if more %}
-                    <a rel="next" href="{{ path(pageRoute, pageParams|merge({refundPage: page + 1})) }}">Следующие оплаты</a>
+                    <a rel="next" href="{{ path('cash_transaction_show', pageParams|merge({refundPage: page + 1})) }}">Следующие оплаты</a>
                 {% endif %}
             </nav>
         {% endif %}

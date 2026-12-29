@@ -5,6 +5,7 @@ import { eligible, target } from './assignment';
 import { useAssignment, useFound } from './useAssignment';
 import { ApiError } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
+import { useNextNotice } from '@/react/shared/lib/nextNotice';
 import { appliedChips, toSearch, without } from './filters';
 import type { Filters } from './filters';
 import { AutoRuleDialog, ConfirmDialog } from './TransactionDialogs';
@@ -29,7 +30,8 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     const api = useMemo(() => cashApi(props.csrfToken), [props.csrfToken]);
     const rootRef = useRef<HTMLDivElement>(null);
     const [dialog, setDialog] = useState<Dialog | null>(null);
-    const [notice, setNotice] = useState<Notice | null>(null);
+    const arrived = useNextNotice();
+    const [notice, setNotice] = useState<Notice | null>(arrived === null ? null : { variant: 'success', text: arrived });
     const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
     // Выбор принадлежит загруженному ответу: новая страница, фильтр или перечитывание его сбрасывают,
     // а пока идёт загрузка, на экране чужие для нового адреса строки — выбора нет.

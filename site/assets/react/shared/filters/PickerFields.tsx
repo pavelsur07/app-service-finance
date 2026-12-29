@@ -6,29 +6,46 @@ import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { clip } from '@/react/shared/format/clip';
 import { treeFromFlat } from '@/dds_tree_rows.js';
-import type { TreeLeaf, TreeNode } from '@/dds_tree_rows.js';
+import type { Flow, TreeLeaf, TreeNode } from '@/dds_tree_rows.js';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
-import type { Flow, FormOptions } from './conditions';
 
 /*
- * Поля-пикеры формы правила — пилюля с окном из shared/filters, как выбор контрагента на
- * «Продавцах в выписках». TODO(ds): поле-пикер формы вместо пилюли фильтра.
+ * Поля форм «Статья», «Контрагент», «Проект»: кнопка с окном выбора из shared/filters.
+ * `wide` — поле во всю ширину с полной подписью, иначе пилюля с короткой.
  */
 
 type ButtonProps = FilterPillProps['buttonProps'];
 
+export interface CategoryOption {
+    id: string;
+    name: string;
+    parent_id: string | null;
+    flow: Flow;
+}
+
+export interface ProjectOption {
+    id: string;
+    name: string;
+    level: number;
+    /** Узел с дочерними — заголовок без выбора. */
+    disabled: boolean;
+}
+
+const pillLabel = (text: string, wide: boolean): string => (wide ? text : clip(text));
+
 export interface CategoryFieldProps {
-    categories: FormOptions['categories'];
+    categories: readonly CategoryOption[];
     value: string;
     placeholder: string;
     /** Направление по типу операции; null («Любое») — без фильтра. */
-    direction: Flow | null;
+    direction: 'in' | 'out' | null;
     onChange: (id: string) => void;
     buttonProps?: ButtonProps;
+    wide?: boolean;
 }
 
 /** Статья ДДС: дерево, группы только раскрываются, фильтр по направлению с «Показать все». */
-export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps }: CategoryFieldProps): JSX.Element {
+export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps, wide = false }: CategoryFieldProps): JSX.Element {
     const [showAll, setShowAll] = useState(false);
     const tree = useMemo((): TreeNode[] => {
         const flows = new Map(categories.map((c) => [c.id, c.flow]));
@@ -42,7 +59,7 @@ export function CategoryField({ categories, value, placeholder, direction, onCha
     const selected = categories.find((c) => c.id === value);
 
     return (
-        <FilterPill label={selected ? clip(selected.name) : placeholder} active={selected !== undefined} dialogLabel="Выбор статьи ДДС" buttonProps={buttonProps}>
+        <FilterPill label={selected ? pillLabel(selected.name, wide) : placeholder} active={selected !== undefined} dialogLabel="Выбор статьи ДДС" buttonProps={buttonProps} wide={wide}>
             {(close) => (
                 <>
                     {direction !== null && (
@@ -74,15 +91,16 @@ export interface CounterpartyFieldProps {
     placeholder: string;
     onChange: (item: PickerItem | null) => void;
     buttonProps?: ButtonProps;
+    wide?: boolean;
 }
 
 /** Контрагент: поиск по названию или ИНН; выбранный (и архивный) — первым в списке. */
-export function CounterpartyField({ value, valueLabel, placeholder, onChange, buttonProps }: CounterpartyFieldProps): JSX.Element {
+export function CounterpartyField({ value, valueLabel, placeholder, onChange, buttonProps, wide = false }: CounterpartyFieldProps): JSX.Element {
     const label = value === '' ? undefined : (valueLabel ?? value);
     const items = useMemo((): PickerItem[] => (label === undefined ? [] : [{ id: value, label }]), [value, label]);
 
     return (
-        <FilterPill label={label === undefined ? placeholder : clip(label)} active={label !== undefined} dialogLabel="Выбор контрагента" buttonProps={buttonProps}>
+        <FilterPill label={label === undefined ? placeholder : pillLabel(label, wide)} active={label !== undefined} dialogLabel="Выбор контрагента" buttonProps={buttonProps} wide={wide}>
             {(close) => (
                 <ListPicker
                     items={items}
@@ -103,25 +121,28 @@ export function CounterpartyField({ value, valueLabel, placeholder, onChange, bu
 }
 
 export interface ProjectFieldProps {
-    projects: FormOptions['projects'];
+    projects: readonly ProjectOption[];
     value: string;
     placeholder: string;
+    /** false — выбранный можно только заменить. */
+    clearable?: boolean;
     onChange: (id: string) => void;
     buttonProps?: ButtonProps;
+    wide?: boolean;
 }
 
 /** Направление / проект: дерево списком, узлы с дочерними — заголовки без выбора. */
-export function ProjectField({ projects, value, placeholder, onChange, buttonProps }: ProjectFieldProps): JSX.Element {
+export function ProjectField({ projects, value, placeholder, clearable = true, onChange, buttonProps, wide = false }: ProjectFieldProps): JSX.Element {
     const items = useMemo((): PickerItem[] => projects.map((p) => ({ id: p.id, label: p.name, level: p.level, selectable: !p.disabled })), [projects]);
     const selected = projects.find((p) => p.id === value);
 
     return (
-        <FilterPill label={selected ? clip(selected.name) : placeholder} active={selected !== undefined} dialogLabel="Выбор проекта" buttonProps={buttonProps}>
+        <FilterPill label={selected ? pillLabel(selected.name, wide) : placeholder} active={selected !== undefined} dialogLabel="Выбор проекта" buttonProps={buttonProps} wide={wide}>
             {(close) => (
                 <ListPicker
                     items={items}
                     selectedId={value}
-                    allLabel={placeholder}
+                    allLabel={clearable ? placeholder : undefined}
                     onSelect={(item) => { close(); onChange(item?.id ?? ''); }}
                     search={{ placeholder: 'Название проекта', ariaLabel: 'Найти проект по названию', emptyText: 'Проект не найден. Проверьте название.' }}
                 />

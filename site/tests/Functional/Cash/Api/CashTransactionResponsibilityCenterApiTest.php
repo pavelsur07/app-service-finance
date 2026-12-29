@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Functional\Cash\Controller;
+namespace App\Tests\Functional\Cash\Api;
 
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
@@ -13,17 +13,10 @@ use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use Ramsey\Uuid\Uuid;
 
-final class CashTransactionRouteRequirementTest extends WebTestCaseBase
+final class CashTransactionResponsibilityCenterApiTest extends WebTestCaseBase
 {
-    public function testShowRejectsMalformedUuidBeforeController(): void
-    {
-        $client = static::createClient();
-        $client->request('GET', '/finance/cash-transactions/'.str_repeat('-', 36));
-
-        self::assertResponseStatusCodeSame(404);
-    }
-
     public function testManualCreateAcceptsAllowedProjectAndResponsibilityCenterPair(): void
     {
         $client = static::createClient();
@@ -32,20 +25,10 @@ final class CashTransactionRouteRequirementTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
-        $crawler = $client->request('GET', '/finance/cash-transactions/new');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name="cash_transaction[responsibilityCenterId]"]');
-
-        $form = $crawler->selectButton('Сохранить')->form();
-        $form['cash_transaction[occurredAt]'] = '2026-07-18';
-        $form['cash_transaction[moneyAccount]']->select($account->getId());
-        $form['cash_transaction[direction]']->select('1');
-        $form['cash_transaction[amount]'] = '1000';
-        $form['cash_transaction[projectDirection]']->select($project->getId());
-        $form['cash_transaction[responsibilityCenterId]']->select($center->getId());
-
-        $client->submit($form);
-        self::assertResponseRedirects('/finance/cash-transactions/');
+        $client->jsonRequest('POST', '/api/cash/transactions', [
+            'idempotency_key' => Uuid::uuid7()->toString(),
+        ] + $this->values((string) $account->getId(), '1000', (string) $project->getId(), (string) $center->getId()), ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(201, (string) $client->getResponse()->getContent());
 
         $saved = $this->em()->getRepository(CashTransaction::class)->findOneBy(['company' => $company]);
         self::assertInstanceOf(CashTransaction::class, $saved);
@@ -77,14 +60,13 @@ final class CashTransactionRouteRequirementTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
-        $crawler = $client->request('GET', '/finance/cash-transactions/'.$tx->getId().'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('select[name="cash_transaction[responsibilityCenterId]"]', 'Краснодар [CFO_KRD]');
-
-        $form = $crawler->selectButton('Сохранить')->form();
-        $form['cash_transaction[amount]'] = '1001';
-        $client->submit($form);
-        self::assertResponseRedirects('/finance/cash-transactions/');
+        $client->jsonRequest(
+            'PUT',
+            '/api/cash/transactions/'.$tx->getId(),
+            $this->values((string) $account->getId(), '1001', (string) $project->getId(), (string) $center->getId()),
+            ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')],
+        );
+        self::assertResponseStatusCodeSame(204, (string) $client->getResponse()->getContent());
 
         $this->em()->clear();
         $saved = $this->em()->find(CashTransaction::class, $tx->getId());
@@ -92,6 +74,16 @@ final class CashTransactionRouteRequirementTest extends WebTestCaseBase
         self::assertSame('1001.00', $saved->getAmount());
         self::assertSame($project->getId(), $saved->getProjectDirection()?->getId());
         self::assertSame($center->getId(), $saved->getResponsibilityCenterId());
+    }
+
+    /** @return array<string, string|null> */
+    private function values(string $accountId, string $amount, string $projectId, string $centerId): array
+    {
+        return [
+            'occurred_at' => '2026-07-18', 'money_account_id' => $accountId, 'direction' => 'OUTFLOW', 'amount' => $amount,
+            'cashflow_category_id' => null, 'project_direction_id' => $projectId, 'responsibility_center_id' => $centerId,
+            'counterparty_id' => null, 'description' => null,
+        ];
     }
 
     /**
@@ -112,7 +104,7 @@ final class CashTransactionRouteRequirementTest extends WebTestCaseBase
             ProjectDirection::CODE_GENERAL,
         );
         $systemCenter = new FinancialResponsibilityCenter(
-            $company->getId(),
+            (string) $company->getId(),
             FinancialResponsibilityCenter::CODE_GENERAL,
             FinancialResponsibilityCenter::NAME_GENERAL,
         );
@@ -121,13 +113,13 @@ final class CashTransactionRouteRequirementTest extends WebTestCaseBase
             $company,
             'Продажа компьютеров',
         );
-        $center = new FinancialResponsibilityCenter($company->getId(), 'CFO_KRD', 'Краснодар');
+        $center = new FinancialResponsibilityCenter((string) $company->getId(), 'CFO_KRD', 'Краснодар');
 
         foreach ([$user, $company, $account, $systemProject, $systemCenter, $project, $center] as $entity) {
             $this->em()->persist($entity);
         }
-        $this->em()->persist(new FinancialResponsibilityCenterProject($company->getId(), $systemProject, $systemCenter));
-        $this->em()->persist(new FinancialResponsibilityCenterProject($company->getId(), $project, $center));
+        $this->em()->persist(new FinancialResponsibilityCenterProject((string) $company->getId(), $systemProject, $systemCenter));
+        $this->em()->persist(new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center));
         $this->em()->flush();
 
         return [$user, $company, $account, $project, $center];
