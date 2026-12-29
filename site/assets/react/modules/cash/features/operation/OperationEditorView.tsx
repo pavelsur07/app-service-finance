@@ -6,8 +6,8 @@ import { NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
 import { dateTimeRu } from '../operations-pages/format';
 import { ROUTES } from '../transactions-list/transactions.api';
+import { Badges, DeletedBanner } from './CardParts';
 import { CreateDocumentButton } from './CreateDocumentButton';
-import { money } from './money';
 import { LINKS } from './operation.api';
 import type { Card, FormOptions, OperationApi } from './operation.api';
 import { OperationDocuments } from './OperationDocuments';
@@ -31,6 +31,7 @@ export interface OperationEditorViewProps {
     counterpartyLabel: string | undefined;
     listHref: string;
     api: OperationApi;
+    categoryNote: string | null;
     onField: (patch: Partial<OperationState>) => void;
     onCounterparty: (item: PickerItem | null) => void;
     onSubmit: (event: FormEvent) => void;
@@ -80,6 +81,7 @@ export function OperationEditorView(props: OperationEditorViewProps): JSX.Elemen
                             errors={props.failure.fields}
                             disabled={!editable || props.saving}
                             counterpartyLabel={props.counterpartyLabel}
+                            categoryNote={props.categoryNote}
                             onField={props.onField}
                             onCounterparty={props.onCounterparty}
                         />
@@ -138,28 +140,11 @@ function statusText(card: Card | null, dirty: boolean, editable: boolean): strin
     return dirty ? 'Есть несохранённые изменения' : 'Все изменения сохранены';
 }
 
-/** Направление с суммой, «Из выписки», «Удалена». */
-export function Badges({ card }: { card: Card }): JSX.Element {
-    const inflow = card.direction === 'INFLOW';
-
-    return (
-        <>
-            <span className={`dds-badge dds-badge--${inflow ? 'in' : 'out'}`}>{inflow ? 'Приток +' : 'Отток −'}{money(card.amount, card.currency)}</span>
-            {card.source.from_bank && <span className="dds-badge dds-badge--bank">Из выписки</span>}
-            {card.deleted_at !== null && <span className="dds-badge dds-badge--deleted">Удалена</span>}
-        </>
-    );
-}
-
 function Banner({ card, onRestore }: { card: Card; onRestore: () => void }): JSX.Element {
     return (
         <>
-            {card.deleted_at !== null ? (
-                <div className="dds-op__banner dds-op__banner--warn" role="status">
-                    <div><strong>Операция удалена и не учитывается в остатках.</strong> Поля доступны только для чтения.</div>
-                    {card.actions.restore && <button type="button" className="btn dds-op__btn" onClick={onRestore}>Восстановить</button>}
-                </div>
-            ) : card.source.from_bank && (
+            <DeletedBanner card={card} note="Поля доступны только для чтения." onRestore={onRestore} />
+            {card.deleted_at === null && card.source.from_bank && (
                 <div className="dds-op__banner dds-op__banner--info" role="note">
                     <strong>Операция загружена из банковской выписки.</strong>{' '}
                     Дата, счёт, направление и сумма пришли из банка — при их изменении остаток перестанет совпадать с выпиской.

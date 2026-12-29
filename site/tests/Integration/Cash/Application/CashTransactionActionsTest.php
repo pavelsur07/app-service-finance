@@ -7,7 +7,7 @@ namespace App\Tests\Integration\Cash\Application;
 use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Cash\Application\AddCashTransactionAction;
 use App\Cash\Application\CreateCashTransactionByKeyAction;
-use App\Cash\Application\Document\CreatePnlDocumentFromTransactionAction;
+use App\Cash\Application\Document\CreateDocumentFromTransactionAction;
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Service\Transaction\CashTransactionEntryFingerprint;
 use App\Cash\Application\Transaction\DeleteCashTransactionAction;
@@ -342,17 +342,16 @@ final class CashTransactionActionsTest extends IntegrationTestCase
     public function testPnlDocumentForFullyAllocatedTransactionIsRejected(): void
     {
         $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
-        $document = $this->action(CreatePnlDocumentFromTransactionAction::class)($tx);
-        $documentId = (string) $document->getId();
+        $documentId = (string) $this->action(CreateDocumentFromTransactionAction::class)($tx, false)->documentId;
         $this->em->clear();
         self::assertInstanceOf(Document::class, $this->em->find(Document::class, $documentId));
 
         $tx = $this->em->find(CashTransaction::class, (string) $tx->getId());
         self::assertInstanceOf(CashTransaction::class, $tx);
 
-        $this->expectException(\DomainException::class);
+        $this->expectException(\App\Cash\Exception\CashDocumentOperationException::class);
 
-        $this->action(CreatePnlDocumentFromTransactionAction::class)($tx);
+        $this->action(CreateDocumentFromTransactionAction::class)($tx, false);
     }
 
     /**

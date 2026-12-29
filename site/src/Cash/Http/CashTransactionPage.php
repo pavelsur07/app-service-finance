@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Cash\Http;
 
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Infrastructure\Query\CashRefundQuery;
@@ -44,16 +43,6 @@ final readonly class CashTransactionPage
             'refundPage' => $page,
             'moreRefunds' => count($candidates) > CashRefundQuery::PAGE_SIZE,
         ];
-    }
-
-    public function canCreatePnlDocument(CashTransaction $transaction): bool
-    {
-        $category = $transaction->getCashflowCategory();
-
-        return $transaction->getSplits()->count() <= 1
-            && $transaction->getRemainingMoney()->isPositive()
-            && $category instanceof CashflowCategory
-            && $category->isAllowPlDocument();
     }
 
     /**

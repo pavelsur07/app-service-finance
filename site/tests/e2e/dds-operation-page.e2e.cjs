@@ -1,17 +1,18 @@
-// Браузерный сценарий страницы «Операция ДДС» на поднятом стенде (не входит в phpunit).
+// Браузерный сценарий страниц «Операция ДДС» (правка, просмотр, разбивка) на поднятом стенде (не входит в phpunit).
 // Нужны: приложение по адресу SITE_IP (Host: localhost), пользователь owner@app.ru/password
-// с ролью владельца, операция-отток TX_ID с выбранной статьёй-оттоком и деревом статей.
+// с ролью владельца, операция-отток TX_ID с одной статьёй-оттоком, без документов ОПиУ и возвратов.
 // Запуск (Chrome в контейнере, сеть стенда):
 //   docker run --rm --network <сеть> -e NODE_PATH=/usr/src/app/node_modules -e SITE_IP=<ip> -e TX_ID=<uuid> \
 //     -v $PWD:/site -v <папка>:/shots -w /site --entrypoint node zenika/alpine-chrome:with-puppeteer \
 //     tests/e2e/dds-operation-page.e2e.cjs /shots
-// Сценарий меняет операцию (сумма, удаление/восстановление) — гонять на стенде, не на проде.
+// Сценарий меняет операцию (сумма, разбивка, удаление и восстановление) — гонять на стенде, не на проде.
 const path = require('path');
 const puppeteer = require('puppeteer');
 
 const { SITE_IP, TX_ID } = process.env;
 const SHOTS = process.argv[2] || '';
-const EDIT = `/finance/cash-transactions/${TX_ID}/edit`;
+const SHOW = `/finance/cash-transactions/${TX_ID}`;
+const EDIT = `${SHOW}/edit`;
 
 (async () => {
   const browser = await puppeteer.launch({
@@ -32,153 +33,126 @@ const EDIT = `/finance/cash-transactions/${TX_ID}/edit`;
     try { r = await fn(); } catch (e) { r = e.message; }
     if (r === true) { passed += 1; console.log('OK  ', name); } else { failed += 1; console.log('FAIL', name, r); }
   };
+  const same = (actual, expected) => actual === expected || String(actual);
   const $text = (sel) => p.$eval(sel, (n) => n.textContent.trim());
-  const isHidden = (sel) => p.$eval(sel, (n) => n.hidden || getComputedStyle(n).display === 'none');
-  const shot = async (name, full = false) => {
-    if (!SHOTS) return;
-    await p.evaluate(() => document.querySelectorAll('.sf-toolbar, [id^="sfToolbar"], [id^="sfwdt"]').forEach((n) => n.remove()));
-    await p.screenshot({ path: path.join(SHOTS, name), fullPage: full });
+  const $value = (sel) => p.$eval(sel, (n) => n.value);
+  const shot = async (name) => {
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name), fullPage: true });
   };
-  const open = async () => {
-    await p.goto(`http://localhost${EDIT}`, { waitUntil: 'networkidle0' });
-    await p.waitForSelector('[data-dds-op] .dds-field');
+  const open = async (url, ready) => {
+    await p.goto(`http://localhost${url}`, { waitUntil: 'networkidle0' });
+    await p.waitForSelector(ready);
     // Дебаг-панель Symfony (dev-стенд) перекрывает панель действий внизу.
     await p.evaluate(() => document.querySelectorAll('.sf-toolbar, [id^="sfToolbar"], [id^="sfwdt"]').forEach((n) => n.remove()));
   };
-  // Класс show ставится в начале анимации; клики Bootstrap игнорирует, пока она идёт.
-  const modalShown = (sel) => p.waitForFunction((s) => document.querySelector(s)?.classList.contains('show'), { timeout: 3000 }, sel)
-    .then(() => new Promise((r) => setTimeout(r, 400)))
-    .then(() => true);
+  const button = (text) => p.evaluateHandle((s) => [...document.querySelectorAll('button, a.btn')].filter((n) => n.textContent.trim() === s).pop(), text);
+  const press = async (text) => { await (await button(text)).click(); };
+  const leaveBy = (text) => Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), press(text)]);
+  const retype = async (sel, value) => {
+    await p.click(sel, { clickCount: 3 });
+    await p.keyboard.press('Backspace');
+    if (value !== '') await p.type(sel, value);
+  };
+  const dialog = () => p.waitForSelector('[role="dialog"]').then(() => $text('[role="dialog"]'));
+  const noScroll = async (width) => {
+    await p.setViewport({ width, height: 900 });
+    await t(`no horizontal scroll at ${width}`, async () => same(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true));
+  };
 
   await p.goto('http://localhost/login');
   await p.type('input[name="_username"]', 'owner@app.ru');
   await p.type('input[name="_password"]', 'password');
   await Promise.all([p.waitForNavigation(), p.click('button[type=submit]')]);
 
-  await open();
-  await shot('01-edit-default-1440.png', true);
-  await t('amount formatted 5300,00', async () => (await p.$eval('[data-dds-op-amount-input]', (n) => n.value)) === '5300,00' || await p.$eval('[data-dds-op-amount-input]', (n) => n.value));
-  await t('save disabled without changes', async () => (await p.$eval('[data-dds-op-save]', (n) => n.disabled)) || 'enabled');
-  await t('status: all saved, badge hidden', async () => ((await $text('[data-dds-op-status]')) === 'Все изменения сохранены' && await isHidden('[data-dds-op-dirty-badge]')) || 'bad');
-
-  await p.type('[data-dds-op-description]', '!');
-  await t('dirty: badge, status, save enabled, counter', async () => {
-    const r = await p.evaluate(() => [
-      document.querySelector('[data-dds-op-dirty-badge]').hidden,
-      document.querySelector('[data-dds-op-status]').textContent,
-      document.querySelector('[data-dds-op-save]').disabled,
-      document.querySelector('[data-dds-op-counter]').textContent,
-      document.querySelector('[data-dds-op-description]').value.length,
-    ]);
-    return (r[0] === false && r[1] === 'Есть несохранённые изменения' && r[2] === false && r[3] === `${r[4]} из 500`) || JSON.stringify(r);
-  });
+  // Правка.
+  await open(EDIT, '#dds-op-amount');
+  await shot('01-edit-1440.png');
+  const amount = await $value('#dds-op-amount');
+  await t('save disabled, all saved', async () => same(`${await p.$eval('.dds-op__save', (n) => n.disabled)}|${await $text('.dds-op__status')}`, 'true|Все изменения сохранены'));
+  await p.type('#dds-op-description', '!');
+  await t('dirty: status, save enabled, refunds locked', async () => same(`${await p.$eval('.dds-op__save', (n) => n.disabled)}|${await $text('.dds-op__status')}|${(await $text('#refunds')).includes('Сохраните изменения операции')}`, 'false|Есть несохранённые изменения|true'));
   await p.keyboard.press('Backspace');
-  await t('revert → clean again', async () => (await p.$eval('[data-dds-op-save]', (n) => n.disabled)) || 'still dirty');
+  await t('revert → clean', async () => same(await p.$eval('.dds-op__save', (n) => n.disabled), true));
 
-  // Смена счёта: валюта и подпись следуют за счётом (валюту опции подменяем — у фикстур все счета рублёвые).
-  await t('currency follows account', async () => {
-    const r = await p.evaluate(() => {
-      const acc = document.querySelector('[data-dds-op-account]');
-      const opt = [...acc.options].find((o) => o.value && !o.selected);
-      opt.dataset.currency = 'USD';
-      acc.value = opt.value;
-      acc.dispatchEvent(new Event('change', { bubbles: true }));
-      return [document.querySelector('[data-dds-op-currency-symbol]').textContent, document.querySelector('[data-dds-op-currency-hint]').textContent];
-    });
-    return (r[0] === '$' && r[1] === 'Валюта берётся из счёта: доллар США (USD)') || JSON.stringify(r);
-  });
-  await open();
-
-  await p.click('.dds-op__field--wide .dds-field__main');
-  await shot('02-category-picker-open-1440.png');
-  await p.type('.dds-pop__input', 'цех');
-  await shot('03-category-picker-search-nested-1440.png');
+  await p.click('#dds-op-cashflowCategory');
+  await shot('02-edit-category-1440.png');
   await p.keyboard.press('Escape');
+  await p.click('.dds-seg__opt--in');
+  await t('direction resets category with a note', async () => p.evaluate(() => /не подходит для притока и сброшена/.test(document.querySelector('.dds-op__main').textContent)));
+  await p.click('.dds-seg__opt--out');
 
-  // Валидация: пустая сумма и дата → сводка, рамки, фокус на первое поле.
-  await p.$eval('[data-dds-op-amount-input]', (n) => { n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); });
-  await p.$eval('#cash_transaction_occurredAt', (n) => { n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); });
-  await p.click('[data-dds-op-save]');
-  await t('summary with 2 errors, texts from spec', async () => {
-    const r = await p.evaluate(() => [
-      document.querySelector('[data-dds-op-summary]').hidden,
-      document.querySelector('[data-dds-op-summary-title]').textContent,
-      [...document.querySelectorAll('[data-dds-op-summary-list] li')].map((li) => li.textContent),
-    ]);
-    return (r[0] === false && r[1] === 'Не удалось сохранить: 2. Исправьте отмеченные поля.' && r[2].join('|') === 'Дата: Укажите дату операции|Сумма: Укажите сумму') || JSON.stringify(r);
-  });
-  await t('invalid fields marked, text under field', async () => (await p.evaluate(() => document.querySelector('#cash_transaction_amount').classList.contains('is-invalid')
-    && document.querySelector('#cash_transaction_amount + .invalid-feedback').textContent === 'Укажите сумму')) || 'not marked');
-  await t('focus on first invalid', async () => (await p.evaluate(() => document.activeElement.id)) === 'cash_transaction_occurredAt' || await p.evaluate(() => document.activeElement.id));
-  await t('page not submitted', async () => p.url().endsWith(EDIT) || p.url());
-  await shot('04-edit-validation-errors-1440.png');
-  for (const [value, text] of [['abc', 'Введите число, например 1 250,00'], ['0', 'Сумма должна быть больше нуля']]) {
-    await p.$eval('[data-dds-op-amount-input]', (n, v) => { n.value = v; }, value);
-    await p.click('[data-dds-op-save]');
-    await t(`amount "${value}" → ${text}`, async () => (await $text('#cash_transaction_amount + .invalid-feedback')) === text || await $text('#cash_transaction_amount + .invalid-feedback'));
+  for (const [value, text] of [['', 'Укажите сумму'], ['abc', 'Введите число, например 1 250,00'], ['0', 'Сумма должна быть больше нуля']]) {
+    await retype('#dds-op-amount', value);
+    await press('Сохранить');
+    await t(`amount "${value}" → ${text}`, async () => same(await $text('#dds-op-amount-error'), text));
   }
-  await open();
+  await shot('03-edit-errors-1440.png');
+  await press('Отмена');
+  await dialog();
+  await leaveBy('Выйти без сохранения');
+  await t('leave → list', async () => p.url().endsWith('/finance/cash-transactions/') || p.url());
 
-  // Уход с правками: модалка, «Остаться», затем «Выйти».
-  await p.type('[data-dds-op-description]', ' правка');
-  await p.click('[data-dds-op-cancel]');
-  await t('leave modal shown', () => modalShown('[data-dds-op-leave]'));
-  await shot('06-edit-leave-modal-1440.png');
-  await p.click('[data-dds-op-leave] [data-bs-dismiss="modal"]');
-  await p.waitForFunction(() => !document.querySelector('[data-dds-op-leave]').classList.contains('show') && !document.querySelector('.modal-backdrop'));
-  await t('stay keeps page', async () => p.url().endsWith(EDIT) || p.url());
-  await p.click('[data-dds-op-cancel]');
-  await modalShown('[data-dds-op-leave]');
-  await Promise.all([p.waitForNavigation(), p.click('[data-dds-op-leave-confirm]')]);
-  await t('leave confirmed → list', async () => p.url().includes('/finance/cash-transactions') && !p.url().endsWith('/edit') || p.url());
-  await open();
-  await Promise.all([p.waitForNavigation(), p.click('[data-dds-op-cancel]')]);
-  await t('cancel without changes leaves at once', async () => !p.url().endsWith('/edit') || p.url());
+  await open(EDIT, '#dds-op-amount');
+  await retype('#dds-op-amount', '5300,5');
+  await leaveBy('Сохранить');
+  await open(EDIT, '#dds-op-amount');
+  await t('saved 5300,50', async () => same(await $value('#dds-op-amount'), '5300,50'));
 
-  // Смена направления сбрасывает статью-отток и показывает заметку.
-  await open();
-  await p.click('.dds-seg__opt--in .dds-seg__text');
-  await t('direction reset note', async () => /не подходит для притока и сброшена/.test(await p.$eval('.dds-op__field--wide .dds-field__note', (n) => n.textContent)) || 'no note');
-  await shot('09-direction-reset-note-1440.png');
+  // Просмотр → разбивка на две строки.
+  await open(SHOW, '.dds-op__title');
+  await shot('04-show-1440.png');
+  await leaveBy('Разбить по статьям');
+  await p.waitForSelector('table input');
+  await retype('table input', '5000');
+  await press('Добавить строку');
+  await press('Остаток — в последнюю строку');
+  await t('rest goes to the last row', async () => same(await p.$$eval('table input', (n) => n.map((i) => i.value).join('|')), '5000,00|300,50'));
+  await press('Сохранить разбивку');
+  await p.waitForSelector('.invalid-feedback, [role="alert"]');
+  await t('row without category is refused', async () => (await p.$('table')) !== null);
+  await shot('05-splits-error-1440.png');
+  await p.click('tbody tr:last-child .vf-ops-pill');
+  const leaf = await p.waitForSelector('[role="treeitem"]:not([aria-expanded]):not([aria-selected="true"])');
+  await leaf.click();
+  await leaveBy('Сохранить разбивку');
+  await p.waitForSelector('.dds-op__title');
+  await t('splits saved, notice on card', async () => p.evaluate(() => document.body.textContent.includes('Разбивка сохранена.') && document.body.textContent.includes('Изменить разбивку')));
+  await shot('06-show-split-1440.png');
+  await open(EDIT, '#dds-op-amount');
+  await t('amount and category locked for several rows', async () => same(await p.$$eval('#dds-op-amount, #dds-op-cashflowCategory', (n) => n.map((i) => i.disabled).join()), 'true,true'));
 
-  // Сохранение суммы с запятой.
-  await open();
-  await p.$eval('[data-dds-op-amount-input]', (n) => { n.value = '5300,50'; n.dispatchEvent(new Event('input', { bubbles: true })); });
-  await Promise.all([p.waitForNavigation(), p.click('[data-dds-op-save]')]);
-  await open();
-  await t('saved 5300,50', async () => (await p.$eval('[data-dds-op-amount-input]', (n) => n.value)) === '5300,50' || await p.$eval('[data-dds-op-amount-input]', (n) => n.value));
-  await p.$eval('[data-dds-op-amount-input]', (n) => { n.value = '5300'; n.dispatchEvent(new Event('input', { bubbles: true })); });
-  await Promise.all([p.waitForNavigation(), p.click('[data-dds-op-save]')]);
+  // Обратно в одну строку.
+  await open(`${SHOW}/splits`, 'table input');
+  await p.click('tbody tr:last-child .text-danger');
+  await press('Остаток — в последнюю строку');
+  await leaveBy('Сохранить разбивку');
 
-  // Удаление через «Ещё» и восстановление.
-  await open();
-  await p.click('.dds-op__head [data-bs-toggle="dropdown"]');
-  await p.click('.dds-op__head .dropdown-item');
-  await t('delete modal shown', () => modalShown('#dds-op-confirm'));
-  await shot('07-edit-delete-modal-1440.png');
-  await Promise.all([p.waitForNavigation(), p.click('#dds-op-confirm [data-confirm-submit]')]);
-  await p.goto(`http://localhost${EDIT}`, { waitUntil: 'networkidle0' });
-  await t('deleted banner + read-only', async () => (await p.evaluate(() => !!document.querySelector('.dds-op__banner--warn') && document.querySelector('.dds-op__fieldset').disabled)) || 'no banner');
-  await shot('deleted-1440.png');
-  await Promise.all([p.waitForNavigation(), p.click('.dds-op__banner--warn button[type=submit]')]);
-  await open();
-  await t('restored', async () => (await p.$$('.dds-op__banner--warn')).length === 0 || 'still deleted');
+  // Удаление и восстановление.
+  await open(SHOW, '.dds-op__title');
+  await press('Удалить');
+  await dialog();
+  await shot('07-show-delete-1440.png');
+  await leaveBy('Удалить');
+  await open(EDIT, '#dds-op-amount');
+  await t('deleted: read-only', async () => same(await p.$eval('.dds-op__fieldset', (n) => n.disabled), true));
+  await shot('08-edit-deleted-1440.png');
+  await press('Восстановить');
+  await p.waitForFunction(() => document.querySelector('.dds-op__fieldset')?.disabled === false, { timeout: 5000 });
+  await t('restored: editable again', async () => (await p.$('.dds-op__banner--warn')) === null || 'banner');
+  await retype('#dds-op-amount', amount);
+  await leaveBy('Сохранить');
 
-  for (const width of [1280, 1100]) {
-    await p.setViewport({ width, height: 1000 });
-    await open();
-    await t(`no horizontal scroll at ${width}`, async () => (await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)) || 'overflow');
-    await shot(`01-edit-default-${width}.png`, true);
+  for (const [name, url] of [['edit', EDIT], ['show', SHOW], ['splits', `${SHOW}/splits`]]) {
+    for (const width of [1280, 390]) {
+      await p.setViewport({ width, height: 900 });
+      await open(url, '.dds-op__title');
+      await noScroll(width);
+      await shot(`09-${name}-${width}.png`);
+    }
   }
-  await p.setViewport({ width: 390, height: 844 });
-  await open();
-  await t('no horizontal scroll at 390', async () => (await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)) || 'overflow');
-  await shot('08-edit-mobile-390.png', true);
-  await p.click('.dds-op__field--wide .dds-field__main');
-  await t('popover inside screen at 390', async () => (await p.$eval('.dds-pop', (n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })) || 'out of screen');
 
-  await t('no page errors', async () => errs.length === 0 || errs.join('|'));
-  await browser.close();
+  await t('no page errors', async () => errs.length === 0 || errs.join('; '));
   console.log(`\n${passed} passed, ${failed} failed`);
+  await browser.close();
   process.exit(failed ? 1 : 0);
 })();

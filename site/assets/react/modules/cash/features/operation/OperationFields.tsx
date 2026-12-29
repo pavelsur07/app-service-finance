@@ -15,6 +15,7 @@ export interface OperationFieldsProps {
     errors: FieldErrors;
     disabled: boolean;
     counterpartyLabel: string | undefined;
+    categoryNote: string | null;
     onField: (patch: Partial<OperationState>) => void;
     onCounterparty: (item: PickerItem | null) => void;
 }
@@ -28,7 +29,7 @@ const DIRECTIONS = [
 const fieldId = (name: FieldName): string => `dds-op-${name}`;
 
 /** Карточки «Операция» и «Аналитика» — общие для создания и правки. */
-export function OperationFields({ card, options, state, errors, disabled, counterpartyLabel, onField, onCounterparty }: OperationFieldsProps): JSX.Element {
+export function OperationFields({ card, options, state, errors, disabled, counterpartyLabel, categoryNote, onField, onCounterparty }: OperationFieldsProps): JSX.Element {
     const currency = options.accounts.find((account) => account.id === state.money_account_id)?.currency ?? card?.currency ?? 'RUB';
     const multiSplit = card !== null && card.splits.length > 1;
     // Архивный ЦФО операции остаётся в списке, пока он выбран.
@@ -116,15 +117,18 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                     {field('cashflowCategory', multiSplit
                         ? <input {...attrs('cashflowCategory')} type="text" className={input('cashflowCategory')} disabled value={`Несколько статей: ${card.splits.length}`} />
                         : (
-                            <CategoryField
-                                wide
-                                categories={options.categories}
-                                value={state.cashflow_category_id}
-                                placeholder="Не распределено"
-                                direction={state.direction === 'INFLOW' ? 'in' : 'out'}
-                                onChange={(id) => onField({ cashflow_category_id: id })}
-                                buttonProps={attrs('cashflowCategory')}
-                            />
+                            <>
+                                <CategoryField
+                                    wide
+                                    categories={options.categories}
+                                    value={state.cashflow_category_id}
+                                    placeholder="Не распределено"
+                                    direction={state.direction === 'INFLOW' ? 'in' : 'out'}
+                                    onChange={(id) => onField({ cashflow_category_id: id })}
+                                    buttonProps={attrs('cashflowCategory')}
+                                />
+                                <div className="dds-op__hint" role="status">{categoryNote}</div>
+                            </>
                         ), { wide: true })}
                     {field('projectDirection', (
                         <ProjectField

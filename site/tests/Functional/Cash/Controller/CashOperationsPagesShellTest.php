@@ -100,7 +100,9 @@ final class CashOperationsPagesShellTest extends WebTestCaseBase
 
         self::assertNull($routes->get('cash_transaction_auto_rule_run_preview'));
         self::assertNull($routes->get('cash_transaction_auto_rule_apply_enqueue'));
-        self::assertNotNull($routes->get('cash_transaction_restore'), 'Карточка операции восстанавливает через HTML POST.');
+        foreach (['restore', 'delete', 'refund', 'create_pnl_document'] as $name) {
+            self::assertNull($routes->get('cash_transaction_'.$name), $name);
+        }
     }
 
     /** @return array<string, mixed> */

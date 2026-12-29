@@ -10,6 +10,8 @@ export interface LoadStateProps<T> {
     skeleton: ReactNode;
     /** Страница без параметров — для «Сбросить фильтры» при неверном адресе. */
     resetHref: string;
+    /** Подпись ссылки `resetHref`. */
+    resetLabel?: string;
     /** Куда вести, когда записи нет (404); по умолчанию — список правил. */
     notFound?: { href: string; label: string };
     /** Внутри карточки: ошибке и скелету нужны свои отступы. */
@@ -22,7 +24,7 @@ export interface LoadStateProps<T> {
  * перечитывание — прежние данные бледнеют и недоступны; ошибка — текст и «Повторить»,
  * неверный адрес — «Сбросить фильтры».
  */
-export function LoadState<T>({ resource, skeleton, resetHref, notFound = { href: ROUTES.index(), label: 'К списку правил' }, inCard = false, children }: LoadStateProps<T>): JSX.Element | null {
+export function LoadState<T>({ resource, skeleton, resetHref, resetLabel = 'Сбросить фильтры', notFound = { href: ROUTES.index(), label: 'К списку правил' }, inCard = false, children }: LoadStateProps<T>): JSX.Element | null {
     const busy = useDelayedBusy(resource.loading && resource.data === null);
 
     if (resource.error !== null) {
@@ -34,7 +36,7 @@ export function LoadState<T>({ resource, skeleton, resetHref, notFound = { href:
                     {resource.notFound
                         ? <a href={notFound.href} className="btn btn-sm">{notFound.label}</a>
                         : resource.invalid
-                            ? <a href={resetHref} className="btn btn-sm">Сбросить фильтры</a>
+                            ? <a href={resetHref} className="btn btn-sm">{resetLabel}</a>
                             : <button type="button" className="btn btn-sm" onClick={resource.reload}>Повторить</button>}
                 </div>
             </div>

@@ -50,7 +50,6 @@ import { initCashflowReport } from './pages/cashflow_report.js';
 import { initOzonAdsDebug } from './pages/ozon_ads_debug.js';
 import { initMarketplaceUnmapped } from './pages/marketplace_unmapped.js';
 import { initPaymentCalendar } from './pages/payment_calendar.js';
-import { initTransactionSplits } from './pages/transaction_splits.js';
 import { initMoySkladMappings } from './pages/moysklad_mappings.js';
 import { initTelegramIntegration } from './pages/telegram_integration.js';
 import { initOzonReconciliation } from './pages/ozon_reconciliation.js';
@@ -102,7 +101,6 @@ const initDds = () => {
   initOzonAdsDebug();
   initMarketplaceUnmapped();
   initPaymentCalendar();
-  initTransactionSplits();
   initMoySkladMappings();
   initTelegramIntegration();
   initOzonReconciliation();

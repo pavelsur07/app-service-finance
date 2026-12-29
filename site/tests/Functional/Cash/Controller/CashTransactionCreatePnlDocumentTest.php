@@ -29,7 +29,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
 {
-    public function testConfirmedPairFromBothCardsAndApi(): void
+    public function testConfirmedPairLeadsToRefundDecision(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
@@ -46,28 +46,10 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $path = '/finance/cash-transactions/'.$refund->getId().'/refund-pl';
-        foreach ([$payment, $refund] as $tx) {
-            $client->request('GET', '/finance/cash-transactions/'.$tx->getId());
-            self::assertSelectorExists('#refunds a[href="'.$path.'"]');
-            self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
-        }
         $this->createFrom($client, $refund, false);
         self::assertResponseIsSuccessful();
         self::assertSame($path, json_decode((string) $client->getResponse()->getContent(), true)['redirect']);
-        $client->request('POST', $path, ['choice' => 'reverse']);
-        self::assertResponseStatusCodeSame(403);
-        $page = $client->request('GET', $path);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#refund-pl', 'Создать расход и сторно');
         self::assertSame(0, $this->documentCount($payment));
-        $client->submit($page->filter('button[value="reverse"]')->form());
-        self::assertResponseRedirects($path);
-        $client->followRedirect();
-        self::assertSelectorTextContains('#refund-pl', 'Сторно подтверждено');
-        self::assertSame(1, $this->documentCount($payment));
-        self::assertSame(1, $this->documentCount($refund));
-        $client->request('GET', '/finance/cash-transactions/'.$payment->getId());
-        self::assertSelectorNotExists('#refunds form[action$="/unlink"]');
     }
 
     public function testDecisionProtectsLinkAndPayment(): void
@@ -94,8 +76,8 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         [$refund] = $this->persistTransaction($company);
         $refund->setDirection(CashDirection::INFLOW);
         $this->em()->flush();
-        $this->post($client, $user, $company, $refund);
-        self::assertSame(0, $this->documentCount($refund));
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $this->createFrom($client, $refund, true);
         self::assertResponseStatusCodeSame(422);
         self::assertSame(0, $this->documentCount($refund));
@@ -110,8 +92,8 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         $this->em()->persist($refund);
         $this->em()->flush();
         $this->em()->getConnection()->insert('cash_refund', ['company_id' => $company->getId(), 'original_id' => $payment->getId(), 'refund_id' => $refund->getId()]);
-        $this->post($client, $user, $company, $payment);
-        self::assertSame(0, $this->documentCount($payment));
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $this->createFrom($client, $payment, true);
         self::assertResponseStatusCodeSame(422);
         self::assertSame(0, $this->documentCount($payment));
@@ -123,11 +105,12 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         [$user, $company] = $this->prepareCompanyContext();
         [$tx] = $this->persistTransaction($company);
 
-        $this->post($client, $user, $company, $tx);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->createFrom($client, $tx, false);
 
-        $location = (string) $client->getResponse()->headers->get('Location');
-        self::assertResponseRedirects();
-        self::assertMatchesRegularExpression('#^/documents/[0-9a-f-]{36}/edit$#', $location);
+        self::assertResponseIsSuccessful();
+        self::assertTrue(Uuid::isValid(json_decode((string) $client->getResponse()->getContent(), true)['document_id']));
         self::assertSame(1, $this->documentCount($tx));
     }
 
@@ -149,13 +132,8 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         );
         $this->em()->clear();
 
-        $this->post($client, $user, $company, $tx);
-
-        self::assertResponseRedirects('/finance/cash-transactions/'.$tx->getId());
-        self::assertSame(0, $this->documentCount($tx), 'Документ с чужой статьёй создан.');
-        $client->followRedirect();
-        self::assertStringContainsString('указан справочник другой компании', (string) $client->getResponse()->getContent());
-
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $this->createFrom($client, $tx, true);
         self::assertResponseStatusCodeSame(422);
         $error = json_decode((string) $client->getResponse()->getContent(), true)['error'];
@@ -217,15 +195,6 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
     {
         yield [false];
         yield [true];
-    }
-
-    private function post(KernelBrowser $client, User $user, Company $company, CashTransaction $tx): void
-    {
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $client->request('POST', '/finance/cash-transactions/'.$tx->getId().'/create-pnl-document', [
-            '_token' => $this->csrfToken($client, 'create_pnl_document'.$tx->getId()),
-        ]);
     }
 
     private function documentCount(CashTransaction $tx): int

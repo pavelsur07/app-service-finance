@@ -6,8 +6,9 @@ import { leaveNotice } from '@/react/shared/lib/nextNotice';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
-import { ConfirmDialog } from '../transactions-list/TransactionDialogs';
+import { categoryAfterDirection } from '../auto-rules/form/conditions';
 import { cashApi, ROUTES } from '../transactions-list/transactions.api';
+import { DeleteDialog } from './CardParts';
 import { operationApi } from './operation.api';
 import type { Card, FormOptions } from './operation.api';
 import { OperationEditorView } from './OperationEditorView';
@@ -39,6 +40,8 @@ export function OperationEditor({ card, options, csrfToken, canWrite, onReload }
 
         return counterparty === null ? undefined : counterparty.name + (counterparty.is_archived ? ' (архив)' : '');
     });
+    // Пояснение, почему после смены направления статья сброшена.
+    const [categoryNote, setCategoryNote] = useState<string | null>(null);
     const [failure, setFailure] = useState(NO_FAILURE);
     const [failures, setFailures] = useState(0);
     const [notice, setNotice] = useState<Notice | null>(null);
@@ -60,6 +63,19 @@ export function OperationEditor({ card, options, csrfToken, canWrite, onReload }
         }
     }, [failures]);
 
+    const change = (patch: Partial<OperationState>): void => {
+        if (patch.direction !== undefined && (card === null || card.splits.length <= 1)) {
+            const { categoryId, note } = categoryAfterDirection(state.cashflow_category_id, options.categories, patch.direction === 'INFLOW' ? 'in' : 'out');
+            setCategoryNote(note);
+            setState((current) => ({ ...current, ...patch, cashflow_category_id: categoryId }));
+
+            return;
+        }
+        if (patch.cashflow_category_id !== undefined) {
+            setCategoryNote(null);
+        }
+        setState((current) => ({ ...current, ...patch }));
+    };
     const fail = (next: SaveFailure): void => {
         setFailure(next);
         setFailures((count) => count + 1);
@@ -113,7 +129,8 @@ export function OperationEditor({ card, options, csrfToken, canWrite, onReload }
                 counterpartyLabel={counterpartyLabel}
                 listHref={listHref}
                 api={api}
-                onField={(patch) => setState((current) => ({ ...current, ...patch }))}
+                categoryNote={categoryNote}
+                onField={change}
                 onCounterparty={(item: PickerItem | null) => {
                     setCounterpartyLabel(item?.label);
                     setState((current) => ({ ...current, counterparty_id: item?.id ?? '' }));
@@ -136,14 +153,7 @@ export function OperationEditor({ card, options, csrfToken, canWrite, onReload }
             />
             {pnlDocument.dialog}
             {dialog === 'delete' && card !== null && (
-                <ConfirmDialog
-                    title="Удалить операцию?"
-                    text={`Операция исчезнет из остатков и отчёта о движении денег.${card.documents.length > 0 ? ` Документы ОПиУ (${card.documents.length}) останутся без изменений.` : ''} Операцию можно восстановить во вкладке «Удалённые».`}
-                    confirmLabel="Удалить"
-                    confirmClass="btn-danger"
-                    onConfirm={() => api.remove(card.id).then(() => leave('Операция удалена.'))}
-                    onClose={() => setDialog(null)}
-                />
+                <DeleteDialog card={card} onConfirm={() => api.remove(card.id).then(() => leave('Операция удалена.'))} onClose={() => setDialog(null)} />
             )}
             {dialog === 'leave' && (
                 <Modal

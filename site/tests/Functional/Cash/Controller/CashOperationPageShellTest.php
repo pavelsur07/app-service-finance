@@ -25,7 +25,7 @@ final class CashOperationPageShellTest extends WebTestCaseBase
 {
     private const string URL = '/finance/cash-transactions/';
 
-    public function testNewAndEditAreIslandShells(): void
+    public function testPagesAreIslandShells(): void
     {
         $client = static::createClient();
         [$owner, $company, $tx] = $this->seed(9551);
@@ -34,6 +34,9 @@ final class CashOperationPageShellTest extends WebTestCaseBase
         foreach ([
             ['new', 'new', 'Новая операция ДДС', 'Новая', []],
             [$tx->getId().'/edit', 'edit', 'Операция ДДС от 18.07.2026', 'Редактирование', ['id' => $tx->getId()]],
+            [$tx->getId(), 'show', 'Операция ДДС от 18.07.2026', 'Просмотр', ['id' => $tx->getId()]],
+            [$tx->getId().'/splits', 'splits', 'Разбивка операции по статьям', 'Разбивка', ['id' => $tx->getId()]],
+            [$tx->getId().'/refund-pl', 'refund-pl', 'Возврат в ОПиУ', 'Возврат в ОПиУ', ['id' => $tx->getId()]],
         ] as [$url, $page, $title, $crumb, $props]) {
             $crawler = $client->request('GET', self::URL.$url.'?direction=OUTFLOW');
 
@@ -61,10 +64,10 @@ final class CashOperationPageShellTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $reader, $company);
 
-        foreach (['new', $tx->getId().'/edit'] as $url) {
+        foreach (['new', $tx->getId(), $tx->getId().'/edit', $tx->getId().'/splits', $tx->getId().'/refund-pl'] as $url) {
             $client->request('GET', self::URL.$url);
             self::assertResponseIsSuccessful();
-            self::assertFalse($this->props($client)['canWrite'], $url);
+            self::assertFalse($this->props($client)['canWrite'], (string) $url);
         }
     }
 
@@ -75,13 +78,13 @@ final class CashOperationPageShellTest extends WebTestCaseBase
         [$owner, $company, $tx] = $this->seed(9555);
         $this->login($client, $owner, $company);
 
-        foreach ([$foreign->getId().'/edit', str_repeat('-', 36), str_repeat('-', 36).'/edit'] as $url) {
+        foreach ([$foreign->getId(), $foreign->getId().'/edit', $foreign->getId().'/splits', $foreign->getId().'/refund-pl', str_repeat('-', 36), str_repeat('-', 36).'/edit'] as $url) {
             $client->request('GET', self::URL.$url);
-            self::assertResponseStatusCodeSame(404, $url);
+            self::assertResponseStatusCodeSame(404, (string) $url);
         }
-        foreach (['new', $tx->getId().'/edit'] as $url) {
+        foreach (['new', $tx->getId(), $tx->getId().'/edit', $tx->getId().'/splits', $tx->getId().'/refund-pl'] as $url) {
             $client->request('POST', self::URL.$url);
-            self::assertResponseStatusCodeSame(405, $url);
+            self::assertResponseStatusCodeSame(405, (string) $url);
         }
     }
 

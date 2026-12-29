@@ -1,4 +1,7 @@
 import { EditPage, NewPage } from './EditorPages';
+import { RefundPlPage } from './RefundPlPage';
+import { ShowPage } from './ShowPage';
+import { SplitsPage } from './SplitsPage';
 import type { OperationPageProps, PageProps } from './types';
 
 export interface OperationPagesProps {
@@ -15,6 +18,12 @@ export function OperationPages({ page, props }: OperationPagesProps): JSX.Elemen
             return <NewPage {...(props as PageProps)} />;
         case 'edit':
             return <EditPage {...(props as OperationPageProps)} />;
+        case 'show':
+            return <ShowPage {...(props as OperationPageProps)} />;
+        case 'splits':
+            return <SplitsPage {...(props as OperationPageProps)} />;
+        case 'refund-pl':
+            return <RefundPlPage {...(props as OperationPageProps)} />;
         default:
             return null;
     }

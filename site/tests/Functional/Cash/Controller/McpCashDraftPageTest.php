@@ -77,7 +77,9 @@ final class McpCashDraftPageTest extends WebTestCaseBase
 
         $client->clickLink('Открыть операцию ДДС');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('dl.row', 'MCP');
+        $id = json_decode((string) $client->getCrawler()->filter('[data-island="cash-operation-pages"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR)['id'];
+        $client->request('GET', '/api/cash/transactions/'.$id);
+        self::assertStringContainsString('MCP', json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['source']['label']);
         $client->request('GET', $index);
         $client->clickLink('Завершённые');
         self::assertResponseIsSuccessful();
