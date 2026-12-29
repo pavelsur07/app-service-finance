@@ -52,7 +52,7 @@ final readonly class CashTransactionListQuery
     }
 
     /**
-     * @param list<string>|null $categories
+     * @param list<string>|null     $categories
      * @param list<CashTransaction> $transactions
      *
      * @return list<CashTransactionRowResponse>
@@ -113,7 +113,7 @@ final readonly class CashTransactionListQuery
                 transferId: self::transferId($transfer),
                 refund: $refunds[$id] ?? null,
                 pnlStatus: $status,
-                createFrom: self::createFrom($tx),
+                createFrom: CashTransactionPage::createFrom($tx),
                 aiSuggestion: null === $suggestion ? null : [
                     'id' => $suggestion->id,
                     'category_name' => $suggestion->categoryName,
@@ -152,23 +152,5 @@ final readonly class CashTransactionListQuery
         }
 
         return 'unavailable';
-    }
-
-    /**
-     * @return array{allowed: bool, reason: string|null}|null
-     */
-    private static function createFrom(CashTransaction $tx): ?array
-    {
-        if ($tx->isTransfer()) {
-            return null;
-        }
-        if ($tx->isHasViolatedDocument()) {
-            return ['allowed' => false, 'reason' => 'Сначала исправьте маппинг категорий ОПиУ'];
-        }
-        if (!$tx->getRemainingMoney()->isPositive()) {
-            return ['allowed' => false, 'reason' => 'Транзакция уже полностью разнесена'];
-        }
-
-        return ['allowed' => true, 'reason' => null];
     }
 }

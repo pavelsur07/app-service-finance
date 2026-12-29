@@ -143,7 +143,7 @@ final readonly class CashAutoRulePage
      * Форма правила с вариантами компании; `$currentCenterId` — сохранённый ЦФО (архивный остаётся в списке).
      *
      * @param list<CashflowCategory> $categories
-     * @param array<string, mixed> $options
+     * @param array<string, mixed>   $options
      *
      * @return FormInterface<CashTransactionAutoRule>
      */
@@ -197,7 +197,9 @@ final readonly class CashAutoRulePage
      * 422 `{error: {code: validation_failed, message, fields}}`: `fields` — первая ошибка поля по пути через
      * точку (`name`, `cashflowCategory`, `conditions.0.value`); ошибка формы целиком — `message`.
      *
-     * @param FormInterface<CashTransactionAutoRule> $form
+     * @template T
+     *
+     * @param FormInterface<T> $form
      */
     public static function formErrorResponse(FormInterface $form): JsonResponse
     {

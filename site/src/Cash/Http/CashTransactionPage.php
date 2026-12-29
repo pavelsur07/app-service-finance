@@ -57,6 +57,26 @@ final readonly class CashTransactionPage
     }
 
     /**
+     * «Создать на основании» в списке и карточке; null — действие не показывается.
+     *
+     * @return array{allowed: bool, reason: string|null}|null
+     */
+    public static function createFrom(CashTransaction $tx): ?array
+    {
+        if ($tx->isTransfer()) {
+            return null;
+        }
+        if ($tx->isHasViolatedDocument()) {
+            return ['allowed' => false, 'reason' => 'Сначала исправьте маппинг категорий ОПиУ'];
+        }
+        if (!$tx->getRemainingMoney()->isPositive()) {
+            return ['allowed' => false, 'reason' => 'Транзакция уже полностью разнесена'];
+        }
+
+        return ['allowed' => true, 'reason' => null];
+    }
+
+    /**
      * @return Document[]
      */
     public function getDocumentsForTransaction(CashTransaction $transaction): array

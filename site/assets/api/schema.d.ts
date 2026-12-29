@@ -1157,6 +1157,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка операции ДДС */
+        get: operations["get_api_cash_transaction_card"];
+        /** Изменить операцию ДДС */
+        put: operations["put_api_cash_transaction_update"];
+        post?: never;
+        /** Удалить операцию ДДС */
+        delete: operations["delete_api_cash_transaction_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список операций ДДС активной компании */
+        get: operations["get_api_cash_transaction_list"];
+        put?: never;
+        /** Создать операцию ДДС */
+        post: operations["post_api_cash_transaction_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/create-from": {
         parameters: {
             query?: never;
@@ -1169,23 +1206,6 @@ export interface paths {
         /** Создать документ ОПиУ на основании операции */
         post: operations["post_api_cash_transaction_create_from"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/cash/transactions/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Удалить операцию ДДС */
-        delete: operations["delete_api_cash_transaction_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1208,6 +1228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Варианты выбора формы операции ДДС */
+        get: operations["get_api_cash_transaction_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/ids": {
         parameters: {
             query?: never;
@@ -1217,23 +1254,6 @@ export interface paths {
         };
         /** Выбрать операции без переводов */
         get: operations["get_api_cash_transaction_ids"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/cash/transactions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Список операций ДДС активной компании */
-        get: operations["get_api_cash_transaction_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3729,6 +3749,59 @@ export interface components {
             /** @default [] */
             ids: string[];
         };
+        CashTransactionFormRequest: {
+            /**
+             * Format: uuid
+             * @description Только создание, обязателен: UUIDv7, он же ID операции
+             * @default null
+             */
+            idempotency_key: string | null;
+            /**
+             * Format: date
+             * @default null
+             */
+            occurred_at: string | null;
+            /**
+             * Format: uuid
+             * @default null
+             */
+            money_account_id: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            direction: "INFLOW" | "OUTFLOW" | null;
+            /**
+             * @description Больше нуля, до двух знаков; пробелы и запятая допустимы
+             * @default null
+             * @example 1500.00
+             */
+            amount: string | null;
+            /**
+             * Format: uuid
+             * @default null
+             */
+            cashflow_category_id: string | null;
+            /**
+             * Format: uuid
+             * @description Правка: null оставляет прежний
+             * @default null
+             */
+            project_direction_id: string | null;
+            /**
+             * Format: uuid
+             * @description Правка: null оставляет прежний
+             * @default null
+             */
+            responsibility_center_id: string | null;
+            /**
+             * Format: uuid
+             * @default null
+             */
+            counterparty_id: string | null;
+            /** @default null */
+            description: string | null;
+        };
         CashTransactionCreateFromRequest: {
             /**
              * @description Пользователь подтвердил создание без полного маппинга статей ОПиУ
@@ -5949,36 +6022,102 @@ export interface components {
             page: number;
             limit: number;
         };
-        CashDeletedTransactionListResponse: {
-            items: {
+        CashTransactionCardResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_at: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
+            /**
+             * @description Без знака, decimal-строка
+             * @example 85000.00
+             */
+            amount: string;
+            /** @example RUB */
+            currency: string;
+            account: {
                 /** Format: uuid */
                 id: string;
-                /** Format: date-time */
-                deleted_at: string | null;
-                /** Format: date */
-                occurred_at: string;
-                /**
-                 * @description Без знака, decimal-строка
-                 * @example 85000.00
-                 */
+                name: string;
+            };
+            description: string | null;
+            counterparty: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                is_archived: boolean;
+            } | null;
+            project: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            responsibility_center: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+                is_archived: boolean;
+            } | null;
+            /** @description Статья для формы правки; при нескольких строках разбивки отправляется без изменений */
+            category: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            splits: {
+                /** Format: uuid */
+                category_id: string;
+                /** @description Статья с родителями, от корня */
+                path: string[];
                 amount: string;
-                /** @example RUB */
-                currency: string;
-                /** @enum {string} */
-                direction: "INFLOW" | "OUTFLOW";
-                account: string;
-                categories: string[];
-                counterparty: string | null;
-                description: string | null;
-                /**
-                 * Format: uuid
-                 * @description Нога перевода: восстанавливается вместе с переводом
-                 */
-                transfer_id: string | null;
             }[];
-            total: number;
-            page: number;
-            limit: number;
+            source: {
+                label: string;
+                /** @description Загружена из банковской выписки */
+                from_bank: boolean;
+            };
+            /** @description Неудалённые документы ОПиУ, новые первыми */
+            documents: {
+                /** Format: uuid */
+                id: string;
+                number: string | null;
+                /** Format: date */
+                date: string;
+                description: string | null;
+                counterparty: string | null;
+                amount: string;
+            }[];
+            pnl: {
+                allocated: string;
+                /** @description Отрицательное — превышение */
+                unallocated: string;
+                /** @enum {string} */
+                state: "none" | "partial" | "full" | "over";
+            };
+            is_transfer: boolean;
+            /**
+             * Format: uuid
+             * @description Нога перевода: меняется только сам перевод
+             */
+            transfer_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            actions: {
+                /** @description Правка и разбивка */
+                edit: boolean;
+                delete: boolean;
+                restore: boolean;
+                /** @description null — действие не показывается */
+                create_document: {
+                    allowed: boolean;
+                    reason: string | null;
+                } | null;
+            };
         };
         CashTransactionRowResponse: {
             pnl_reason: string | null;
@@ -6061,6 +6200,78 @@ export interface components {
             }[];
             page: number;
             limit: number;
+        };
+        CashDeletedTransactionListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                deleted_at: string | null;
+                /** Format: date */
+                occurred_at: string;
+                /**
+                 * @description Без знака, decimal-строка
+                 * @example 85000.00
+                 */
+                amount: string;
+                /** @example RUB */
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                account: string;
+                categories: string[];
+                counterparty: string | null;
+                description: string | null;
+                /**
+                 * Format: uuid
+                 * @description Нога перевода: восстанавливается вместе с переводом
+                 */
+                transfer_id: string | null;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashTransactionFormResponse: {
+            /** Format: date */
+            default_date: string;
+            accounts: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @example RUB */
+                currency: string;
+            }[];
+            /** @description Статьи в порядке дерева */
+            categories: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                level: number;
+                /** Format: uuid */
+                parent_id: string | null;
+                /** @enum {string} */
+                flow: "in" | "out" | "both";
+                /** @description Группа */
+                disabled: boolean;
+            }[];
+            /** @description Проекты в порядке дерева */
+            projects: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                level: number;
+                /** Format: uuid */
+                parent_id: string | null;
+                /** @description Узел с дочерними */
+                disabled: boolean;
+            }[];
+            /** @description Действующие ЦФО; архивный ЦФО операции — в её карточке */
+            responsibility_centers: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            }[];
         };
         ChargeTypeRowResponse: {
             /** Format: uuid */
@@ -10236,7 +10447,7 @@ export interface operations {
             };
         };
     };
-    post_api_cash_transaction_create_from: {
+    get_api_cash_transaction_card: {
         parameters: {
             query?: never;
             header?: never;
@@ -10245,26 +10456,23 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CashTransactionCreateFromRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Один из трёх ответов */
+            /** @description Карточка */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        needs_confirmation?: boolean;
-                        warning_message?: string;
-                        redirect?: string;
-                        success?: boolean;
-                        flash?: string;
-                    };
+                    "application/json": components["schemas"]["CashTransactionCardResponse"];
                 };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Нет такой операции у компании */
             404: {
@@ -10273,7 +10481,45 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Документ создать нельзя: {error} */
+        };
+    };
+    put_api_cash_transaction_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранена */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields; cash_transaction_multi_split — у операции несколько строк разбивки, сумму и статью менять нельзя; domain_rule_violated — перевод, удалённая операция, закрытый период, пара проекта и ЦФО */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10323,6 +10569,162 @@ export interface operations {
             };
         };
     };
+    get_api_cash_transaction_list: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                accountId?: string | null;
+                categoryId?: string | null;
+                includeChildren?: string | null;
+                counterpartyId?: string | null;
+                direction?: "INFLOW" | "OUTFLOW" | "" | null;
+                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+                amountMin?: string | null;
+                amountMax?: string | null;
+                q?: string | null;
+                onlyUnallocated?: string | null;
+                sort?: "date" | "amount" | null;
+                dir?: "asc" | "desc" | null;
+                projectIds?: string | null;
+                centerIds?: string | null;
+                page?: number;
+                limit?: number;
+                importSource?: "onec" | "" | null;
+                importId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница операций */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создана (или уже была создана этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_transaction_already_saved — операция с этим ключом записана с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields (имена полей формы: occurredAt, moneyAccount, direction, amount, cashflowCategory, projectDirection, responsibilityCenterId, counterpartyId, idempotencyKey); domain_rule_violated — закрытый период, пара проекта и ЦФО */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_create_from: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionCreateFromRequest"];
+            };
+        };
+        responses: {
+            /** @description Один из трёх ответов */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        needs_confirmation?: boolean;
+                        warning_message?: string;
+                        redirect?: string;
+                        success?: boolean;
+                        flash?: string;
+                    };
+                };
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ создать нельзя: {error} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_transaction_deleted: {
         parameters: {
             query?: {
@@ -10352,6 +10754,33 @@ export interface operations {
             };
             /** @description Неверный номер страницы */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transaction_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Варианты */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionFormResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10417,68 +10846,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные данные */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    get_api_cash_transaction_list: {
-        parameters: {
-            query?: {
-                dateFrom?: string | null;
-                dateTo?: string | null;
-                accountId?: string | null;
-                categoryId?: string | null;
-                includeChildren?: string | null;
-                counterpartyId?: string | null;
-                direction?: "INFLOW" | "OUTFLOW" | "" | null;
-                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
-                amountMin?: string | null;
-                amountMax?: string | null;
-                q?: string | null;
-                onlyUnallocated?: string | null;
-                sort?: "date" | "amount" | null;
-                dir?: "asc" | "desc" | null;
-                projectIds?: string | null;
-                centerIds?: string | null;
-                page?: number;
-                limit?: number;
-                importSource?: "onec" | "" | null;
-                importId?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Страница операций */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CashTransactionListResponse"];
-                };
-            };
-            /** @description Нет входа */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет доступа к модулю «Финансы» */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
             422: {
                 headers: {
                     [name: string]: unknown;

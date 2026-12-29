@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Cash\Application;
 
 use App\Cash\Application\DTO\CashTransactionDTO;
+use App\Cash\Application\Service\Transaction\CashTransactionEntryFingerprint;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Exception\PartnerTransactionAlreadySavedException;
 use App\Company\Facade\PartnerAccessFacadeInterface;
 use App\Company\Security\AccessLevel;
-use App\Shared\Domain\ValueObject\Money;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -22,6 +22,7 @@ final readonly class AddPartnerTransactionAction
         private PartnerAccessFacadeInterface $access,
         private \App\Cash\Repository\Transaction\CashTransactionRepository $transactions,
         private AddCashTransactionAction $create,
+        private CashTransactionEntryFingerprint $fingerprints,
         private EntityManagerInterface $em,
         private EventDispatcherInterface $events,
     ) {
@@ -33,7 +34,7 @@ final readonly class AddPartnerTransactionAction
             if (AccessLevel::WRITE !== $this->access->level($actor, $dto->companyId, $scope, true)) {
                 throw new AccessDeniedException();
             }
-            $fingerprint = $this->fingerprint($dto);
+            $fingerprint = $this->fingerprints->of($dto);
             $saved = null === $dto->idempotencyKey ? null : $this->transactions->findOneByIdAndCompanyId($dto->idempotencyKey, $dto->companyId);
             if (null !== $saved) {
                 // Без отпечатка — операция записана до его появления.
@@ -49,23 +50,5 @@ final readonly class AddPartnerTransactionAction
             $this->access->recordEntry($actor, $dto->companyId, $scope);
         });
         $this->events->dispatch(new CashTransactionsChanged($dto->companyId));
-    }
-
-    /**
-     * Отпечаток ввода. Сверять с самой операцией нельзя: автоправила и клиент меняют её после записи.
-     */
-    private function fingerprint(CashTransactionDTO $dto): string
-    {
-        return hash('sha256', json_encode([
-            $dto->moneyAccountId,
-            $dto->direction->value,
-            Money::fromString((string) $dto->amount, $dto->currency)->amountMinor(),
-            $dto->occurredAt->format('Y-m-d'),
-            $dto->description,
-            $dto->cashflowCategoryId,
-            $dto->projectDirectionId,
-            $dto->responsibilityCenterId,
-            $dto->counterpartyId,
-        ], \JSON_THROW_ON_ERROR));
     }
 }
