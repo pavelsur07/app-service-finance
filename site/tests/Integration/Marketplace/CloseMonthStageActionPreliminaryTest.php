@@ -135,6 +135,20 @@ final class CloseMonthStageActionPreliminaryTest extends IntegrationTestCase
         self::assertSame('review', $after['links']);
     }
 
+    public function testRecoveryPreviewFlagsStaleReferencesAfterReopen(): void
+    {
+        $this->seedCostsForCosts();
+        $this->closeCosts();
+        $this->reopenCosts();
+        $db = $this->em->getConnection();
+        $db->executeStatement('UPDATE marketplace_month_closes SET stage_costs_pl_document_ids = ? WHERE company_id = ?', [json_encode([Uuid::uuid7()->toString()], \JSON_THROW_ON_ERROR), self::COMPANY_ID]);
+        $sql = file_get_contents(__DIR__.'/../../../tools/marketplace-cost-preview.sql');
+        self::assertIsString($sql);
+        $row = $db->fetchAssociative($sql, ['company_id' => self::COMPANY_ID, 'marketplace' => 'ozon', 'year' => self::YEAR]);
+        self::assertIsArray($row);
+        self::assertSame('review', $row['links']);
+    }
+
     public function testPreliminaryFlagAddsMarkerToEachOperationComment(): void
     {
         $this->seedCostsForCosts();

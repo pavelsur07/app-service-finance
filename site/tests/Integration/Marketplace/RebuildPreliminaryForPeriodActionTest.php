@@ -186,6 +186,11 @@ final class RebuildPreliminaryForPeriodActionTest extends IntegrationTestCase
         $this->em->clear();
         $this->rebuild();
         self::assertSame($ids, $this->reloadMonthClose()?->getStagePLDocumentIds(CloseStage::COSTS));
+        self::assertSame(2, (int) $this->em->getConnection()->fetchOne(
+            "SELECT count(*) FROM marketplace_costs c JOIN documents d ON d.id = c.document_id AND d.company_id = c.company_id
+             WHERE c.company_id = ? AND d.id = ? AND d.status = 'ACTIVE' AND d.deleted_at IS NULL",
+            [self::COMPANY_ID, $ids[0]],
+        ));
     }
 
     public function testPreservesExistingPreliminaryWhenPreflightFailsBeforeReopen(): void

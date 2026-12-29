@@ -57,7 +57,7 @@ SELECT p.month_start, p.stage, p.configured, count(a.id) AS documents,
        coalesce(sum(a.excluded), 0) AS excluded,
        CASE WHEN bool_or(a.mismatch) OR count(a.id) > 1
               OR (p.stage = 'closed' AND (count(a.id) <> 1 OR p.expected IS DISTINCT FROM jsonb_agg(a.id) FILTER (WHERE a.id IS NOT NULL)))
-              OR (p.stage IS DISTINCT FROM 'closed' AND count(a.id) > 0)
+              OR (p.stage IS DISTINCT FROM 'closed' AND (count(a.id) > 0 OR p.expected NOT IN ('[]'::jsonb, 'null'::jsonb)))
             THEN 'review' WHEN count(a.id) = 0 THEN 'no_documents' ELSE 'matched' END AS links
 FROM periods p LEFT JOIN comparison a ON a.month_start = p.month_start
 WHERE p.stage IS NOT NULL OR a.month_start IS NOT NULL
