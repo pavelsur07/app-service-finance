@@ -11,7 +11,7 @@
 - `phpunit`, полный набор: 11512 тестов, 1 падение — `ConcurrentPostTest` (Payroll): тест поднимает ядро с `debug=false` и взял
   контейнер из локального кеша от 26.12, старше правки конструктора от 27.12. После `cache:clear` тест отдельно зелёный; полный набор не повторялся.
 - PHPStan level 8 — без ошибок; baseline сокращён (`phpunit.assertCount` в `CashTransferControllerTest`: 5 → 3).
-- CS: в файлах задачи 0 нарушений; по репозиторию 363 файла с нарушениями, задача их не меняла. strict_types, twigcs, lint:twig — чисто.
+- CS: 0 нарушений по репозиторию (первый прогон CI нашёл одно в `CashAutoRuleRunResponse`, исправлено). strict_types, twigcs, lint:twig — чисто.
 - Фронт: typecheck, lint, build — чисто; vitest — 670 тестов; `schema.d.ts` совпадает с OpenAPI.
 - Smoke в Chromium на отдельной локальной базе: сценарии Stage 2, отказ при повторном восстановлении, недоступное правило в прежней выборке.
 

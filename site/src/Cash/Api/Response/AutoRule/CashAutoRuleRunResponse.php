@@ -75,12 +75,12 @@ use OpenApi\Attributes as OA;
 final readonly class CashAutoRuleRunResponse
 {
     /**
-     * @param FilterData                                                                                   $filter
-     * @param array<string, int>                                                                           $counts
-     * @param list<array{currency: string, direction: string, count: int, amount: string}>                 $totals
-     * @param array<string, int>                                                                           $reasons
+     * @param FilterData $filter
+     * @param array<string, int> $counts
+     * @param list<array{currency: string, direction: string, count: int, amount: string}> $totals
+     * @param array<string, int> $reasons
      * @param list<array{reason: string, currency: string, direction: string, count: int, amount: string}> $totalsByReason
-     * @param list<ItemRow>                                                                                $items
+     * @param list<ItemRow> $items
      */
     public function __construct(
         private string $id,
