@@ -6897,7 +6897,7 @@ parameters:
 		-
 			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
 			identifier: phpunit.assertCount
-			count: 5
+			count: 3
 			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
 
 		-
