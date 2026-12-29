@@ -10,7 +10,7 @@ import { categoryDirection } from './conditions';
 import type { FormState } from './conditions';
 import { ConditionsEditor } from './ConditionsEditor';
 import type { ConditionsEditorProps } from './ConditionsEditor';
-import { CategoryField, CounterpartyField, ProjectField } from './pickers';
+import { CategoryField, CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
 
 export type RuleFormBusy = 'preview' | 'save';
 

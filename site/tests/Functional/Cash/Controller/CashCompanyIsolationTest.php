@@ -7,7 +7,6 @@ namespace App\Tests\Functional\Cash\Controller;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Import\CashFileImportProfile;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
-use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Company\Entity\Company;
 use App\Company\Entity\User;
@@ -70,9 +69,8 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'подключение банка: enqueue' => ['POST', '/bank-connections/%s/enqueue-import', 'connection'];
         yield 'транзакция: show' => ['GET', '/finance/cash-transactions/%s', 'transaction'];
         yield 'транзакция: edit' => ['GET', '/finance/cash-transactions/%s/edit', 'transaction'];
-        yield 'транзакция: create-pnl-document' => ['POST', '/finance/cash-transactions/%s/create-pnl-document', 'transaction'];
-        yield 'транзакция: delete' => ['POST', '/finance/cash-transactions/%s/delete', 'transaction'];
-        yield 'транзакция: restore' => ['POST', '/finance/cash-transactions/%s/restore', 'transaction'];
+        yield 'транзакция: splits' => ['GET', '/finance/cash-transactions/%s/splits', 'transaction'];
+        yield 'транзакция: refund-pl' => ['GET', '/finance/cash-transactions/%s/refund-pl', 'transaction'];
         yield 'план платежа: edit' => ['GET', '/finance/payment-calendar/%s/edit', 'plan'];
         yield 'план платежа: status' => ['POST', '/finance/payment-calendar/%s/status', 'plan'];
         yield 'план платежа: postpone' => ['POST', '/finance/payment-calendar/%s/postpone', 'plan'];
@@ -107,6 +105,7 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'транзакция' => ['/finance/cash-transactions/%s', 'transaction'];
         yield 'план платежа' => ['/finance/payment-calendar/%s/edit', 'plan'];
         yield 'транзакция: edit' => ['/finance/cash-transactions/%s/edit', 'transaction'];
+        yield 'транзакция: splits' => ['/finance/cash-transactions/%s/splits', 'transaction'];
         yield 'счёт' => ['/accounts/%s/edit', 'account'];
         yield 'статья ДДС' => ['/cashflow-categories/%s/edit', 'category'];
     }
@@ -135,26 +134,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         $status = $this->client->getResponse()->getStatusCode();
         self::assertNotSame(404, $status);
         self::assertLessThan(500, $status);
-    }
-
-    public function testOwnDeletedTransactionIsRestored(): void
-    {
-        /** @var EntityManagerInterface $em */
-        $em = static::getContainer()->get('doctrine.orm.entity_manager');
-        $transaction = $em->find(CashTransaction::class, $this->own['transaction']);
-        self::assertInstanceOf(CashTransaction::class, $transaction);
-        $transaction->markDeleted(null);
-        $em->flush();
-
-        $this->client->request('POST', sprintf('/finance/cash-transactions/%s/restore', $this->own['transaction']), [
-            '_token' => $this->csrfToken($this->client, 'tx_restore'.$this->own['transaction']),
-        ]);
-
-        self::assertResponseRedirects('/finance/cash-transactions/deleted');
-        $em->clear();
-        $restored = $em->find(CashTransaction::class, $this->own['transaction']);
-        self::assertInstanceOf(CashTransaction::class, $restored);
-        self::assertFalse($restored->isDeleted());
     }
 
     #[DataProvider('ownPageProvider')]

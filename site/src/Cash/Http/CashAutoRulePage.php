@@ -197,7 +197,9 @@ final readonly class CashAutoRulePage
      * 422 `{error: {code: validation_failed, message, fields}}`: `fields` — первая ошибка поля по пути через
      * точку (`name`, `cashflowCategory`, `conditions.0.value`); ошибка формы целиком — `message`.
      *
-     * @param FormInterface<CashTransactionAutoRule> $form
+     * @template T
+     *
+     * @param FormInterface<T> $form
      */
     public static function formErrorResponse(FormInterface $form): JsonResponse
     {

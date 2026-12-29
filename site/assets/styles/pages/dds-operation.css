@@ -1,4 +1,4 @@
-/* Страница «Операция ДДС» (transaction/edit.html.twig).
+/* Страница «Операция ДДС» (остров cash-operation-pages).
    Эталон: docs/design-system/DDS-OPERATION-SPEC.md §2, §4, §5; dds-refs/01–10.
    Цвета — только токены `--vf-*`; поле-выбор — `.dds-field` из components/dds-pickers.css. */
 
@@ -221,6 +221,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 20px;
   padding: 20px;
+}
+
+.dds-card > .card-body {
+  padding: 16px 20px;
 }
 
 .dds-card__empty {
@@ -522,11 +526,6 @@
   color: var(--vf-warn-text);
 }
 
-.dds-op:not([data-dirty]) .dds-op__refund-note,
-.dds-op[data-dirty] .dds-op__refund-content {
-  display: none;
-}
-
 .dds-op__actions {
   display: flex;
   gap: 8px;
@@ -566,6 +565,33 @@
   .dds-card__head {
     flex-wrap: wrap;
   }
+
+  /* Разбивка: строка таблицы — статья во всю ширину, под ней сумма и «Удалить». */
+  .dds-splits thead {
+    display: none;
+  }
+
+  .dds-splits tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--vf-border);
+  }
+
+  .dds-splits.card-table tr > td {
+    padding: 0;
+    border: 0;
+  }
+
+  .dds-splits td:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.dds-splits__rows {
+  min-width: 0;
 }
 
 /* ---------- Документы ОПиУ ---------- */

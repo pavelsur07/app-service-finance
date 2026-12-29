@@ -807,6 +807,32 @@
   outline-offset: 2px;
 }
 
+/* Поле формы во всю ширину с тем же окном выбора (shared/filters/PickerFields, `wide`). */
+.vf-ops-pill--field {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  max-width: none;
+  height: 36px;
+  border-radius: var(--vf-radius);
+}
+
+.vf-ops-pill--field.active {
+  border-color: var(--vf-border-control);
+  background: var(--vf-surface);
+  color: var(--vf-text);
+  font-weight: var(--vf-weight-medium);
+}
+
+.vf-ops-pill--field[aria-invalid="true"] {
+  border-color: var(--vf-danger-text);
+}
+
+.vf-ops-pill--field:disabled {
+  background: var(--vf-surface-alt);
+  color: var(--vf-text-muted);
+}
+
 .vf-ops-pill__label,
 .vf-pick-pill__label {
   overflow: hidden;

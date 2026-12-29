@@ -253,12 +253,6 @@ parameters:
 			path: src/Cash/Command/VerifyCashTransactionSplitsCommand.php
 
 		-
-			message: '#^Parameter \#2 \$companyId of method App\\Cash\\Repository\\Transfer\\CashTransferRepository\:\:findOneByTransactionAndCompanyId\(\) expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Cash/Controller/Transaction/CashTransactionSplitsController.php
-
-		-
 			message: '#^Method App\\Cash\\Entity\\Accounts\\MoneyAccount\:\:getBankAuth\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -551,18 +545,6 @@ parameters:
 			identifier: missingType.generics
 			count: 1
 			path: src/Cash/Form/Transaction/CashTransactionAutoRuleType.php
-
-		-
-			message: '#^Class App\\Cash\\Form\\Transaction\\CashTransactionSplitRowType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Cash/Form/Transaction/CashTransactionSplitRowType.php
-
-		-
-			message: '#^Class App\\Cash\\Form\\Transaction\\CashTransactionSplitsType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Cash/Form/Transaction/CashTransactionSplitsType.php
 
 		-
 			message: '#^Class App\\Cash\\Form\\Transaction\\CashTransactionType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
@@ -6823,48 +6805,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashTransactionExportControllerTest.php
 
 		-
-			message: '#^Cannot call method select\(\) on array\<array\<Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\.$#'
-			identifier: method.nonObject
-			count: 4
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenter constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenterProject constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionRouteRequirementTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getSplits\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getSplitsTotal\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
-
-		-
-			message: '#^Cannot call method getSplits\(\) on object\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
-
-		-
-			message: '#^Symfony\\Component\\DomCrawler\\Form does not accept string\|null\.$#'
-			identifier: offsetAssign.valueType
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
-
-		-
 			message: '#^Parameter \#1 \$companyId of class App\\Cash\\Application\\DTO\\CreateCashTransferCommand constructor expects string, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
@@ -6897,7 +6837,7 @@ parameters:
 		-
 			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
 			identifier: phpunit.assertCount
-			count: 3
+			count: 1
 			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
 
 		-

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Cash\Application;
 
 use App\Cash\Application\Document\CreateDocumentFromTransactionAction;
-use App\Cash\Application\Document\CreatePnlDocumentFromTransactionAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -37,7 +36,7 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('multiSplitEntryPoints')]
-    public function testMultiSplitCannotCreateDocument(string $entry, bool $confirmed): void
+    public function testMultiSplitCannotCreateDocument(bool $confirmed): void
     {
         $company = $this->makeCompany();
         $tx = $this->makeTx($company, $this->makeMoneyAccount($company));
@@ -51,19 +50,14 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
         ]);
         $this->em->flush();
         $this->expectException(\App\Cash\Exception\CashTransactionMultiSplitException::class);
-        if ('json' === $entry) {
-            ($this->action)($tx, $confirmed);
-        } else {
-            self::getContainer()->get(CreatePnlDocumentFromTransactionAction::class)($tx);
-        }
+        ($this->action)($tx, $confirmed);
     }
 
-    /** @return iterable<array{string, bool}> */
+    /** @return iterable<array{bool}> */
     public static function multiSplitEntryPoints(): iterable
     {
-        yield 'JSON unconfirmed' => ['json', false];
-        yield 'JSON confirmed' => ['json', true];
-        yield 'HTML' => ['html', false];
+        yield 'JSON unconfirmed' => [false];
+        yield 'JSON confirmed' => [true];
     }
 
     // -------------------------------------------------------------------------
@@ -418,21 +412,6 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
             self::fail('Второй документ на тот же остаток создан.');
         } catch (\App\Cash\Exception\CashDocumentOperationException $exception) {
             self::assertSame('Транзакция уже полностью разнесена.', $exception->getMessage());
-        }
-
-        self::assertSame(1, $this->countDocuments((string) $tx->getId()));
-    }
-
-    public function testPnlActionSeesDocumentCreatedByConcurrentRequest(): void
-    {
-        [$tx] = $this->makeLoadedTxWithConcurrentDocument();
-
-        try {
-            self::getContainer()->get(CreatePnlDocumentFromTransactionAction::class)($tx);
-            self::fail('Второй документ на тот же остаток создан.');
-        } catch (\DomainException $exception) {
-            // Остаток под блокировкой — 0: документ на нулевую сумму не создаётся.
-            self::assertSame('Сумма документа должна быть больше нуля.', $exception->getMessage());
         }
 
         self::assertSame(1, $this->countDocuments((string) $tx->getId()));

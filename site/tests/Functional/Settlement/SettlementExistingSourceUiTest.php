@@ -61,17 +61,16 @@ final class SettlementExistingSourceUiTest extends WebTestCaseBase
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_transaction WHERE company_id = ? AND deleted_at IS NOT NULL', [$company->getId()]));
     }
 
-    public function testBlockedAmountEditPreservesExistingEditForm(): void
+    public function testBlockedAmountEditIsRefusedWithExplanation(): void
     {
         [$client, $company, $cash] = $this->linkedPayment();
-        $crawler = $client->request('GET', '/finance/cash-transactions/'.$cash->getId().'/edit');
-        self::assertResponseIsSuccessful();
-        $form = $crawler->filter('form[name="cash_transaction"]')->form();
-        $form['cash_transaction[amount]'] = '40001.00';
-        $client->submit($form);
+        $client->jsonRequest('PUT', '/api/cash/transactions/'.$cash->getId(), [
+            'occurred_at' => '2026-11-01', 'money_account_id' => $cash->getMoneyAccount()->getId(), 'direction' => $cash->getDirection()->value, 'amount' => '40001.00',
+            'cashflow_category_id' => null, 'project_direction_id' => null, 'responsibility_center_id' => null,
+            'counterparty_id' => $cash->getCounterparty()?->getId(), 'description' => $cash->getDescription(),
+        ], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorExists('form[name="cash_transaction"]');
-        self::assertSelectorTextContains('body', 'Источник участвует во взаиморасчётах');
+        self::assertStringContainsString('Источник участвует во взаиморасчётах', json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['message']);
         self::assertSame('40000.00', $this->em()->getConnection()->fetchOne('SELECT amount FROM cash_transaction WHERE company_id = ? AND id = ?', [$company->getId(), $cash->getId()]));
     }
 }

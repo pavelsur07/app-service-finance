@@ -80,7 +80,7 @@ final class DocumentSoftDeleteReadBoundaryControllerTest extends WebTestCaseBase
         $em->flush();
 
         $this->loginWithActiveCompany($client, $user, $company);
-        $client->request('GET', sprintf('/finance/cash-transactions/%s', $transaction->getId()));
+        $client->request('GET', sprintf('/api/cash/transactions/%s', $transaction->getId()));
 
         self::assertResponseIsSuccessful();
         $content = (string) $client->getResponse()->getContent();

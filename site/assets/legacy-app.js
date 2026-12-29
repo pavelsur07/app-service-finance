@@ -28,7 +28,6 @@ import './autosubmit.js';
 import './busy_submit.js';
 import { showFlashToasts } from './flash_toasts.js';
 import { initDdsTreePickers, observeDdsTreePickers } from './dds_tree_picker.js';
-import { initDdsOperation } from './pages/dds_operation.js';
 import { initSettlementUi } from './pages/settlement.js';
 import { initCashTransfer } from './pages/cash_transfer.js';
 import { initMoneyAccountForm } from './pages/money_account.js';
@@ -51,7 +50,6 @@ import { initCashflowReport } from './pages/cashflow_report.js';
 import { initOzonAdsDebug } from './pages/ozon_ads_debug.js';
 import { initMarketplaceUnmapped } from './pages/marketplace_unmapped.js';
 import { initPaymentCalendar } from './pages/payment_calendar.js';
-import { initTransactionSplits } from './pages/transaction_splits.js';
 import { initMoySkladMappings } from './pages/moysklad_mappings.js';
 import { initTelegramIntegration } from './pages/telegram_integration.js';
 import { initOzonReconciliation } from './pages/ozon_reconciliation.js';
@@ -81,7 +79,6 @@ document.addEventListener('click', (event) => {
 const initDds = () => {
   initDdsTreePickers();
   observeDdsTreePickers();
-  initDdsOperation();
   initSettlementUi();
   initCashTransfer();
   initMoneyAccountForm();
@@ -104,7 +101,6 @@ const initDds = () => {
   initOzonAdsDebug();
   initMarketplaceUnmapped();
   initPaymentCalendar();
-  initTransactionSplits();
   initMoySkladMappings();
   initTelegramIntegration();
   initOzonReconciliation();

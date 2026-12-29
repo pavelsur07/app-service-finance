@@ -6,8 +6,10 @@ namespace App\Tests\Integration\Cash\Application;
 
 use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Cash\Application\AddCashTransactionAction;
-use App\Cash\Application\Document\CreatePnlDocumentFromTransactionAction;
+use App\Cash\Application\CreateCashTransactionByKeyAction;
+use App\Cash\Application\Document\CreateDocumentFromTransactionAction;
 use App\Cash\Application\DTO\CashTransactionDTO;
+use App\Cash\Application\Service\Transaction\CashTransactionEntryFingerprint;
 use App\Cash\Application\Transaction\DeleteCashTransactionAction;
 use App\Cash\Application\Transaction\RestoreCashTransactionAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
@@ -18,6 +20,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Exception\CashTransactionAlreadySavedException;
 use App\Cash\Exception\FinancePeriodLockedException;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Entity\Company;
@@ -34,6 +37,7 @@ use App\Tests\Builders\Finance\PLCategoryBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -83,27 +87,7 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         self::assertSame($key, $first->getId());
         $this->em->clear();
 
-        $registry = self::getContainer()->get(ManagerRegistry::class);
-        // Поиск по ключу «не успел» увидеть транзакцию первой отправки.
-        $missingLookup = new class($registry) extends CashTransactionRepository {
-            public function findOneByIdAndCompanyId(string $id, string $companyId): ?CashTransaction
-            {
-                return null;
-            }
-        };
-        $container = self::getContainer();
-        $action = new AddCashTransactionAction(
-            $this->em,
-            $container->get(\App\Cash\Application\Service\CashSettlementSourceLifecycle::class),
-            $container->get(\App\Cash\Application\Service\Transaction\CashTransactionService::class),
-            $container->get(\App\Cash\Application\Service\Accounts\DailyBalanceRecalculator::class),
-            $missingLookup,
-            $container->get(\App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher::class),
-            $container->get('event_dispatcher'),
-            $container->get(\App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver::class),
-            $container->get(\App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer::class),
-            $registry,
-        );
+        $action = $this->actionMissingTheKey();
 
         $second = $action($this->dto('100.00', '2024-02-10', $key));
 
@@ -112,6 +96,33 @@ final class CashTransactionActionsTest extends IntegrationTestCase
             'SELECT COUNT(*) FROM cash_transaction WHERE company_id = :company',
             ['company' => $this->company->getId()],
         ));
+    }
+
+    /** Гонка формы с отпечатком: те же данные — операция первой отправки, другие — отказ, а не молчаливая потеря правок. */
+    #[DataProvider('concurrentEntries')]
+    public function testConcurrentSubmissionByKeyComparesTheEntry(string $amount, bool $conflict): void
+    {
+        $key = Uuid::uuid7()->toString();
+        $this->action(CreateCashTransactionByKeyAction::class)($this->dto('100.00', '2024-02-10', $key));
+        $this->em->clear();
+        $second = new CreateCashTransactionByKeyAction($this->actionMissingTheKey(), self::getContainer()->get(CashTransactionEntryFingerprint::class));
+
+        try {
+            $id = $second($this->dto($amount, '2024-02-10', $key))->getId();
+            self::assertFalse($conflict, 'Другие данные с тем же ключом должны быть отклонены.');
+            self::assertSame($key, $id);
+        } catch (CashTransactionAlreadySavedException $exception) {
+            self::assertTrue($conflict);
+            self::assertSame(409, $exception->httpStatus());
+        }
+        self::assertSame(['100.00'], $this->connection->fetchFirstColumn('SELECT amount FROM cash_transaction WHERE company_id = :company', ['company' => $this->company->getId()]));
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function concurrentEntries(): iterable
+    {
+        yield 'те же данные' => ['100', false];
+        yield 'другая сумма' => ['250.00', true];
     }
 
     /**
@@ -331,17 +342,16 @@ final class CashTransactionActionsTest extends IntegrationTestCase
     public function testPnlDocumentForFullyAllocatedTransactionIsRejected(): void
     {
         $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
-        $document = $this->action(CreatePnlDocumentFromTransactionAction::class)($tx);
-        $documentId = (string) $document->getId();
+        $documentId = (string) $this->action(CreateDocumentFromTransactionAction::class)($tx, false)->documentId;
         $this->em->clear();
         self::assertInstanceOf(Document::class, $this->em->find(Document::class, $documentId));
 
         $tx = $this->em->find(CashTransaction::class, (string) $tx->getId());
         self::assertInstanceOf(CashTransaction::class, $tx);
 
-        $this->expectException(\DomainException::class);
+        $this->expectException(\App\Cash\Exception\CashDocumentOperationException::class);
 
-        $this->action(CreatePnlDocumentFromTransactionAction::class)($tx);
+        $this->action(CreateDocumentFromTransactionAction::class)($tx, false);
     }
 
     /**
@@ -372,5 +382,32 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         $dto->cashflowCategoryId = $this->category->getId();
 
         return $dto;
+    }
+
+    /** AddCashTransactionAction, чей поиск по ключу «не успел» увидеть первую отправку. */
+    private function actionMissingTheKey(): AddCashTransactionAction
+    {
+        $registry = self::getContainer()->get(ManagerRegistry::class);
+        // Поиск по ключу «не успел» увидеть транзакцию первой отправки.
+        $missingLookup = new class($registry) extends CashTransactionRepository {
+            public function findOneByIdAndCompanyId(string $id, string $companyId): ?CashTransaction
+            {
+                return null;
+            }
+        };
+        $container = self::getContainer();
+
+        return new AddCashTransactionAction(
+            $this->em,
+            $container->get(\App\Cash\Application\Service\CashSettlementSourceLifecycle::class),
+            $container->get(\App\Cash\Application\Service\Transaction\CashTransactionService::class),
+            $container->get(\App\Cash\Application\Service\Accounts\DailyBalanceRecalculator::class),
+            $missingLookup,
+            $container->get(\App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher::class),
+            $container->get('event_dispatcher'),
+            $container->get(\App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver::class),
+            $container->get(\App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer::class),
+            $registry,
+        );
     }
 }

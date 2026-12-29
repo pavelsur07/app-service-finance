@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Cash\Http;
 
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Infrastructure\Query\CashRefundQuery;
@@ -46,14 +45,24 @@ final readonly class CashTransactionPage
         ];
     }
 
-    public function canCreatePnlDocument(CashTransaction $transaction): bool
+    /**
+     * «Создать на основании» в списке и карточке; null — действие не показывается.
+     *
+     * @return array{allowed: bool, reason: string|null}|null
+     */
+    public static function createFrom(CashTransaction $tx): ?array
     {
-        $category = $transaction->getCashflowCategory();
+        if ($tx->isTransfer()) {
+            return null;
+        }
+        if ($tx->isHasViolatedDocument()) {
+            return ['allowed' => false, 'reason' => 'Сначала исправьте маппинг категорий ОПиУ'];
+        }
+        if (!$tx->getRemainingMoney()->isPositive()) {
+            return ['allowed' => false, 'reason' => 'Транзакция уже полностью разнесена'];
+        }
 
-        return $transaction->getSplits()->count() <= 1
-            && $transaction->getRemainingMoney()->isPositive()
-            && $category instanceof CashflowCategory
-            && $category->isAllowPlDocument();
+        return ['allowed' => true, 'reason' => null];
     }
 
     /**

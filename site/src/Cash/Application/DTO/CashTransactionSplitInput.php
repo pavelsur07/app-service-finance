@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\DTO;
 
+use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /**
@@ -15,6 +16,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class CashTransactionSplitInput
 {
     #[Assert\NotBlank(message: 'Выберите статью ДДС.')]
+    #[Assert\Uuid(message: 'Выберите статью ДДС.')]
+    #[SerializedName('cashflow_category_id')]
     public ?string $cashflowCategoryId = null;
 
     #[Assert\NotBlank(message: 'Укажите сумму.')]

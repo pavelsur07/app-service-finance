@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Service\Transaction;
 
-use App\Cash\Application\Document\CreatePnlDocumentFromTransactionAction;
+use App\Cash\Application\Document\CreateDocumentFromTransactionAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -16,6 +16,7 @@ use App\Company\Entity\Company;
 use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
+use App\Finance\Entity\Document;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLFlow;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -70,8 +71,9 @@ final class CashTransactionToDocumentServiceTest extends IntegrationTestCase
         $this->em->persist(new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center));
         $this->em->flush();
 
-        $createPnlDocument = self::getContainer()->get(CreatePnlDocumentFromTransactionAction::class);
-        $document = $createPnlDocument($tx);
+        $create = self::getContainer()->get(CreateDocumentFromTransactionAction::class);
+        $document = $this->em->find(Document::class, $create($tx, false)->documentId);
+        self::assertInstanceOf(Document::class, $document);
 
         self::assertSame($project->getId(), $document->getProjectDirection()?->getId());
         self::assertSame($center->getId(), $document->getResponsibilityCenterId());

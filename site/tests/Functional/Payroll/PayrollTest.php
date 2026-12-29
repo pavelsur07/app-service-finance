@@ -190,17 +190,15 @@ final class PayrollTest extends WebTestCaseBase
         if ('restore' === $path || 'split' === $path) {
             self::assertNotNull($old);
             static::getContainer()->get(\App\Finance\Application\RestoreDocumentAction::class)($company, (string) $old->getId());
-        } elseif ('api' === $path) {
-            static::getContainer()->get(\App\Cash\Application\Document\CreateDocumentFromTransactionAction::class)($tx, true);
         } else {
-            static::getContainer()->get(\App\Cash\Application\Document\CreatePnlDocumentFromTransactionAction::class)($tx);
+            static::getContainer()->get(\App\Cash\Application\Document\CreateDocumentFromTransactionAction::class)($tx, true);
         }
     }
 
     /** @return iterable<array{string}> */
     public static function paymentPaths(): iterable
     {
-        foreach (['api', 'html', 'restore', 'previous', 'edit', 'split', 'category', 'composition'] as $path) {
+        foreach (['api', 'restore', 'previous', 'edit', 'split', 'category', 'composition'] as $path) {
             yield [$path];
         }
     }

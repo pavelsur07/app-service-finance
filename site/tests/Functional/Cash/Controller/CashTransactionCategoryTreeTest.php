@@ -29,16 +29,16 @@ final class CashTransactionCategoryTreeTest extends WebTestCaseBase
 {
     private int $categoryIndex = 0;
 
-    public function testEditPageQueryCountDoesNotGrowWithNumberOfCategories(): void
+    public function testFormQueryCountDoesNotGrowWithNumberOfCategories(): void
     {
         $client = static::createClient();
-        [$user, $company, $tx] = $this->prepareTransaction(8101);
+        [$user, $company] = $this->prepareTransaction(8101);
         $root = $this->persistCategory($company, 'Выбытие');
         $this->persistCategory($company, 'Комиссия банка', $root);
         $this->em()->flush();
 
-        $this->countEditPageQueries($client, $user, $company, $tx);
-        $few = $this->countEditPageQueries($client, $user, $company, $tx);
+        $this->countFormQueries($client, $user, $company);
+        $few = $this->countFormQueries($client, $user, $company);
 
         $company = $this->em()->find(Company::class, $company->getId()) ?? throw new \LogicException('Компания не найдена.');
         $root = $this->em()->find(CashflowCategory::class, $root->getId()) ?? throw new \LogicException('Статья не найдена.');
@@ -48,7 +48,7 @@ final class CashTransactionCategoryTreeTest extends WebTestCaseBase
             $this->persistCategory($company, 'Лист '.$i, $sub);
         }
         $this->em()->flush();
-        $many = $this->countEditPageQueries($client, $user, $company, $tx);
+        $many = $this->countFormQueries($client, $user, $company);
 
         self::assertSame($few, $many, sprintf('Число запросов выросло с %d до %d при росте дерева статей с 2 до 29.', $few, $many));
     }
@@ -89,47 +89,12 @@ final class CashTransactionCategoryTreeTest extends WebTestCaseBase
         ], $field->vars['direction']);
     }
 
-    public function testEditPageRendersPickerOverTheFormSelectAndSavesTheLeaf(): void
-    {
-        $client = static::createClient();
-        [$user, $company, $tx] = $this->prepareTransaction(8104);
-        $root = $this->persistCategory($company, 'Выбытие', null, PaymentPlanType::OUTFLOW);
-        $leaf = $this->persistCategory($company, 'Комиссия банка', $root);
-        $this->em()->flush();
-        $this->em()->clear();
-
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/finance/cash-transactions/'.$tx->getId().'/edit');
-        self::assertResponseIsSuccessful();
-
-        $picker = $crawler->filterXPath('//div[@data-dds-picker][.//select[@name="cash_transaction[cashflowCategory]"]]');
-        self::assertCount(1, $picker);
-        self::assertCount(1, $picker->filter('select[name="cash_transaction[cashflowCategory]"].dds-picker__native'));
-        self::assertSame('[name="cash_transaction[direction]"]', $picker->attr('data-direction-source'));
-        self::assertSame([[
-            'id' => $root->getId(),
-            'name' => 'Выбытие',
-            'children' => [['id' => $leaf->getId(), 'name' => 'Комиссия банка', 'flow' => 'out']],
-        ]], json_decode((string) $picker->attr('data-tree'), true, flags: \JSON_THROW_ON_ERROR));
-        self::assertSame('disabled', $picker->filter(sprintf('option[value="%s"]', $root->getId()))->attr('disabled'));
-
-        $form = $crawler->selectButton('Сохранить')->form();
-        $form['cash_transaction[cashflowCategory]'] = (string) $leaf->getId();
-        $client->submit($form);
-        self::assertResponseRedirects();
-
-        $this->em()->clear();
-        $saved = $this->em()->find(CashTransaction::class, $tx->getId());
-        self::assertSame($leaf->getId(), $saved?->getCashflowCategory()?->getId());
-    }
-
-    private function countEditPageQueries(KernelBrowser $client, User $user, Company $company, CashTransaction $tx): int
+    private function countFormQueries(KernelBrowser $client, User $user, Company $company): int
     {
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $client->enableProfiler();
-        $client->request('GET', '/finance/cash-transactions/'.$tx->getId().'/edit');
+        $client->request('GET', '/api/cash/transactions/form');
         self::assertResponseIsSuccessful();
 
         $profile = $client->getProfile();

@@ -35,41 +35,44 @@ final class CashRefundTest extends WebTestCaseBase
         $this->em()->flush();
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $path = '/finance/cash-transactions/'.$refund->getId();
-        $url = $path.'/refund/'.$payment->getId();
-        $edit = $client->request('GET', $path.'/edit');
-        self::assertResponseIsSuccessful();
-        self::assertCount(30, $edit->filter('#refunds form'));
-        self::assertSelectorNotExists('#dds-op-form #refunds');
-        self::assertSelectorExists('#refunds a[href="'.$path.'/edit?refundPage=2#refunds"]');
-        $page = $client->request('GET', $path);
-        self::assertCount(30, $page->filter('#refunds form'));
-        $next = $page->selectLink('Следующие оплаты')->link();
-        $client->click($next);
-        self::assertSelectorCount(1, '#refunds form');
-        self::assertSelectorNotExists('#refunds a[rel="next"]');
-        $lastPage = $path.'?refundPage=2';
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#refunds', 'Подтвердить возврат');
-        $client->request('POST', $url.'/link');
+        $url = '/api/cash/transactions/'.$refund->getId().'/refunds';
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
+        $read = function (string $query = '') use ($client, $url): array {
+            $client->request('GET', $url.$query);
+            self::assertResponseIsSuccessful();
+
+            return json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        };
+        $links = fn (): int => (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]);
+
+        $first = $read();
+        self::assertCount(30, $first['candidates']);
+        self::assertTrue($first['has_more']);
+        $last = $read('?page=2');
+        self::assertCount(1, $last['candidates']);
+        self::assertFalse($last['has_more']);
+        self::assertSame($payment->getId(), $last['candidates'][0]['id']);
+        $body = ['original_id' => $payment->getId(), 'version' => $last['candidates'][0]['version']];
+
+        $client->jsonRequest('POST', $url, $body);
         self::assertResponseStatusCodeSame(403);
-        $form = $client->request('GET', $lastPage)->filter('#refunds form')->form();
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '900.00'], ['id' => $refund->getId()]);
-        $client->submit($form);
-        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $links());
+
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '1000.00'], ['id' => $refund->getId()]);
-        foreach (['link', 'unlink'] as $mode) {
-            $client->submit($client->request('GET', 'link' === $mode ? $path.'/edit?refundPage=2' : $path)->filter('#refunds form')->form());
-            self::assertResponseRedirects($path.'#refunds');
-            $client->followRedirect();
-            self::assertSelectorTextContains('#refunds', 'link' === $mode ? 'Снять связь' : 'Подтвердить возврат');
-            self::assertSame('link' === $mode ? 1 : 0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
-            if ('link' === $mode) {
-                $client->request('GET', '/finance/cash-transactions/'.$payment->getId());
-                self::assertSelectorTextContains('#refunds', 'Возвращено полностью');
-                self::assertSelectorTextContains('#refunds', 'Снять связь');
-                self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id = ?', [$company->getId()]));
-            }
-        }
+        $client->jsonRequest('POST', $url, ['version' => $read('?page=2')['candidates'][0]['version']] + $body, $headers);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(1, $links());
+        $linked = $read();
+        self::assertCount(0, $linked['candidates']);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id = ?', [$company->getId()]));
+
+        $client->jsonRequest('DELETE', $url.'/'.$payment->getId(), [], $headers);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(0, $links());
+        $unlinked = $read();
+        self::assertCount(30, $unlinked['candidates']);
     }
 }

@@ -83,8 +83,11 @@ final class CashTransferControllerTest extends WebTestCaseBase
 
         $leg = $client->request('GET', '/finance/cash-transactions/'.$sourceTransactionId);
         self::assertResponseIsSuccessful();
-        self::assertSame(2, $leg->filter('a[href="'.$location.'"]')->count());
-        self::assertSame(0, $leg->filter('a[href$="/edit"], a[href$="/splits"], form[action$="/delete"]')->count());
+        self::assertSame('show', $leg->filter('[data-island="cash-operation-pages"]')->attr('data-page'));
+        $client->request('GET', '/api/cash/transactions/'.$sourceTransactionId);
+        $card = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame($transferId, $card['transfer_id']);
+        self::assertSame([false, false, null], [$card['actions']['edit'], $card['actions']['delete'], $card['actions']['create_document']]);
 
         $client->request('GET', '/finance/cash-transactions/'.$sourceTransactionId.'/splits');
         self::assertResponseRedirects($location);

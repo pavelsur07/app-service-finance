@@ -1586,8 +1586,8 @@ RefundPlReview строит проверяемый снимок пары, Decide
 
 ### Cash: документ ОПиУ из транзакции ДДС
 
-- `CreateDocumentFromTransactionAction` и `CreatePnlDocumentFromTransactionAction` отвергают мультиразбивку (`CashTransactionMultiSplitException`), перевод и закрытый период после блокировки источника; выполняют проверку остатка, создание документа, `flush()` и `FinanceFacade::updatePLRegisterForDocument()` одним `wrapInTransaction()`.
-- Внутри: `EntityManager::clear()` и `CashTransactionRepository::findOneByIdAndCompanyIdForUpdate()` — вызывающий загрузил транзакцию (и коллекцию документов) до блокировки, поэтому она перечитывается под `FOR UPDATE`. Параллельный или повторный запрос ждёт commit первого и видит остаток 0: отказ «Транзакция уже полностью разнесена» / «Сумма документа должна быть больше нуля», второй документ не создаётся. Ключа повтора нет: оба пути создают документ на весь остаток.
+- `CreateDocumentFromTransactionAction` — единственный путь из списка и карточки (`POST /api/cash/transactions/{id}/create-from`). Отвергает мультиразбивку (`CashTransactionMultiSplitException`), перевод и закрытый период после блокировки источника; выполняет проверку остатка, создание документа, `flush()` и `FinanceFacade::updatePLRegisterForDocument()` одним `wrapInTransaction()`.
+- Внутри: `EntityManager::clear()` и `CashTransactionRepository::findOneByIdAndCompanyIdForUpdate()` — вызывающий загрузил транзакцию (и коллекцию документов) до блокировки, поэтому она перечитывается под `FOR UPDATE`. Параллельный или повторный запрос ждёт commit первого и видит остаток 0: отказ «Транзакция уже полностью разнесена», второй документ не создаётся. Ключа повтора нет: документ создаётся на весь остаток.
 - Сущность, переданная в Action, после вызова отсоединена (`clear()`): вызывающий использует только её id.
 
 ### Cash: удаление статьи ДДС
@@ -1612,8 +1612,7 @@ RefundPlReview строит проверяемый снимок пары, Decide
   значения `INFLOW`/`OUTFLOW` фильтруют дерево, остальные — без фильтра.
 - `picker` — параметры виджета; `pick: any` — выбирается любой узел, группы в `<select>` не
   блокируются («Родитель» в `CashflowCategoryType`, кандидаты — `CashflowCategoryPage::regularParentChoices`).
-- Строки разбивки (`CashTransactionSplitRowType`, значение — id) оборачиваются виджетом в
-  шаблоне; дерево одно на страницу (`categoryTree` контроллера, `tree_source`).
+- Строки разбивки операции — React (`operation/SplitsPage.tsx`), виджет — `shared/filters/PickerFields`.
 - `EntityType` статей ДДС в формах запрещён гейтом `CashflowCategoryFieldGateTest`;
   исключение — `PaymentPlanType` (платёжный календарь, отложено).
 - Фильтры по статье (список автоправил, «Документы ОПиУ», «Операции ДДС») — тот же виджет в
@@ -1868,7 +1867,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 - `CashFileImportService` считает дубль по количеству: каждая транзакция, бывшая в БД до импорта, закрывает не больше одной строки файла. Импорт — два прохода по файлу: первый считает строки по ключу (`dedupe_hash` — дата, сумма, назначение — и номер документа) и для каждого хеша распределяет совпадения с `CashTransactionRepository::countActiveByCompanyDedupeGroupedByDocNumber()`: строки с номером — сначала тот же номер, оставшиеся — транзакции без номера; строки без номера — всё, что осталось (максимум совпадений, пустой номер совпадает с любым); второй проход пишет строки сверх квоты. Результат не зависит от порядка строк, нарезки на пачки (200 строк) и закоммиченных пачек самого импорта: повтор файла не создаёт ничего, прерванный импорт дописывает недостающее.
 - `CashFileImportHandler` — фазы захват (queued → processing, свой commit) → импорт пачками → финализация под `Infrastructure\Lock\CashImportAccountLock` — сессионным `pg_try_advisory_lock(hashtext('cash_import_account'), hashtext(company:account))`, снимается в `finally`. Занято — задание не трогается, `RecoverableMessageHandlingException` с `retryDelay` 60 с (Messenger повторяет recoverable без лимита `max_retries`). Задание в `processing` при свободной блокировке — воркер умер (сессионная блокировка снялась с его соединением): импорт продолжается, затем `recalculateCommittedRows()` пересчитывает остатки по всем строкам задания с первого старта, `warning`. `done`/`failed` — пропуск без блокировки.
-- Форма создания транзакции ДДС (`cash_transaction_new`) выдаёт `CashTransactionDTO::$idempotencyKey` (UUIDv7, скрытое поле, опция формы `idempotency_key`); `AddCashTransactionAction` использует его как ID: транзакция компании с этим ID уже есть — возвращается она (событие `CashTransactionsChanged` повторяется). Транзакция, совпадение с плановым платежом и пересчёт остатков — один `wrapInTransaction()`, событие — после commit. Гонку одновременных отправок останавливает PK: проигравший ловит `UniqueConstraintViolationException`, проверяет DBAL-запросом, что ключ принадлежит той же компании, и возвращает транзакцию через свежий EntityManager; ключ чужой компании — исключение.
+- Форма создания операции ДДС (`cash_transaction_new`, React) выдаёт `idempotency_key` (UUIDv7) один на открытую форму; кабинет партнёра — `CashTransactionDTO::$idempotencyKey` (опция формы `idempotency_key`); `AddCashTransactionAction` использует его как ID: транзакция компании с этим ID уже есть — возвращается она (событие `CashTransactionsChanged` повторяется). Транзакция, совпадение с плановым платежом и пересчёт остатков — один `wrapInTransaction()`, событие — после commit. Гонку одновременных отправок останавливает PK: проигравший ловит `UniqueConstraintViolationException`, проверяет DBAL-запросом, что ключ принадлежит той же компании, и возвращает транзакцию через свежий EntityManager; ключ чужой компании — исключение.
 - Коммитами импортов владеет точка входа: `ClientBank1CImportService::import()` и `CashFileImportService::import()` получают замыкание коммита (строка 1С, пачка файла) и сами `flush()` не вызывают; `ImportLogger::finish()` только помечает журнал. Коммитят `ImportBank1CStatementAction` (журнал 1С сохраняется и при отказе, если EM открыт), `CashFileImportHandler`; банковскую выписку — `BankSync\MessageHandler\SyncBankConnectionHandler` (раздел «BankSync → Cash: загрузка выписки»).
 - Блокировка счёта `CashImportAccountLock` общая для всех импортов выписок: файловый (выше), `ClientBank1CImportService` (синхронный импорт 1С; занято — `CashImportAccountBusyException`, контроллер — flash и возврат к предпросмотру, предпросмотр блокировку не берёт) и загрузка выписки банка по API (`CashFacade::tryLockAccountForStatementImport()`; занятый счёт пропускается с `warning` и догружается следующим прогоном с курсора).
 - Импорт 1С дедуплицирует по `external_id` с номером вхождения в файле (вне правила «по количеству»): одинаковые платёжные ордера одного файла — разные строки (ФНС взыскивает одним решением несколькими ордерами).
@@ -1944,6 +1943,10 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | Маршрут | Доступ | Ответ |
 |---|---|---|
 | `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit, unallocated_total, totals}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
+| `GET /api/cash/transactions/form` | `FINANCE_READ` | Варианты выбора `CashTransactionType`: счета с валютой, дерево статей с `flow`, проекты, действующие ЦФО, `default_date` |
+| `GET /api/cash/transactions/{id}` | `FINANCE_READ` | `CashTransactionCardResponse`: реквизиты, источник, разбивка с путём статей, документы ОПиУ, `pnl`, `transfer_id`, `actions` (решает сервер; `create_document` — то же правило, что `create_from` списка) |
+| `POST /api/cash/transactions` | `FINANCE_WRITE` | 201 `{id}`; `idempotency_key` (UUIDv7) = ID операции. Повтор тех же данных — та же операция, другие данные с тем же ключом — 409 `cash_transaction_already_saved` (`CreateCashTransactionByKeyAction`, отпечаток ввода в `raw_data`; коммитит `AddCashTransactionAction`) |
+| `PUT /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; правка целиком через `CashTransactionType`: ошибки полей — `fields` с именами полей формы, пропущенное поле — 422, пустые проект и ЦФО оставляют прежние. Перевод, удалённая, закрытый период — 422 |
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
 | `GET /api/cash/transactions/ids` | `FINANCE_WRITE` | `{total,items?}` без переводов с теми же фильтрами, больше 500 — только total |
 | `POST /api/cash/transactions/assign` | `FINANCE_WRITE` | `{field,items:[{id,value,expected}]}` → `{changed,previous:[{id,value}]}`. Для category и counterparty UUID, для project пара `{project_id,center_id}`, null снимает значение. Под блокировками сверяется expected, при конфликте откат всей порции |
@@ -1951,7 +1954,13 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
 | `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, план по всем полям, совпавшие правила, история назначения и подпись для применения непустого плана |
 | `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?, stale?}`. Требуется confirmation из GET. План повторно вычисляется под блокировкой операции |
-| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
+| `PUT /api/cash/transactions/{id}/splits` | `FINANCE_WRITE` | 204; `{rows:[{cashflow_category_id, amount}]}` — разбивка целиком (`SaveCashTransactionSplitsAction`); ошибки строк — `fields` вида `rows[0].amount` |
+| `GET /api/cash/transactions/{id}/refunds?page` | `FINANCE_READ` | `{visible, can_link, links, candidates, page, has_more}`; подбор оплат по 30 и только с правом записи |
+| `POST /api/cash/transactions/{id}/refunds` | `FINANCE_WRITE` | 204; `{original_id, version}`, `{id}` — возврат. Повтор — без изменений, устаревшая версия — 422 (`LinkCashRefundAction`) |
+| `DELETE /api/cash/transactions/{id}/refunds/{originalId}` | `FINANCE_WRITE` | 204; связь под защитой решения или сторно, закрытый период — 422 |
+| `GET /api/cash/transactions/{id}/refund-pl` | `FINANCE_READ` | `CashRefundPlResponse`: операции пары с документами, `choices` с влиянием на прибыль, `version` |
+| `POST /api/cash/transactions/{id}/refund-pl` | `FINANCE_WRITE` | 204; `{choice, version}`. Повтор решения — без изменений, устаревшая версия — 422 (`DecideRefundPlAction`, коммитит сам) |
+| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success`; созданный документ — `document_id` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
 | `GET /api/cash/transactions/audit?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50: `action`, `actor` (e-mail, null — система), `transaction_id`, `diff` как записан |
 | `GET /api/cash/transactions/deleted?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50; `transfer_id` — нога перевода, восстанавливается вместе с ним |
@@ -1964,7 +1973,12 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   острова `cash-operations-pages` (Twig `cash/transaction/operations_island.html.twig`, Vite entry `cash_operations_pages`, страница —
   `data-page`: `audit`, `deleted`, `auto-rule-apply`). Props всех: `csrfToken` (`cash_api`), `canWrite`; у пересчёта ещё `accounts`,
   `rules` (активные), `defaultPeriod`. В адресе — `page`, у пересчёта `run` (предпросмотр или итог) и `edit` (форма с его выборкой).
-  HTML POST `cash_transaction_restore` остаётся для карточки операции. Вкладка «Проверка» — Twig (`transaction/_tabs.html.twig`).
+  Вкладка «Проверка» — Twig (`transaction/_tabs.html.twig`).
+- Страницы одной операции — оболочки острова `cash-operation-pages` (Twig `cash/transaction/operation_island.html.twig`, Vite entry
+  `cash_operation_pages`, код — `modules/cash/features/operation`), только GET: `cash_transaction_new` (`data-page` `new`),
+  `cash_transaction_show` (`show`), `cash_transaction_edit` (`edit`), `cash_transaction_splits` (`splits`), `cash_refund_pl`
+  (`refund-pl`, `FINANCE_READ`). Props: `csrfToken`, `canWrite`, кроме создания — `id`. Чужая операция — 404. Правка перевода ведёт на
+  просмотр, разбивка перевода — на сам перевод. Сообщение после перехода между страницами — `shared/lib/nextNotice.ts` (sessionStorage).
 
 - `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
   не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403

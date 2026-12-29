@@ -57,7 +57,7 @@ class CashTransactionToDocumentService
 
     /**
      * Обновляет регистр ОПиУ по сохранённому документу. Вызывать после flush():
-     * регистр читает документ из БД (см. CreatePnlDocumentFromTransactionAction).
+     * регистр читает документ из БД (см. DecideRefundPlAction).
      */
     public function updatePlRegister(Document $document): void
     {

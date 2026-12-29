@@ -623,8 +623,9 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
 
         $this->call($client, 'POST', '/api/cash/transactions/'.$tx->getId().'/create-from', ['confirmed' => true]);
         self::assertResponseIsSuccessful();
-        self::assertSame(['success' => true, 'flash' => 'Документ ОПиУ создан.'], $this->decode($client));
-        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE cash_transaction_id = :id', ['id' => $tx->getId()]));
+        $documents = $this->em()->getConnection()->fetchFirstColumn('SELECT id FROM documents WHERE cash_transaction_id = :id', ['id' => $tx->getId()]);
+        self::assertCount(1, $documents);
+        self::assertSame(['success' => true, 'flash' => 'Документ ОПиУ создан.', 'document_id' => $documents[0]], $this->decode($client));
 
         $this->call($client, 'POST', '/api/cash/transactions/'.$foreign->getId().'/create-from', ['confirmed' => true]);
         self::assertResponseStatusCodeSame(404);
