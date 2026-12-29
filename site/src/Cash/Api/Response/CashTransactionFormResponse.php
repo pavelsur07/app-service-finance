@@ -47,10 +47,10 @@ use Symfony\Component\Form\FormInterface;
 final readonly class CashTransactionFormResponse
 {
     /**
-     * @param list<MoneyAccount>     $accounts
+     * @param list<MoneyAccount> $accounts
      * @param list<CashflowCategory> $categories
      * @param list<ProjectDirection> $projects
-     * @param array<string, string>  $centers    подпись => id
+     * @param array<string, string> $centers подпись => id
      */
     private function __construct(private string $defaultDate, private array $accounts, private array $categories, private array $projects, private array $centers)
     {

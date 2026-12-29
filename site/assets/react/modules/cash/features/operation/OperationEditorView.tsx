@@ -150,7 +150,7 @@ function Banner({ card, onRestore }: { card: Card; onRestore: () => void }): JSX
                     Дата, счёт, направление и сумма пришли из банка — при их изменении остаток перестанет совпадать с выпиской.
                 </div>
             )}
-            {card.splits.length > 1 && (
+            {card.actions.edit && card.splits.length > 1 && (
                 <div className="alert alert-info d-block" role="status">
                     Общую сумму, валюту и статью операции с несколькими строками разбивки нельзя изменить здесь. Остальные поля доступны для изменения.{' '}
                     <a href={ROUTES.splits(card.id)} className="alert-link">Изменить строки и статьи разбивки</a>

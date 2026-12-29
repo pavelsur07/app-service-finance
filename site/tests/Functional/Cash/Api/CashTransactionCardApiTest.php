@@ -187,6 +187,32 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         self::assertSame('1000.00', $this->reload($foreign)->getAmount());
     }
 
+    /** Ссылка на чужой справочник (данные испорчены в обход приложения) не раскрывает его названий. */
+    public function testForeignReferencesAreNotDisclosed(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9530);
+        [, $foreign] = $this->seedCompany(9531);
+        $alien = $this->category($foreign, 9531, 'Чужая статья');
+        $party = CounterpartyBuilder::aCounterparty()->withIndex(9531)->withCompany($foreign)->withName('Чужой контрагент')->build();
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $foreign, 'Чужой проект');
+        $this->em()->persist($party);
+        $this->em()->persist($project);
+        $tx = $this->tx($company, $account, 1, $this->category($company, 9530, 'Аренда'));
+        $this->em()->flush();
+        $db = $this->em()->getConnection();
+        $db->update('cash_transaction', ['counterparty_id' => $party->getId(), 'project_direction_id' => $project->getId(), 'cashflow_category_id' => $alien->getId()], ['id' => $tx->getId()]);
+        $db->update('cash_transaction_split', ['cashflow_category_id' => $alien->getId()], ['cash_transaction_id' => $tx->getId()]);
+        $this->em()->clear();
+        $this->login($client, $owner, $company);
+
+        $card = $this->getJson($client, self::URL.'/'.$tx->getId());
+
+        self::assertSame([null, null, null], [$card['counterparty'], $card['project'], $card['category']]);
+        self::assertSame([['Статья недоступна']], array_column($card['splits'], 'path'));
+        self::assertStringNotContainsString('Чуж', json_encode($card, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
+    }
+
     public function testAccessFollowsFinanceModule(): void
     {
         $client = static::createClient();
@@ -381,6 +407,9 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         $this->call($client, 'PUT', $url, $rows([null, '600.00'], [$ids['ads'], '0']));
         self::assertResponseStatusCodeSame(422);
         self::assertSame(['rows[0].cashflowCategoryId', 'rows[1].amount'], array_keys($this->decode($client)['error']['fields']));
+        $this->call($client, 'PUT', $url, $rows(['abc', '1000.00']));
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['rows[0].cashflowCategoryId'], array_keys($this->decode($client)['error']['fields']));
         $this->call($client, 'PUT', $url, []);
         self::assertResponseStatusCodeSame(422);
         self::assertSame(['rows'], array_keys($this->decode($client)['error']['fields']));

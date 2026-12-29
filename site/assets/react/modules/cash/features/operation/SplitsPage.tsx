@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
 import { CategoryField } from '@/react/shared/filters/PickerFields';
@@ -14,7 +14,7 @@ import { money } from './money';
 import { API_URLS, operationApi } from './operation.api';
 import type { Card, FormOptions } from './operation.api';
 import { formatAmount } from './operationForm';
-import { commonErrors, fillLast, fromKopecks, kopecks, rowError, toRows, totalOf } from './splits';
+import { commonErrors, fillLast, fromKopecks, isChanged, kopecks, rowError, toRows, totalOf } from './splits';
 import type { SplitState } from './splits';
 import type { OperationPageProps } from './types';
 import { useLeaveGuard } from './useLeaveGuard';
@@ -57,7 +57,11 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
     const [rows, setRows] = useState(initial);
     const [saving, setSaving] = useState(false);
     const [failure, setFailure] = useState<{ messages: string[]; fields: Readonly<Record<string, string>> }>({ messages: [], fields: {} });
-    const allowLeave = useLeaveGuard(rows !== initial);
+    const allowLeave = useLeaveGuard(isChanged(rows, initial));
+    const formRef = useRef<HTMLFormElement>(null);
+    useEffect(() => {
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }, [failure]);
     const target = kopecks(card.amount);
     const total = totalOf(rows);
     const filled = fillLast(rows, target);
@@ -97,73 +101,76 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
             {card.description !== null && <p className="text-break">{card.description}</p>}
             {failure.messages.length > 0 && <div className="alert alert-danger d-block" role="alert">{failure.messages.map((text) => <div key={text}>{text}</div>)}</div>}
 
-            <form className="dds-card" noValidate onSubmit={submit}>
+            <form ref={formRef} className="dds-card" noValidate onSubmit={submit}>
                 <h2 className="dds-card__title">Статьи ДДС</h2>
                 <fieldset className="dds-splits__rows" disabled={!editable || saving}>
-                    <div className="table-responsive">
-                        <table className="table card-table align-middle dds-splits">
-                            <thead>
-                                <tr>
-                                    <th>Статья ДДС</th>
-                                    <th className="text-end u-w-200">Сумма</th>
-                                    <th><span className="visually-hidden">Действия</span></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row, index) => {
-                                    const categoryError = rowError(failure.fields, index, 'cashflowCategoryId');
-                                    const amountError = rowError(failure.fields, index, 'amount');
+                    <table className="table card-table align-middle dds-splits">
+                        <thead>
+                            <tr>
+                                <th>Статья ДДС</th>
+                                <th className="text-end u-w-200">Сумма</th>
+                                <th><span className="visually-hidden">Действия</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row, index) => {
+                                const categoryError = rowError(failure.fields, index, 'cashflowCategoryId');
+                                const amountError = rowError(failure.fields, index, 'amount');
 
-                                    return (
-                                        <tr key={row.key}>
-                                            <td>
-                                                <CategoryField
-                                                    wide
-                                                    categories={categories}
-                                                    value={row.categoryId}
-                                                    placeholder="Выберите статью"
-                                                    direction={card.direction === 'INFLOW' ? 'in' : 'out'}
-                                                    onChange={(categoryId) => change(row.key, { categoryId })}
-                                                    buttonProps={{ 'aria-invalid': categoryError === undefined ? undefined : true }}
-                                                />
-                                                {categoryError !== undefined && <div className="invalid-feedback d-block">{categoryError}</div>}
-                                            </td>
-                                            <td>
-                                                <input
-                                                    type="text"
-                                                    inputMode="decimal"
-                                                    autoComplete="off"
-                                                    className={cn('form-control text-end', amountError !== undefined && 'is-invalid')}
-                                                    aria-label={`Сумма, строка ${index + 1}`}
-                                                    aria-invalid={amountError === undefined ? undefined : true}
-                                                    value={row.amount}
-                                                    onChange={(e) => change(row.key, { amount: e.target.value })}
-                                                    onBlur={() => change(row.key, { amount: formatAmount(row.amount) })}
-                                                />
-                                                {amountError !== undefined && <div className="invalid-feedback d-block">{amountError}</div>}
-                                            </td>
-                                            <td className="text-end">
-                                                <button type="button" className="btn btn-link text-danger p-0" disabled={rows.length === 1} aria-label={`Удалить строку ${index + 1}`} onClick={() => replaceRows(rows.filter((other) => other.key !== row.key))}>Удалить</button>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                            <tfoot>
-                                <tr>
-                                    <td>
-                                        <button type="button" className="btn btn-link p-0 me-3" onClick={() => replaceRows([...rows, { key: Math.max(...rows.map((row) => row.key)) + 1, categoryId: '', amount: '' }])}>Добавить строку</button>
-                                        <button type="button" className="btn btn-link p-0" disabled={filled === null} onClick={() => filled !== null && setRows(filled)}>Остаток — в последнюю строку</button>
-                                    </td>
-                                    <td className="text-end">
-                                        <div>Итого: <strong>{money(fromKopecks(total), card.currency)}</strong></div>
-                                        <div className={total === target ? 'text-muted small' : 'text-danger small'} role="status">Не распределено: {money(fromKopecks(target - total), card.currency)}</div>
-                                    </td>
-                                    <td />
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
+                                return (
+                                    <tr key={row.key}>
+                                        <td>
+                                            <CategoryField
+                                                wide
+                                                categories={categories}
+                                                value={row.categoryId}
+                                                placeholder="Выберите статью"
+                                                direction={card.direction === 'INFLOW' ? 'in' : 'out'}
+                                                onChange={(categoryId) => change(row.key, { categoryId })}
+                                                buttonProps={{
+                                                    'aria-label': `Статья, строка ${index + 1}: ${categories.find((category) => category.id === row.categoryId)?.name ?? 'не выбрана'}`,
+                                                    'aria-invalid': categoryError === undefined ? undefined : true,
+                                                    'aria-describedby': categoryError === undefined ? undefined : `dds-split-${row.key}-category-error`,
+                                                }}
+                                            />
+                                            {categoryError !== undefined && <div className="invalid-feedback d-block" id={`dds-split-${row.key}-category-error`}>{categoryError}</div>}
+                                        </td>
+                                        <td>
+                                            <input
+                                                type="text"
+                                                inputMode="decimal"
+                                                autoComplete="off"
+                                                className={cn('form-control text-end', amountError !== undefined && 'is-invalid')}
+                                                aria-label={`Сумма, строка ${index + 1}`}
+                                                aria-invalid={amountError === undefined ? undefined : true}
+                                                aria-describedby={amountError === undefined ? undefined : `dds-split-${row.key}-amount-error`}
+                                                value={row.amount}
+                                                onChange={(e) => change(row.key, { amount: e.target.value })}
+                                                onBlur={() => change(row.key, { amount: formatAmount(row.amount) })}
+                                            />
+                                            {amountError !== undefined && <div className="invalid-feedback d-block" id={`dds-split-${row.key}-amount-error`}>{amountError}</div>}
+                                        </td>
+                                        <td className="text-end">
+                                            <button type="button" className="btn btn-link text-danger p-0" disabled={rows.length === 1} aria-label={`Удалить строку ${index + 1}`} onClick={() => replaceRows(rows.filter((other) => other.key !== row.key))}>Удалить</button>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>
+                                    <button type="button" className="btn btn-link p-0 me-3" onClick={() => replaceRows([...rows, { key: Math.max(...rows.map((row) => row.key)) + 1, categoryId: '', amount: '' }])}>Добавить строку</button>
+                                    <button type="button" className="btn btn-link p-0" disabled={filled === null} onClick={() => filled !== null && setRows(filled)}>Остаток — в последнюю строку</button>
+                                </td>
+                                <td className="text-end">
+                                    <div>Итого: <strong>{money(fromKopecks(total), card.currency)}</strong></div>
+                                    <div className={total === target ? 'text-muted small' : 'text-danger small'} role="status">Не распределено: {money(fromKopecks(target - total), card.currency)}</div>
+                                </td>
+                                <td />
+                            </tr>
+                        </tfoot>
+                    </table>
                 </fieldset>
                 <div className="d-flex justify-content-end gap-2 p-3">
                     <a href={ROUTES.show(card.id)} className="btn dds-op__btn">К операции</a>

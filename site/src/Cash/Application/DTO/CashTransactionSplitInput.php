@@ -16,6 +16,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class CashTransactionSplitInput
 {
     #[Assert\NotBlank(message: 'Выберите статью ДДС.')]
+    #[Assert\Uuid(message: 'Выберите статью ДДС.')]
     #[SerializedName('cashflow_category_id')]
     public ?string $cashflowCategoryId = null;
 

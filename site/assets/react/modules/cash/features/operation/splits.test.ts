@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commonErrors, fillLast, fromKopecks, kopecks, rowError, toRows, totalOf } from './splits';
+import { commonErrors, fillLast, fromKopecks, isChanged, kopecks, rowError, toRows, totalOf } from './splits';
 
 const row = (key: number, amount: string) => ({ key, categoryId: `c${key}`, amount });
 
@@ -15,6 +15,12 @@ describe('разбивка', () => {
         expect(fillLast([row(1, '600'), row(2, '')], 100000)).toEqual([row(1, '600'), row(2, '400,00')]);
         expect(fillLast([row(1, '5')], 100000)).toEqual([row(1, '1000,00')]);
         expect(fillLast([row(1, '1000'), row(2, '5')], 100000)).toBeNull();
+    });
+
+    it('изменения — по значениям, а не по записи суммы', () => {
+        expect(isChanged([row(1, '5000,00')], [row(1, '5000')])).toBe(false);
+        expect(isChanged([row(1, '5000,01')], [row(1, '5000')])).toBe(true);
+        expect(isChanged([row(1, '5000')], [row(1, '5000'), row(2, '')])).toBe(true);
     });
 
     it('запрос и ошибки', () => {

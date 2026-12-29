@@ -29,6 +29,11 @@ export function fillLast(rows: readonly SplitState[], target: number): SplitStat
 
 export const toRows = (rows: readonly SplitState[]): SplitRow[] => rows.map((row) => ({ cashflow_category_id: row.categoryId, amount: parseAmount(row.amount) ?? row.amount }));
 
+const values = (rows: readonly SplitState[]): string => JSON.stringify(rows.map((row) => [row.categoryId, formatAmount(row.amount)]));
+
+/** Изменён ли набор: сравниваются статьи и суммы, а не запись суммы («5000» и «5000,00» — одно). */
+export const isChanged = (rows: readonly SplitState[], initial: readonly SplitState[]): boolean => values(rows) !== values(initial);
+
 /** Ошибка поля строки: сервер называет их `rows[0].amount`. */
 export const rowError = (fields: Readonly<Record<string, string>>, index: number, name: 'amount' | 'cashflowCategoryId'): string | undefined => fields[`rows[${index}].${name}`];
 

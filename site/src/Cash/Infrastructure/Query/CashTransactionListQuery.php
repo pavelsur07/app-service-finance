@@ -52,7 +52,7 @@ final readonly class CashTransactionListQuery
     }
 
     /**
-     * @param list<string>|null     $categories
+     * @param list<string>|null $categories
      * @param list<CashTransaction> $transactions
      *
      * @return list<CashTransactionRowResponse>

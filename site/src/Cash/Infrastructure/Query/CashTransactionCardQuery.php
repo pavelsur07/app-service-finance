@@ -61,17 +61,18 @@ final readonly class CashTransactionCardQuery
             'currency' => $tx->getCurrency(),
             'account' => ['id' => (string) $tx->getMoneyAccount()->getId(), 'name' => $tx->getMoneyAccount()->getName()],
             'description' => $tx->getDescription(),
-            'counterparty' => null === $counterparty ? null : [
+            // Чужая ссылка (данные испорчены в обход приложения) не раскрывает название: нет подписи компании — нет поля.
+            'counterparty' => null === $counterparty || !isset($names[(string) $counterparty->getId()]) ? null : [
                 'id' => (string) $counterparty->getId(),
-                'name' => $names[(string) $counterparty->getId()] ?? $counterparty->getName(),
+                'name' => $names[(string) $counterparty->getId()],
                 'is_archived' => $counterparty->isArchived(),
             ],
-            'project' => null === $project ? null : ['id' => (string) $project->getId(), 'name' => $project->getName()],
+            'project' => null === $project || $project->getCompany() !== $company ? null : ['id' => (string) $project->getId(), 'name' => $project->getName()],
             'responsibility_center' => $this->center($tx->getResponsibilityCenterId(), $companyId),
-            'category' => null === $category ? null : ['id' => (string) $category->getId(), 'name' => $category->getName()],
+            'category' => null === $category || $category->getCompany() !== $company ? null : ['id' => (string) $category->getId(), 'name' => $category->getName()],
             'splits' => array_values(array_map(static fn (CashTransactionSplit $split): array => [
                 'category_id' => (string) $split->getCashflowCategory()->getId(),
-                'path' => self::path($split->getCashflowCategory()),
+                'path' => $split->getCashflowCategory()->getCompany() === $company ? self::path($split->getCashflowCategory()) : ['Статья недоступна'],
                 'amount' => $split->getAmount(),
             ], $tx->getSplits()->toArray())),
             'source' => self::source($tx),

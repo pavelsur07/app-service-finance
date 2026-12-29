@@ -78,7 +78,8 @@ function OperationCard({ card, csrfToken, canWrite, onReload }: OperationCardPro
                         documentHref={LINKS.document}
                         action={<CreateDocumentButton action={actions.create_document} busy={pnlDocument.busy} onClick={pnlDocument.start} />}
                     />
-                    <RefundsSection card={card} api={api} />
+                    {/* Для удалённой раздел скрыт: после восстановления возвраты читаются заново. */}
+                    <RefundsSection key={card.deleted_at ?? ''} card={card} api={api} />
                 </div>
                 <aside className="dds-op__aside">
                     <section className="dds-card" aria-labelledby="dds-op-links-title">

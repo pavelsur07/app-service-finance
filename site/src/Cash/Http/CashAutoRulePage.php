@@ -143,7 +143,7 @@ final readonly class CashAutoRulePage
      * Форма правила с вариантами компании; `$currentCenterId` — сохранённый ЦФО (архивный остаётся в списке).
      *
      * @param list<CashflowCategory> $categories
-     * @param array<string, mixed>   $options
+     * @param array<string, mixed> $options
      *
      * @return FormInterface<CashTransactionAutoRule>
      */
