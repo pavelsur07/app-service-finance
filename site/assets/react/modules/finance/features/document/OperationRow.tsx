@@ -30,6 +30,17 @@ const NATURES = { INCOME: 'Доход', EXPENSE: 'Расход' } as const;
 /** Поле → модификатор ячейки в vf-custom-classes.css. */
 const CELLS: Readonly<Record<RowField, string>> = { categoryId: 'category', projectDirectionId: 'projectDirection', responsibilityCenterId: 'responsibilityCenterId', amount: 'amount', comment: 'comment' };
 
+/** Группы над статьёй: одноимённые статьи разных групп различаются. */
+function categoryPath(categories: readonly CategoryOption[], id: string): string {
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    const names: string[] = [];
+    for (let parent = byId.get(byId.get(id)?.parent_id ?? ''); parent !== undefined; parent = byId.get(parent.parent_id ?? '')) {
+        names.unshift(parent.name);
+    }
+
+    return names.join(' › ');
+}
+
 /** Операция документа: тип, статья, проект, ЦФО, сумма; второй строкой — описание. */
 export function OperationRow({ row, index, state, nature, refund, categories, projects, centers, errors, focused, onPatch, onDuplicate, onRemove }: OperationRowProps): JSX.Element {
     const ref = useRef<HTMLDivElement>(null);
@@ -41,6 +52,7 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
         }
     }, [focused, firstField]);
 
+    const path = categoryPath(categories, row.categoryId);
     const errorOf = (name: RowField): string | undefined => errors[rowErrorKey(row.key, name)];
     const attrs = (name: RowField): FieldAttrs => fieldAttrs(rowFieldId(row.key, name), errorOf(name));
     const cell = (name: RowField, control: ReactNode, after: ReactNode = null): JSX.Element => (
@@ -73,14 +85,14 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
             <div className="vf-docform-op__type">
                 <span className="vf-docform-flow" data-flow={nature ?? ''}>{nature === null ? '—' : NATURES[nature]}{refund && ', возврат'}</span>
             </div>
-            {cell('categoryId', <CategoryField wide categories={categories} value={row.categoryId} placeholder="Выберите категорию" direction={null} dialogLabel="Выбор категории ОПиУ" onChange={(id) => onPatch({ categoryId: id })} buttonProps={attrs('categoryId')} />)}
+            {cell('categoryId', <CategoryField wide categories={categories} value={row.categoryId} placeholder="Выберите категорию" direction={null} dialogLabel="Выбор категории ОПиУ" clearLabel="Без категории" onChange={(id) => onPatch({ categoryId: id })} buttonProps={attrs('categoryId')} />, path !== '' && <div className="dds-field__path dds-field__path--below"><span>{path}</span></div>)}
             {cell('projectDirectionId', <ProjectField wide projects={projects} value={row.projectId} placeholder="—" onChange={(id) => onPatch({ projectId: id })} buttonProps={attrs('projectDirectionId')} />, mark('projectId', 'projectDirectionId'))}
             {cell('responsibilityCenterId', (
                 <select {...attrs('responsibilityCenterId')} className={inputClass(errorOf('responsibilityCenterId'), 'form-select')} value={row.centerId} onChange={(e) => onPatch({ centerId: e.target.value })}>
                     <option value="">Не указан</option>
                     {centers.map((center) => <option key={center.id} value={center.id}>{center.label}</option>)}
                 </select>
-            ), mark('centerId', 'responsibilityCenterId'))}
+            ), <>{row.centerId === '' && <div className="dds-field__note">Без ЦФО операция не попадёт в разрез по ЦФО</div>}{mark('centerId', 'responsibilityCenterId')}</>)}
             {cell('amount', (
                 <input
                     {...attrs('amount')}
@@ -91,7 +103,13 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
                     placeholder="0,00"
                     value={row.amount}
                     onChange={(e) => onPatch({ amount: e.target.value })}
-                    onBlur={() => onPatch({ amount: formatAmount(row.amount) })}
+                    onBlur={() => {
+                        // Без изменений не трогаем: правка поля снимает его ошибку.
+                        const formatted = formatAmount(row.amount);
+                        if (formatted !== row.amount) {
+                            onPatch({ amount: formatted });
+                        }
+                    }}
                 />
             ))}
             <div className="vf-docform-op__actions">

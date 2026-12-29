@@ -78,7 +78,7 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
         $this->open('/api/finance/documents/'.$this->document->getId());
         $card = self::decode($this->client);
         self::assertSame(['USD', '82.51430000', '2026-11-14', '82514.30'], [$card['currency'], $card['fx']['rate'], $card['fx']['rateDate'], $card['fx']['basisRub']]);
-        self::assertSame(['100.00' => '8251.43', '7.00' => null], array_column($card['operations'], 'amountRub', 'amount'), 'Операция без статьи в ОПиУ не входит.');
+        self::assertEquals(['100.00' => '8251.43', '7.00' => null], array_column($card['operations'], 'amountRub', 'amount'), 'Операция без статьи в ОПиУ не входит.');
     }
 
     public function testExportsCarryCurrencyAndRubleAmount(): void

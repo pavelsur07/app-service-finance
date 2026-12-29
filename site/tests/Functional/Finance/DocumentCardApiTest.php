@@ -286,7 +286,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
 
         $this->em->getConnection()->executeStatement('DELETE FROM fx_rate');
         $card = $this->get('/'.$document->getId());
-        self::assertSame([null, null, null], [$card['fx']['rate'], $card['fx']['basisRub'], $card['operations'][0]['amountRub']]);
+        self::assertSame([null, null, null, false], [$card['fx']['rate'], $card['fx']['basisRub'], $card['operations'][0]['amountRub'], $card['actions']['copy']]);
         self::assertStringContainsString('Нет курса ЦБ РФ для USD', $this->get('/'.$document->getId().'/copy', 422)['error']['message']);
     }
 
@@ -335,7 +335,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $this->send('PUT', '/'.$document->getId(), $body, 409);
         array_pop($body['operations']);
 
-        // Описание в проверку под блокировкой не входит — его ловит версия.
+        // Правку, сохранённую до запроса, ловит версия.
         $this->em->getConnection()->executeStatement("UPDATE documents SET description = 'чужая правка' WHERE id = ?", [$document->getId()]);
         $this->em->clear();
         self::assertSame('Документ изменён другим пользователем — откройте его заново.', $this->send('PUT', '/'.$document->getId(), $body, 409)['error']['message']);
@@ -368,6 +368,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $this->em->flush();
         $card = $this->get('/'.$document->getId());
         $refs = ['projectDirectionId' => $this->project->getId(), 'responsibilityCenterId' => $this->center->getId()];
+        self::assertSame(['id' => $this->center->getId(), 'name' => 'ЦФО Краснодар [KRD]'], $card['operations'][0]['responsibilityCenter']);
 
         $this->send('PUT', '/'.$document->getId(), $this->body([
             'version' => $card['version'],

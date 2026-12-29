@@ -2611,6 +2611,10 @@ getActiveChoices(string $companyId): array
 // DTO содержит optimistic-lock version для последующей записи.
 findByIdAndCompany(string $id, string $companyId): ?FinancialResponsibilityCenterDTO
 
+// ЦФО компании (включая архивные) одним запросом; чужие id отбрасываются.
+// @param list<string> $ids  @return list<FinancialResponsibilityCenterDTO>
+getByIds(string $companyId, array $ids): array
+
 // Названия ЦФО компании (включая архивные) одним запросом; чужие id отбрасываются.
 // @param list<string> $ids  @return array<string, string> id => name
 getNamesByIds(string $companyId, array $ids): array

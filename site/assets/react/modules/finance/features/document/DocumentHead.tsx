@@ -35,5 +35,5 @@ export function DocumentHead({ title, crumb, card, dirty = false, actions }: Doc
     );
 }
 
-export const cardTitle = (card: Card): string => `Документ ОПиУ${card.number === null ? '' : ` № ${card.number}`}`;
-export const cardCrumb = (card: Card): string => (card.number === null ? 'Документ' : `№ ${card.number}`);
+export const cardTitle = (card: Card): string => `Документ ОПиУ${card.number ? ` № ${card.number}` : ''}`;
+export const cardCrumb = (card: Card): string => (card.number ? `№ ${card.number}` : 'Документ');

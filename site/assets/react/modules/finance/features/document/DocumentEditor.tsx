@@ -79,6 +79,18 @@ export function DocumentEditor({ mode, card, sourceId, options, csrfToken, canWr
         return () => window.clearTimeout(timer);
     }, [inheritNote]);
 
+    // «Назад» после сохранения: браузер мог вернуть замершую страницу с прежними данными и ключом.
+    useEffect(() => {
+        const comeBack = (event: PageTransitionEvent): void => {
+            if (event.persisted && saving) {
+                window.location.reload();
+            }
+        };
+        window.addEventListener('pageshow', comeBack);
+
+        return () => window.removeEventListener('pageshow', comeBack);
+    }, [saving]);
+
     const fail = (next: SaveFailure): void => {
         setFailure(next);
         setFailures((count) => count + 1);
@@ -181,6 +193,7 @@ export function DocumentEditor({ mode, card, sourceId, options, csrfToken, canWr
                         onDuplicate={(row) => insert(duplicateRow(state, row))}
                         onRemove={(row) => {
                             setState(removeRow(state, row));
+                            setFailure((current) => withoutErrors(current, row, state.rows.find(({ key: rowKey }) => rowKey === row) ?? {}));
                             addRef.current?.focus();
                         }}
                         onPatch={(row, patch) => {

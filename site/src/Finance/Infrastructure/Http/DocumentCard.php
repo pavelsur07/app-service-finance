@@ -84,17 +84,13 @@ final readonly class DocumentCard
             $document->getCounterparty()?->getId(),
             ...array_map(static fn (DocumentOperation $operation): ?string => $operation->getCounterparty()?->getId(), $operations),
         ]));
-        $active = array_column($this->centers->getActiveChoices($companyId), null, 'id');
+        $this->companies->listProjectDirectionEntities($companyId, true); // И проекты.
         $centers = [];
-        foreach (self::ids([
+        foreach ($this->centers->getByIds($companyId, self::ids([
             $document->getResponsibilityCenterId(),
             ...array_map(static fn (DocumentOperation $operation): ?string => $operation->getResponsibilityCenterId(), $operations),
-        ]) as $id) {
-            // Действующие загружены одним запросом; по одному читается только архивный.
-            $center = $active[$id] ?? $this->centers->findByIdAndCompany($id, $companyId);
-            if (null !== $center) {
-                $centers[$id] = ['id' => $id, 'name' => \sprintf('%s [%s]', $center->name, $center->code)];
-            }
+        ])) as $center) {
+            $centers[$center->id] = ['id' => $center->id, 'name' => \sprintf('%s [%s]', $center->name, $center->code)];
         }
         $counterpartyId = $document->getCounterparty()?->getId();
         $nature = $this->natures->forDocument($document);
@@ -134,7 +130,7 @@ final readonly class DocumentCard
                 'responsibilityCenter' => $centers[(string) $operation->getResponsibilityCenterId()] ?? null,
                 'comment' => $operation->getComment(),
             ], $operations),
-            'actions' => ['edit' => $editable, 'copy' => $editable && !$refund, 'delete' => $editable],
+            'actions' => ['edit' => $editable, 'copy' => $editable && !$refund && $hasRate, 'delete' => $editable],
             'links' => [
                 'settlementSource' => $canWrite ? $this->urls->generate('settlement_source_finance', ['id' => $document->getId()]) : null,
                 'settlementCard' => isset($names[(string) $counterpartyId]) ? $this->urls->generate('settlement_card', ['id' => $counterpartyId]) : null,

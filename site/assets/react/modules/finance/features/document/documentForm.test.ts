@@ -95,7 +95,7 @@ describe('запрос и ошибки', () => {
         const state = withRows([['in', '1'], ['in', '2']]);
         const failure = saveFailure(new ApiError(422, 'validation_failed', 'Проверьте', { 'operations[1].amount': 'Введите сумму', date: 'Укажите дату', прочее: 'Другое' }), true, state.rows);
         expect(failure).toMatchObject({ message: null, conflict: null });
-        expect(summaryLines(failure, state.rows).map((line) => line.text)).toEqual(['Дата: Укажите дату', 'Операция 2, сумма: Введите сумму', 'Другое']);
+        expect(summaryLines(failure, state.rows).map((line) => line.text)).toEqual(['Дата документа: Укажите дату', 'Операция 2, сумма: Введите сумму', 'Другое']);
         expect(summaryLines(failure, removeRow(state, 1).rows)[1]).toEqual({ text: 'Операция 1, сумма: Введите сумму', target: 'doc-op-2-amount' });
         expect(summaryLines(failure, removeRow(state, 2).rows)).toHaveLength(2);
     });
@@ -105,6 +105,8 @@ describe('запрос и ошибки', () => {
         expect(Object.keys(withoutErrors(failure, 1, { amount: '5' }).fields)).toEqual(['date', 'projectDirectionId', '2.amount']);
         expect(Object.keys(withoutErrors(failure, null, { projectId: 'p' }).fields)).toEqual(['date', '1.amount', '2.amount']);
         expect(withoutErrors(failure, 1, { comment: '' })).toBe(failure);
+        // Ключ последней удалённой строки достаётся новой — её ошибок быть не должно.
+        expect(Object.keys(withoutErrors(failure, 2, { categoryId: '', projectId: '', centerId: '', amount: '', comment: '' }).fields)).toEqual(['date', 'projectDirectionId', '1.amount']);
     });
 
     it('409 и обрыв связи', () => {

@@ -52,7 +52,7 @@ export function DocumentCard({ card }: { card: Card }): JSX.Element {
                 <div className="card-body">
                     <dl className="vf-docform-facts">
                         <div><dt>Дата</dt><dd>{formatDateRu(card.date)}</dd></div>
-                        <div><dt>Номер</dt><dd>{card.number ?? '—'}</dd></div>
+                        <div><dt>Номер</dt><dd>{card.number || '—'}</dd></div>
                         <div><dt>Тип</dt><dd>{card.typeLabel}</dd></div>
                         <div><dt>Природа</dt><dd><span className={`badge ${NATURES[card.nature].badge}`}>{NATURES[card.nature].label}</span></dd></div>
                         <div><dt>Контрагент</dt><dd>{card.counterparty?.name ?? '—'}</dd></div>
@@ -60,7 +60,7 @@ export function DocumentCard({ card }: { card: Card }): JSX.Element {
                         {card.basis !== null && <div><dt>Основание</dt><dd>{basisLink(card.basis)}</dd></div>}
                         <FxRate card={card} />
                     </dl>
-                    {card.description !== null && <p className="vf-docform-note">{card.description}</p>}
+                    {card.description && <p className="vf-docform-note">{card.description}</p>}
                 </div>
             </section>
             <OperationsTable card={card} />
@@ -94,7 +94,7 @@ function OperationsTable({ card }: { card: Card }): JSX.Element {
                                 <td className="text-end text-nowrap">{plainMoney(operation.amount, card.currency)}</td>
                                 {foreign && <td className="text-end text-nowrap">{operation.amountRub === null ? '—' : formatDecimal(operation.amountRub, 2)}</td>}
                                 <td>{operation.counterparty ?? '—'}</td>
-                                <td>{operation.comment ?? '—'}</td>
+                                <td>{operation.comment || '—'}</td>
                             </tr>
                         ))}
                         {card.operations.length === 0 && <tr><td colSpan={foreign ? 6 : 5} className="text-center text-secondary">Операций нет</td></tr>}

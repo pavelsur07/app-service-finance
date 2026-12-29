@@ -37,9 +37,9 @@ export const COMMENT_LIMIT = 255;
 
 /** Имена полей API в порядке формы. */
 export const HEADER_LABELS = {
-    date: 'Дата',
-    number: 'Номер',
+    date: 'Дата документа',
     type: 'Тип документа',
+    number: 'Номер документа',
     counterpartyId: 'Контрагент',
     projectDirectionId: 'Проект',
     responsibilityCenterId: 'ЦФО',

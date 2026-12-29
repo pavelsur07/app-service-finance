@@ -43,10 +43,12 @@ export interface CategoryFieldProps {
     buttonProps?: ButtonProps;
     wide?: boolean;
     dialogLabel?: string;
+    /** Первая строка окна, снимающая выбор; без неё статью можно только заменить. */
+    clearLabel?: string;
 }
 
 /** Статья: дерево, группы только раскрываются, фильтр по направлению с «Показать все». */
-export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps, wide = false, dialogLabel = 'Выбор статьи ДДС' }: CategoryFieldProps): JSX.Element {
+export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps, wide = false, dialogLabel = 'Выбор статьи ДДС', clearLabel }: CategoryFieldProps): JSX.Element {
     const [showAll, setShowAll] = useState(false);
     const tree = useMemo((): TreeNode[] => {
         const flows = new Map(categories.map((c) => [c.id, c.flow]));
@@ -74,6 +76,7 @@ export function CategoryField({ categories, value, placeholder, direction, onCha
                     <CategoryTreePicker
                         tree={tree}
                         selectedId={value}
+                        allLabel={clearLabel}
                         pickGroups={false}
                         flowOk={flowOk}
                         placeholder="Название статьи"

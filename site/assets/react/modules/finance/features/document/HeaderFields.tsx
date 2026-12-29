@@ -39,12 +39,12 @@ export function HeaderFields({ options, centers, state, errors, counterpartyLabe
             <div className="card-body">
                 <div className="vf-docform-fields">
                     {field('date', <input {...attrs('date')} type="date" className={inputClass(errors.date)} value={state.date} onChange={(e) => onChange({ date: e.target.value })} />, true)}
-                    {field('number', <input {...attrs('number')} type="text" className={inputClass(errors.number)} maxLength={255} autoComplete="off" value={state.number} onChange={(e) => onChange({ number: e.target.value })} />)}
                     {field('type', (
                         <select {...attrs('type')} className={inputClass(errors.type, 'form-select')} value={state.type} onChange={(e) => onChange({ type: e.target.value })}>
                             {options.types.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
                         </select>
                     ), true)}
+                    {field('number', <input {...attrs('number')} type="text" className={inputClass(errors.number)} maxLength={255} placeholder="Например, 1204-Л" autoComplete="off" value={state.number} onChange={(e) => onChange({ number: e.target.value })} />)}
                     {field('counterpartyId', <CounterpartyField wide value={state.counterpartyId} valueLabel={counterpartyLabel} placeholder="Не выбран" onChange={onCounterparty} buttonProps={attrs('counterpartyId')} />)}
                     {field('projectDirectionId', <ProjectField wide projects={options.projects} value={state.projectId} placeholder="Без проекта" onChange={(id) => onInherited('projectId', id)} buttonProps={attrs('projectDirectionId')} />)}
                     {field('responsibilityCenterId', (

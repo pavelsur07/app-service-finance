@@ -76,6 +76,10 @@ final class FinancialResponsibilityCenterRepositoryTest extends IntegrationTestC
         self::assertFalse($pairRepository->isAllowed((string) $companyB->getId(), (string) $projectA->getId(), $centerA->getId()));
         self::assertSame([(string) $projectA->getId()], $pairRepository->findProjectIds((string) $companyA->getId(), $centerA->getId()));
         self::assertSame(1, $facade->findByIdAndCompany($centerA->getId(), (string) $companyA->getId())?->version);
+        self::assertEqualsCanonicalizing(
+            [$centerA->getId(), $archivedCenter->getId()],
+            array_column($facade->getByIds((string) $companyA->getId(), [$centerA->getId(), $archivedCenter->getId(), $centerB->getId()]), 'id'),
+        );
         $activePairs = $facade->getActivePairs((string) $companyA->getId());
         self::assertCount(1, $activePairs);
         self::assertSame($projectA->getId(), $activePairs[0]->projectDirectionId);
