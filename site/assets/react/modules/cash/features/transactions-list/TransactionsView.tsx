@@ -14,8 +14,9 @@ import type { SelectionProps } from './AssignmentControls';
 import { target } from './assignment';
 import { FilterBar } from './FilterBar';
 import type { FilterBarProps } from './FilterBar';
+import { OperationsTabs } from './OperationsTabs';
 import { TransactionRow } from './TransactionRow';
-import { ROUTES, TABS } from './transactions.api';
+import { ROUTES } from './transactions.api';
 import type { Notice, TransactionPage, TransactionRow as Row } from './transactions.types';
 
 export type RowAction = 'accept' | 'dismiss' | 'autoRule' | 'createFrom' | 'delete';
@@ -124,15 +125,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
             )}
 
             <div className="card cashflow-ops vf-ops mb-4">
-                <div className="card-header">
-                    <ul className="nav nav-tabs card-header-tabs">
-                        {TABS.map((tab) => (
-                            <li key={tab.label} className="nav-item">
-                                <a className={tab.active ? 'nav-link active' : 'nav-link'} href={tab.href} aria-current={tab.active ? 'page' : undefined}>{tab.label}</a>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
+                <OperationsTabs active="all" />
 
                 <FilterBar {...props.filterBar} />
                 <AppliedFilters items={props.applied} resetHref={props.resetHref} onResetAll={props.onResetAll} />

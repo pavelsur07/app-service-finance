@@ -538,13 +538,18 @@ SQL,
 
     public function paginateDeletedByCompany(string $companyId, int $page, int $perPage): Pagerfanta
     {
+        // Счёт и контрагент видны в каждой строке. Пачка удаляется в одну секунду — порядок добирает id.
         $qb = $this->createQueryBuilder('t')
+            ->addSelect('pageAccount', 'pageCounterparty')
+            ->innerJoin('t.moneyAccount', 'pageAccount')
+            ->leftJoin('t.counterparty', 'pageCounterparty')
             ->andWhere('IDENTITY(t.company) = :companyId')
             ->andWhere('t.deletedAt IS NOT NULL')
             ->setParameter('companyId', $companyId)
-            ->orderBy('t.deletedAt', \SortDirection::Descending);
+            ->orderBy('t.deletedAt', \SortDirection::Descending)
+            ->addOrderBy('t.id', \SortDirection::Descending);
 
-        $pager = new Pagerfanta(new QueryAdapter($qb));
+        $pager = new Pagerfanta(new QueryAdapter($qb, false, false));
         $pager->setMaxPerPage($perPage);
         $pager->setAllowOutOfRangePages(true);
         $pager->setCurrentPage($page);

@@ -10,6 +10,10 @@ export interface LoadStateProps<T> {
     skeleton: ReactNode;
     /** Страница без параметров — для «Сбросить фильтры» при неверном адресе. */
     resetHref: string;
+    /** Куда вести, когда записи нет (404); по умолчанию — список правил. */
+    notFound?: { href: string; label: string };
+    /** Внутри карточки: ошибке и скелету нужны свои отступы. */
+    inCard?: boolean;
     children: (data: T) => ReactNode;
 }
 
@@ -18,17 +22,17 @@ export interface LoadStateProps<T> {
  * перечитывание — прежние данные бледнеют и недоступны; ошибка — текст и «Повторить»,
  * неверный адрес — «Сбросить фильтры».
  */
-export function LoadState<T>({ resource, skeleton, resetHref, children }: LoadStateProps<T>): JSX.Element | null {
+export function LoadState<T>({ resource, skeleton, resetHref, notFound = { href: ROUTES.index(), label: 'К списку правил' }, inCard = false, children }: LoadStateProps<T>): JSX.Element | null {
     const busy = useDelayedBusy(resource.loading && resource.data === null);
 
     if (resource.error !== null) {
         return (
             // `key`: иначе React отдаст ошибке узел с данными, а на нём остался `inert`, и «Повторить» не нажать.
-            <div key="error" className="alert alert-danger" role="alert">
+            <div key="error" className={inCard ? 'alert alert-danger m-3' : 'alert alert-danger'} role="alert">
                 <div>{resource.error}</div>
                 <div className="mt-2">
                     {resource.notFound
-                        ? <a href={ROUTES.index()} className="btn btn-sm">К списку правил</a>
+                        ? <a href={notFound.href} className="btn btn-sm">{notFound.label}</a>
                         : resource.invalid
                             ? <a href={resetHref} className="btn btn-sm">Сбросить фильтры</a>
                             : <button type="button" className="btn btn-sm" onClick={resource.reload}>Повторить</button>}
@@ -37,7 +41,7 @@ export function LoadState<T>({ resource, skeleton, resetHref, children }: LoadSt
         );
     }
     if (resource.data === null) {
-        return busy ? <>{skeleton}</> : null;
+        return busy ? <div className={inCard ? 'p-3' : undefined}>{skeleton}</div> : null;
     }
 
     return (

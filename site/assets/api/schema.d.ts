@@ -696,6 +696,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/auto-rule-runs/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить запуск автоправил */
+        post: operations["post_api_cash_auto_rule_run_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rule-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Последние запуски автоправил */
+        get: operations["get_api_cash_auto_rule_run_list"];
+        put?: never;
+        /** Рассчитать предпросмотр автоправил за период */
+        post: operations["post_api_cash_auto_rule_run_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rule-runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Предпросмотр или итог запуска автоправил */
+        get: operations["get_api_cash_auto_rule_run_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules/merchant-aliases/link": {
         parameters: {
             query?: never;
@@ -1071,6 +1123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** История изменений операций ДДС */
+        get: operations["get_api_cash_transaction_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/bulk-delete": {
         parameters: {
             query?: never;
@@ -1117,6 +1186,23 @@ export interface paths {
         post?: never;
         /** Удалить операцию ДДС */
         delete: operations["delete_api_cash_transaction_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Удалённые операции ДДС */
+        get: operations["get_api_cash_transaction_deleted"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3444,6 +3530,32 @@ export interface components {
             /** @default null */
             revision: number | null;
         };
+        CashAutoRuleRunConfirmRequest: {
+            /**
+             * @description Согласие на замену назначений автоправил и ИИ — обязательно в режиме replace_auto_assigned
+             * @default false
+             */
+            confirm_replace: boolean;
+        };
+        CashAutoRuleRunRequest: {
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description Включительно, период до 366 дней
+             */
+            to: string;
+            /** @enum {string} */
+            mode: "safe" | "replace_auto_assigned";
+            /** @description Пусто — все счета */
+            accounts: string[];
+            /** @description Пусто — все активные правила */
+            rules: string[];
+        };
+        CashPageRequest: {
+            /** @default 1 */
+            page: number;
+        };
         CashMerchantAliasChangeRequest: {
             /**
              * @description Название продавца в выписке, до 160 символов
@@ -5402,6 +5514,74 @@ export interface components {
             can_write: boolean;
             operations: components["schemas"]["CashAutoRuleOperationsPage"];
         };
+        CashAutoRuleRunResponse: {
+            /** Format: uuid */
+            id: string;
+            filter: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                /** @enum {string} */
+                mode: "safe" | "replace_auto_assigned";
+                accounts: string[];
+                rules: string[];
+            };
+            /** Format: date-time */
+            confirmed_at: string | null;
+            /** @description Автор предпросмотра с правом записи */
+            can_confirm: boolean;
+            /** @description Часть операций не ушла в очередь */
+            dispatch_failed: boolean;
+            pending: number;
+            counts: {
+                status: string;
+                count: number;
+            }[];
+            totals: {
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                count: number;
+                amount: string;
+            }[];
+            reasons: {
+                reason: string;
+                count: number;
+            }[];
+            totals_by_reason: {
+                reason: string;
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                count: number;
+                amount: string;
+            }[];
+            items: {
+                /** Format: uuid */
+                transaction_id: string;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                /** @description to_apply — план до подтверждения, иначе статус строки */
+                result: string;
+                changes: {
+                    field: string;
+                    before: string | null;
+                    after: string | null;
+                    rule: string;
+                    revision: number;
+                }[];
+                issues: string[];
+                reasons: string[];
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
         CashMerchantAliasListResponse: {
             /** @description Название продавца операции из ?transaction= для поля формы; пусто — без операции */
             merchant: string;
@@ -5749,6 +5929,56 @@ export interface components {
                 name: string;
                 priority: number;
             }[];
+        };
+        CashTransactionAuditListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** @enum {string} */
+                action: "CREATE" | "UPDATE" | "SOFT_DELETE" | "DELETE" | "RESTORE";
+                /** @description E-mail автора, null — система */
+                actor: string | null;
+                transaction_id: string;
+                diff: {
+                    [key: string]: unknown;
+                } | null;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashDeletedTransactionListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                deleted_at: string | null;
+                /** Format: date */
+                occurred_at: string;
+                /**
+                 * @description Без знака, decimal-строка
+                 * @example 85000.00
+                 */
+                amount: string;
+                /** @example RUB */
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                account: string;
+                categories: string[];
+                counterparty: string | null;
+                description: string | null;
+                /**
+                 * Format: uuid
+                 * @description Нога перевода: восстанавливается вместе с переводом
+                 */
+                transfer_id: string | null;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
         };
         CashTransactionRowResponse: {
             pnl_reason: string | null;
@@ -8902,6 +9132,164 @@ export interface operations {
             };
         };
     };
+    post_api_cash_auto_rule_run_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleRunConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Запуск подтверждён и отправлен в очередь */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Предпросмотр недоступен, пуст или не подтверждена замена: {error: {code: domain_rule_violated, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Очередь недоступна, состояние запуска не меняется: auto_rule_run_dispatch_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_run_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Запуски, новые — первыми */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            confirmed_at: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_run_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Предпросмотр сохранён */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверная выборка (validation_failed) или счёт, правило не этой компании (domain_rule_violated) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_run_show: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Запуск и страница операций по 50 строк; номер за концом списка — последняя страница */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleRunResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет запуска у компании или чужой неподтверждённый предпросмотр */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_auto_rule_merchant_alias_link: {
         parameters: {
             query?: never;
@@ -9772,6 +10160,42 @@ export interface operations {
             };
         };
     };
+    get_api_cash_transaction_audit: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница по 50 строк, новые — первыми */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionAuditListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный номер страницы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_transaction_bulk_delete: {
         parameters: {
             query?: never;
@@ -9891,6 +10315,42 @@ export interface operations {
                 content?: never;
             };
             /** @description Перевод или закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transaction_deleted: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница по 50 строк, новые — первыми */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashDeletedTransactionListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный номер страницы */
             422: {
                 headers: {
                     [name: string]: unknown;
