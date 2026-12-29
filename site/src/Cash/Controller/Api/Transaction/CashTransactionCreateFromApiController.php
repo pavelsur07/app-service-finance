@@ -46,6 +46,7 @@ final class CashTransactionCreateFromApiController extends AbstractController
         new OA\Property(property: 'redirect', type: 'string'),
         new OA\Property(property: 'success', type: 'boolean'),
         new OA\Property(property: 'flash', type: 'string'),
+        new OA\Property(property: 'document_id', description: 'Созданный документ', type: 'string', format: 'uuid'),
     ]))]
     #[OA\Response(response: 404, description: 'Нет такой операции у компании')]
     #[OA\Response(response: 422, description: 'Документ создать нельзя: {error}')]
@@ -67,9 +68,9 @@ final class CashTransactionCreateFromApiController extends AbstractController
             return $this->json(['needs_confirmation' => true, 'warning_message' => $result->warningMessage]);
         }
         if ($result->hasViolation && null !== $result->documentId) {
-            return $this->json(['redirect' => $this->generateUrl('document_edit', ['id' => $result->documentId])]);
+            return $this->json(['redirect' => $this->generateUrl('document_edit', ['id' => $result->documentId]), 'document_id' => $result->documentId]);
         }
 
-        return $this->json(['success' => true, 'flash' => 'Документ ОПиУ создан.']);
+        return $this->json(['success' => true, 'flash' => 'Документ ОПиУ создан.', 'document_id' => $result->documentId]);
     }
 }

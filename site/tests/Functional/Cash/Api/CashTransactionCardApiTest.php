@@ -355,6 +355,51 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         self::assertSame([$counterparty->getId(), $category->getId(), $this->project->getId(), $this->center->getId()], [$saved->getCounterparty()?->getId(), $saved->getSingleSplitCategory()?->getId(), $saved->getProjectDirection()?->getId(), $saved->getResponsibilityCenterId()]);
     }
 
+    public function testSplitsAreReplacedAsWhole(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9528);
+        $group = $this->category($company, 9528, 'Офис');
+        $rent = $this->category($company, 9528, 'Аренда', 2)->setParent($group);
+        $ads = $this->category($company, 9528, 'Реклама', 3);
+        $tx = $this->tx($company, $account, 1, $ads);
+        [$leg] = $this->transfer($company, $account, 9528);
+        [, $foreign] = $this->seedCompany(9529);
+        $alien = $this->category($foreign, 9529, 'Чужая');
+        $this->em()->flush();
+        $ids = array_map(static fn (CashflowCategory $category): string => (string) $category->getId(), ['group' => $group, 'rent' => $rent, 'ads' => $ads, 'alien' => $alien]);
+        $url = self::URL.'/'.$tx->getId().'/splits';
+        $rows = static fn (array ...$rows): array => ['rows' => array_map(static fn (array $row): array => ['cashflow_category_id' => $row[0], 'amount' => $row[1]], $rows)];
+        $this->em()->clear();
+        $this->login($client, $owner, $company);
+
+        $this->call($client, 'PUT', $url, $rows([$ids['rent'], '600,00'], [$ids['ads'], '400.00']));
+        self::assertResponseStatusCodeSame(204);
+        $saved = array_column($this->getJson($client, self::URL.'/'.$tx->getId())['splits'], 'amount', 'category_id');
+        self::assertEquals([$ids['rent'] => '600.00', $ids['ads'] => '400.00'], $saved);
+
+        $this->call($client, 'PUT', $url, $rows([null, '600.00'], [$ids['ads'], '0']));
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['rows[0].cashflowCategoryId', 'rows[1].amount'], array_keys($this->decode($client)['error']['fields']));
+        $this->call($client, 'PUT', $url, []);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['rows'], array_keys($this->decode($client)['error']['fields']));
+
+        foreach ([
+            'сумма' => $rows([$ids['rent'], '600.00'], [$ids['ads'], '399.99']),
+            'группа' => $rows([$ids['group'], '1000.00']),
+            'чужая статья' => $rows([$ids['alien'], '1000.00']),
+            'повтор статьи' => $rows([$ids['ads'], '600.00'], [$ids['ads'], '400.00']),
+        ] as $case => $body) {
+            $this->call($client, 'PUT', $url, $body);
+            self::assertResponseStatusCodeSame(422, $case);
+            self::assertSame('domain_rule_violated', $this->decode($client)['error']['code'], $case);
+        }
+        $this->call($client, 'PUT', self::URL.'/'.$leg->getId().'/splits', $rows([$ids['ads'], '1000.00']));
+        self::assertResponseStatusCodeSame(422);
+        self::assertEquals($saved, array_column($this->getJson($client, self::URL.'/'.$tx->getId())['splits'], 'amount', 'category_id'));
+    }
+
     /** Пропущенное поле — не то же, что null: неполная правка не должна молча снять статью, контрагента или описание. */
     public function testMissingFieldIsRefusedAndNothingIsCleared(): void
     {

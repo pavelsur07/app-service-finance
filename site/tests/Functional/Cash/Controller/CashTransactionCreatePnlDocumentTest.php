@@ -158,6 +158,13 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         self::assertSame(0, $this->documentCount($tx), 'Документ с чужой статьёй создан.');
         $client->followRedirect();
         self::assertStringContainsString('указан справочник другой компании', (string) $client->getResponse()->getContent());
+
+        $this->createFrom($client, $tx, true);
+        self::assertResponseStatusCodeSame(422);
+        $error = json_decode((string) $client->getResponse()->getContent(), true)['error'];
+        self::assertSame('cash_document_operation_not_allowed', $error['code']);
+        self::assertStringContainsString('не принадлежит компании', $error['message']);
+        self::assertSame(0, $this->documentCount($tx));
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('confirmations')]
@@ -193,7 +200,7 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         $response = json_decode((string) $client->getResponse()->getContent(), true);
         self::assertResponseStatusCodeSame($allowed ? 200 : 422);
         if ($allowed) {
-            self::assertSame(['success' => true, 'flash' => 'Документ ОПиУ создан.'], $response);
+            self::assertSame(['success' => true, 'flash' => 'Документ ОПиУ создан.', 'document_id' => $this->em()->getConnection()->fetchOne('SELECT id FROM documents WHERE cash_transaction_id = ?', [$tx->getId()])], $response);
         } else {
             self::assertSame('cash_document_operation_not_allowed', $response['error']['code']);
         }

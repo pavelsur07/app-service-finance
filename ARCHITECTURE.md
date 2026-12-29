@@ -1955,7 +1955,13 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
 | `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, план по всем полям, совпавшие правила, история назначения и подпись для применения непустого плана |
 | `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?, stale?}`. Требуется confirmation из GET. План повторно вычисляется под блокировкой операции |
-| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
+| `PUT /api/cash/transactions/{id}/splits` | `FINANCE_WRITE` | 204; `{rows:[{cashflow_category_id, amount}]}` — разбивка целиком (`SaveCashTransactionSplitsAction`); ошибки строк — `fields` вида `rows[0].amount` |
+| `GET /api/cash/transactions/{id}/refunds?page` | `FINANCE_READ` | `{visible, can_link, links, candidates, page, has_more}`; подбор оплат по 30 и только с правом записи |
+| `POST /api/cash/transactions/{id}/refunds` | `FINANCE_WRITE` | 204; `{original_id, version}`, `{id}` — возврат. Повтор — без изменений, устаревшая версия — 422 (`LinkCashRefundAction`) |
+| `DELETE /api/cash/transactions/{id}/refunds/{originalId}` | `FINANCE_WRITE` | 204; связь под защитой решения или сторно, закрытый период — 422 |
+| `GET /api/cash/transactions/{id}/refund-pl` | `FINANCE_READ` | `CashRefundPlResponse`: операции пары с документами, `choices` с влиянием на прибыль, `version` |
+| `POST /api/cash/transactions/{id}/refund-pl` | `FINANCE_WRITE` | 204; `{choice, version}`. Повтор решения — без изменений, устаревшая версия — 422 (`DecideRefundPlAction`, коммитит сам) |
+| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success`; созданный документ — `document_id` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
 | `GET /api/cash/transactions/audit?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50: `action`, `actor` (e-mail, null — система), `transaction_id`, `diff` как записан |
 | `GET /api/cash/transactions/deleted?page` | `FINANCE_READ` | `{items, total, page, limit}` по 50; `transfer_id` — нога перевода, восстанавливается вместе с ним |

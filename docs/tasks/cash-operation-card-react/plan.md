@@ -63,7 +63,8 @@ Reviewer focus: IDOR, идемпотентность, совпадение пр�
 ## Stage 2: API разбивки, возвратов и документа
 Risk: HIGH-LOCAL (связи возвратов и документы ОПиУ)
 Definition of Done:
-- `GET|PUT /api/cash/transactions/{id}/splits`; ошибки строк — `rows.N.amount`, `rows.N.cashflowCategoryId`.
+- `PUT /api/cash/transactions/{id}/splits`; ошибки строк — `rows[N].amount`, `rows[N].cashflowCategoryId` (штатный вид
+  API Cash). Отдельного `GET` нет: строки отдаёт карточка, статьи — варианты формы.
 - `GET /api/cash/transactions/{id}/refunds?page`; `POST …/refunds` `{original_id, version}`;
   `DELETE …/refunds/{originalId}`.
 - `GET|POST /api/cash/transactions/{id}/refund-pl`; решение — `{choice, version}`, устаревшая версия — 422.

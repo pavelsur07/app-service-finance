@@ -1106,6 +1106,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/{id}/refund-pl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Возврат в ОПиУ: данные для решения */
+        get: operations["get_api_cash_refund_pl"];
+        put?: never;
+        /** Учесть возврат в ОПиУ */
+        post: operations["post_api_cash_refund_pl_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/assign": {
         parameters: {
             query?: never;
@@ -1262,6 +1280,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/{id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Возвраты операции ДДС */
+        get: operations["get_api_cash_transaction_refunds"];
+        put?: never;
+        /** Связать возврат с оплатой */
+        post: operations["post_api_cash_transaction_refund_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/{id}/refunds/{originalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Снять связь возврата с оплатой */
+        delete: operations["delete_api_cash_transaction_refund_unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/restore": {
         parameters: {
             query?: never;
@@ -1273,6 +1326,23 @@ export interface paths {
         put?: never;
         /** Восстановить операции */
         post: operations["post_api_cash_transaction_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/{id}/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Заменить разбивку операции по статьям */
+        put: operations["put_api_cash_transaction_splits"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3721,6 +3791,11 @@ export interface components {
             confirmation: string;
             accept: boolean;
         };
+        CashRefundPlDecisionRequest: {
+            /** @enum {string} */
+            choice: "reverse" | "keep" | "exclude" | "balance" | "reset";
+            version: string;
+        };
         CashTransactionAssignRequest: {
             /**
              * @default
@@ -3789,6 +3864,19 @@ export interface components {
              * @default false
              */
             confirmed: boolean;
+        };
+        CashTransactionRefundLinkRequest: {
+            /** Format: uuid */
+            original_id: string;
+            version: string;
+        };
+        CashTransactionSplitInput: {
+            cashflow_category_id: string;
+            amount: string;
+        };
+        CashTransactionSplitsInput: {
+            /** @default [] */
+            rows: components["schemas"]["CashTransactionSplitInput"][];
         };
         SetChargeTypeActiveRequest: {
             active: boolean;
@@ -5984,6 +6072,62 @@ export interface components {
                 priority: number;
             }[];
         };
+        CashRefundPlResponse: {
+            /** @description Исходная оплата */
+            original: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                document: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date */
+                    date: string;
+                    amount: string;
+                } | null;
+            };
+            /** @description Возврат */
+            refund: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                document: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date */
+                    date: string;
+                    amount: string;
+                } | null;
+            };
+            /**
+             * @description Направление исходной оплаты
+             * @enum {string}
+             */
+            direction: "INFLOW" | "OUTFLOW";
+            /** @example RUB */
+            currency: string;
+            pl_category: string | null;
+            /** @enum {string|null} */
+            decision: "reverse" | "keep" | "exclude" | null;
+            /** @description К признанию по оплате, если документа нет */
+            recognition: string;
+            /** @description Осталось для сторно */
+            available: string;
+            choices: {
+                /** @enum {string} */
+                choice: "reverse" | "keep" | "exclude" | "balance" | "reset";
+                /** @example -1490.00 */
+                profit_change: string;
+            }[];
+            version: string;
+            /** @description Аналитика возврата отличается: сторно берёт её из оплаты */
+            different_analytics: boolean;
+            can_decide: boolean;
+        };
         CashTransactionAuditListResponse: {
             items: {
                 /** Format: uuid */
@@ -6253,6 +6397,45 @@ export interface components {
                 id: string;
                 label: string;
             }[];
+        };
+        CashTransactionRefundsResponse: {
+            /** @description false — перевод или удалённая операция */
+            visible: boolean;
+            can_link: boolean;
+            links: {
+                /** Format: uuid */
+                original_id: string;
+                /** Format: uuid */
+                refund_id: string;
+                /** @description Открытая операция — исходная оплата */
+                is_original: boolean;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                /** @description Осталось вернуть по оплате */
+                remaining: string;
+                /** @enum {string|null} */
+                decision: "reverse" | "keep" | "exclude" | null;
+                /** @description Доступна страница решения по ОПиУ */
+                can_review: boolean;
+                can_unlink: boolean;
+            }[];
+            /** @description Оплаты, которым эта операция подходит как возврат */
+            candidates: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                /** @description Сумма, ещё не закрытая возвратами */
+                available: string;
+                account: string;
+                category: string | null;
+                description: string | null;
+                version: string;
+            }[];
+            page: number;
+            has_more: boolean;
         };
         ChargeTypeRowResponse: {
             /** Format: uuid */
@@ -10303,6 +10486,94 @@ export interface operations {
             };
         };
     };
+    get_api_cash_refund_pl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Данные для решения */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashRefundPlResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — связи с оплатой нет, реквизиты или документы не сходятся, период закрыт */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_refund_pl_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashRefundPlDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — данные изменились (версия устарела), решение недоступно, период закрыт; cash_document_operation_not_allowed — справочник другой компании */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_transaction_assign: {
         parameters: {
             query?: never;
@@ -10687,6 +10958,11 @@ export interface operations {
                         redirect?: string;
                         success?: boolean;
                         flash?: string;
+                        /**
+                         * Format: uuid
+                         * @description Созданный документ
+                         */
+                        document_id?: string;
                     };
                 };
             };
@@ -10835,6 +11111,132 @@ export interface operations {
             };
         };
     };
+    get_api_cash_transaction_refunds: {
+        parameters: {
+            query?: {
+                /** @description Страница подбора оплат */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Связи и подбор */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionRefundsResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_refund_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionRefundLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — реквизиты изменились, оплата не подходит, период закрыт */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_cash_transaction_refund_unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                originalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Связь снята */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — связи нет, она защищена решением по ОПиУ или период закрыт */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_transaction_restore: {
         parameters: {
             query?: never;
@@ -10867,6 +11269,51 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные данные */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_transaction_splits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionSplitsInput"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки строк в fields (rows[0].amount); domain_rule_violated — суммы не сходятся, статья недоступна или повторяется, документы ОПиУ, перевод, удалённая операция, закрытый период */
             422: {
                 headers: {
                     [name: string]: unknown;
