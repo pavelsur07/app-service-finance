@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Api\Response;
 
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Infrastructure\Query\CashRefundQuery;
 use OpenApi\Attributes as OA;
 
@@ -15,10 +16,12 @@ use OpenApi\Attributes as OA;
  */
 #[OA\Schema(
     schema: 'CashTransactionRefundsResponse',
-    required: ['visible', 'can_link', 'links', 'candidates', 'page', 'has_more'],
+    required: ['visible', 'can_link', 'amount', 'currency', 'links', 'candidates', 'page', 'has_more'],
     properties: [
         new OA\Property(property: 'visible', description: 'false — перевод или удалённая операция', type: 'boolean'),
         new OA\Property(property: 'can_link', type: 'boolean'),
+        new OA\Property(property: 'amount', description: 'Сумма открытой операции на момент подбора', type: 'string'),
+        new OA\Property(property: 'currency', type: 'string'),
         new OA\Property(property: 'links', type: 'array', items: new OA\Items(required: ['original_id', 'refund_id', 'is_original', 'occurred_at', 'amount', 'remaining', 'decision', 'can_review', 'can_unlink'], properties: [
             new OA\Property(property: 'original_id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'refund_id', type: 'string', format: 'uuid'),
@@ -47,11 +50,15 @@ use OpenApi\Attributes as OA;
 final readonly class CashTransactionRefundsResponse
 {
     /** @param array{showRefunds: bool, canLink: bool, refundLinks: list<Link>, candidates: list<Candidate>, refundPage: int, moreRefunds: bool} $section */
-    public static function fromSection(string $id, array $section): self
+    public static function fromSection(CashTransaction $tx, array $section): self
     {
+        $id = (string) $tx->getId();
+
         return new self([
             'visible' => $section['showRefunds'],
             'can_link' => $section['canLink'],
+            'amount' => $tx->getAmount(),
+            'currency' => $tx->getCurrency(),
             'links' => array_map(static fn (array $link): array => [
                 'original_id' => $link['original_id'],
                 'refund_id' => $link['refund_id'],

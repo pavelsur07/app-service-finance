@@ -59,7 +59,7 @@ final readonly class CashTransactionCardQuery
             'direction' => $tx->getDirection()->value,
             'amount' => $tx->getAmount(),
             'currency' => $tx->getCurrency(),
-            'account' => ['id' => (string) $tx->getMoneyAccount()->getId(), 'name' => $tx->getMoneyAccount()->getName()],
+            'account' => ['id' => (string) $tx->getMoneyAccount()->getId(), 'name' => $tx->getMoneyAccount()->getCompany() === $company ? $tx->getMoneyAccount()->getName() : 'Счёт недоступен'],
             'description' => $tx->getDescription(),
             // Чужая ссылка (данные испорчены в обход приложения) не раскрывает название: нет подписи компании — нет поля.
             'counterparty' => null === $counterparty || !isset($names[(string) $counterparty->getId()]) ? null : [
@@ -120,11 +120,12 @@ final readonly class CashTransactionCardQuery
     private static function path(CashflowCategory $category): array
     {
         $path = [];
-        for ($node = $category; null !== $node; $node = $node->getParent()) {
-            array_unshift($path, $node->getName());
+        // Чужой родитель и цикл возможны только в испорченных данных: путь обрывается.
+        for ($node = $category; null !== $node && $node->getCompany() === $category->getCompany() && !isset($path[(string) $node->getId()]); $node = $node->getParent()) {
+            $path[(string) $node->getId()] = $node->getName();
         }
 
-        return $path;
+        return array_reverse(array_values($path));
     }
 
     /**

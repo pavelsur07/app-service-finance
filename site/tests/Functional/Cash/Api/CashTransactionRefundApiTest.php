@@ -60,6 +60,10 @@ final class CashTransactionRefundApiTest extends WebTestCaseBase
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '400.00'], ['id' => $this->refund->getId()]);
         $this->assertRefused('POST', '/refunds', ['original_id' => $candidate['id'], 'version' => $candidate['version']], 'domain_rule_violated');
         self::assertSame(0, $this->rowCount('cash_refund'));
+        // Подтверждение показывает сумму из того же ответа, что и версию.
+        $fresh = $this->getJson('/refunds');
+        self::assertSame(['400.00', 'RUB'], [$fresh['amount'], $fresh['currency']]);
+        self::assertNotSame($candidate['version'], $fresh['candidates'][0]['version']);
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '500.00'], ['id' => $this->refund->getId()]);
 
         foreach ([1, 2] as $attempt) {

@@ -53,7 +53,7 @@ export function RefundsSection({ card, api, locked = false }: RefundsSectionProp
                 {locked ? (
                     <p className="mb-0" role="status">Сохраните изменения операции, чтобы продолжить работу с возвратами.</p>
                 ) : (
-                    <LoadState resource={refunds} resetHref={ROUTES.refunds(card.id)} skeleton={<BlockSkeleton label="Загружаю возвраты" />}>
+                    <LoadState resource={refunds} resetHref={ROUTES.refunds(card.id)} notFound={{ href: ROUTES.index, label: 'К списку операций' }} skeleton={<BlockSkeleton label="Загружаю возвраты" />}>
                         {(data) => (
                             <>
                                 {data.links.length > 0
@@ -136,7 +136,7 @@ function Candidates({ card, data, busy, onPage, onLink }: CandidatesProps): JSX.
                         <div>{item.category ?? 'Без статьи'} · Доступно {money(item.available, card.currency)}</div>
                         <div className="text-muted">{item.description}</div>
                     </div>
-                    <button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => onLink(item)}>Подтвердить возврат {money(card.amount, card.currency)}</button>
+                    <button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => onLink(item)}>Подтвердить возврат {money(data.amount, data.currency)}</button>
                 </div>
             ))}
             {(data.page > 1 || data.has_more) && (

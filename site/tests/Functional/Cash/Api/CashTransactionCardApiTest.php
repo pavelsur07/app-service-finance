@@ -192,13 +192,14 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
     {
         $client = static::createClient();
         [$owner, $company, $account] = $this->seedCompany(9530);
-        [, $foreign] = $this->seedCompany(9531);
+        [, $foreign, $foreignAccount] = $this->seedCompany(9531);
+        $own = $this->category($company, 9530, 'Аренда');
         $alien = $this->category($foreign, 9531, 'Чужая статья');
         $party = CounterpartyBuilder::aCounterparty()->withIndex(9531)->withCompany($foreign)->withName('Чужой контрагент')->build();
         $project = new ProjectDirection(Uuid::uuid7()->toString(), $foreign, 'Чужой проект');
         $this->em()->persist($party);
         $this->em()->persist($project);
-        $tx = $this->tx($company, $account, 1, $this->category($company, 9530, 'Аренда'));
+        $tx = $this->tx($company, $account, 1, $own);
         $this->em()->flush();
         $db = $this->em()->getConnection();
         $db->update('cash_transaction', ['counterparty_id' => $party->getId(), 'project_direction_id' => $project->getId(), 'cashflow_category_id' => $alien->getId()], ['id' => $tx->getId()]);
@@ -211,6 +212,14 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         self::assertSame([null, null, null], [$card['counterparty'], $card['project'], $card['category']]);
         self::assertSame([['Статья недоступна']], array_column($card['splits'], 'path'));
         self::assertStringNotContainsString('Чуж', json_encode($card, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
+
+        // Чужой счёт и чужой родитель своей статьи.
+        $db->update('cash_transaction', ['money_account_id' => $foreignAccount->getId()], ['id' => $tx->getId()]);
+        $db->update('cash_transaction_split', ['cashflow_category_id' => $own->getId()], ['cash_transaction_id' => $tx->getId()]);
+        $db->update('cashflow_categories', ['parent_id' => $alien->getId()], ['id' => $own->getId()]);
+        $card = $this->getJson($client, self::URL.'/'.$tx->getId());
+        self::assertSame('Счёт недоступен', $card['account']['name']);
+        self::assertSame([['Аренда']], array_column($card['splits'], 'path'));
     }
 
     public function testAccessFollowsFinanceModule(): void

@@ -6402,6 +6402,9 @@ export interface components {
             /** @description false — перевод или удалённая операция */
             visible: boolean;
             can_link: boolean;
+            /** @description Сумма открытой операции на момент подбора */
+            amount: string;
+            currency: string;
             links: {
                 /** Format: uuid */
                 original_id: string;

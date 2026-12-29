@@ -48,6 +48,6 @@ final class CashTransactionRefundsApiController extends AbstractController
         $tx = $this->transactions->findOneByIdAndCompanyId($id, $companyId) ?? throw new CashTransactionNotFoundException();
         $section = $this->page->refundSection($tx, $request->query->getInt('page', 1), $this->transfers->findOneByTransactionAndCompanyId($tx, $companyId));
 
-        return $this->json(CashTransactionRefundsResponse::fromSection($id, $section)->toArray());
+        return $this->json(CashTransactionRefundsResponse::fromSection($tx, $section)->toArray());
     }
 }
