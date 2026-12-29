@@ -57,7 +57,7 @@ export function RefundsSection({ card, api, locked = false }: RefundsSectionProp
                         {(data) => (
                             <>
                                 {data.links.length > 0
-                                    ? <Links card={card} links={data.links} canLink={data.can_link} busy={busy} onUnlink={(link) => run(api.unlinkRefund(link.refund_id, link.original_id), 'Связь с оплатой снята.')} />
+                                    ? <Links currency={data.currency} links={data.links} canLink={data.can_link} busy={busy} onUnlink={(link) => run(api.unlinkRefund(link.refund_id, link.original_id), 'Связь с оплатой снята.')} />
                                     : <Candidates card={card} data={data} busy={busy} onPage={setPage} onLink={(item) => run(api.linkRefund(card.id, item.id, item.version), 'Возврат связан с оплатой. Документы ОПиУ не изменились.')} />}
                                 <p className="text-muted mb-0">
                                     Связь не меняет статьи ДДС и документы ОПиУ. Решение по ОПиУ или активное сторно защищает связь от снятия.
@@ -73,27 +73,27 @@ export function RefundsSection({ card, api, locked = false }: RefundsSectionProp
 }
 
 interface LinksProps {
-    card: Card;
+    currency: string;
     links: Refunds['links'];
     canLink: boolean;
     busy: boolean;
     onUnlink: (link: Refunds['links'][number]) => void;
 }
 
-function Links({ card, links, canLink, busy, onUnlink }: LinksProps): JSX.Element {
+function Links({ currency, links, canLink, busy, onUnlink }: LinksProps): JSX.Element {
     const first = links[0];
 
     return (
         <>
             {first?.is_original === true && (
                 <p className="fw-semibold">
-                    {Number(first.remaining) === 0 ? 'Возвращено полностью' : `Частичный возврат. Осталось вернуть ${money(first.remaining, card.currency)}`}
+                    {Number(first.remaining) === 0 ? 'Возвращено полностью' : `Частичный возврат. Осталось вернуть ${money(first.remaining, currency)}`}
                 </p>
             )}
             {links.map((link) => (
                 <div key={link.refund_id} className="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-2">
                     <a href={ROUTES.refunds(link.is_original ? link.refund_id : link.original_id)}>
-                        {link.is_original ? 'Возврат' : 'Исходная оплата'} от {formatDateRu(link.occurred_at)} · {money(link.amount, card.currency)}
+                        {link.is_original ? 'Возврат' : 'Исходная оплата'} от {formatDateRu(link.occurred_at)} · {money(link.amount, currency)}
                     </a>
                     <span className="text-muted">{link.decision === null ? 'Нужно решение по ОПиУ' : DECISIONS[link.decision]}</span>
                     {link.can_review && (
@@ -117,6 +117,8 @@ interface CandidatesProps {
 }
 
 function Candidates({ card, data, busy, onPage, onLink }: CandidatesProps): JSX.Element {
+    // Валюта и суммы — из одного ответа: карточка могла устареть.
+    const { currency } = data;
     if (!data.can_link) {
         return <p>Связанных операций нет.</p>;
     }
@@ -132,11 +134,11 @@ function Candidates({ card, data, busy, onPage, onLink }: CandidatesProps): JSX.
             {data.candidates.map((item) => (
                 <div key={item.id} className="border-top py-3 d-flex align-items-center flex-wrap gap-3 justify-content-between">
                     <div className="text-break">
-                        <a className="fw-semibold" href={ROUTES.show(item.id)}>{formatDateRu(item.occurred_at)} · {money(item.amount, card.currency)} · {item.account}</a>
-                        <div>{item.category ?? 'Без статьи'} · Доступно {money(item.available, card.currency)}</div>
+                        <a className="fw-semibold" href={ROUTES.show(item.id)}>{formatDateRu(item.occurred_at)} · {money(item.amount, currency)} · {item.account}</a>
+                        <div>{item.category ?? 'Без статьи'} · Доступно {money(item.available, currency)}</div>
                         <div className="text-muted">{item.description}</div>
                     </div>
-                    <button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => onLink(item)}>Подтвердить возврат {money(data.amount, data.currency)}</button>
+                    <button type="button" className="btn btn-outline-primary" disabled={busy} onClick={() => onLink(item)}>Подтвердить возврат {money(data.amount, currency)}</button>
                 </div>
             ))}
             {(data.page > 1 || data.has_more) && (

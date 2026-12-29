@@ -66,6 +66,8 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                     {field('moneyAccount', (
                         <select {...attrs('moneyAccount')} className={input('moneyAccount', 'form-select')} value={state.money_account_id} onChange={(e) => onField({ money_account_id: e.target.value })}>
                             {state.money_account_id === '' && <option value="">Нет счетов</option>}
+                            {/* Без своей строки select молча показал бы первый счёт вместо сохранённого. */}
+                            {card !== null && !options.accounts.some((account) => account.id === card.account.id) && <option value={card.account.id} disabled>{card.account.name}</option>}
                             {options.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
                         </select>
                     ), { required: true })}
