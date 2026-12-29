@@ -27,6 +27,7 @@ use App\Marketplace\Repository\MarketplaceMonthCloseRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
@@ -73,7 +74,79 @@ final class CloseMonthStageActionPreliminaryTest extends IntegrationTestCase
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, self::MARKETPLACE);
         $this->em->flush();
+    }
+
+    #[DataProvider('emptyEntriesModesProvider')]
+    public function testMissingSellerProjectBlocksCostsBeforeWriting(bool $preliminary): void
+    {
+        $this->seedCostsForCosts();
+        $this->em->getConnection()->executeStatement('UPDATE marketplace_connections SET settings = NULL WHERE company_id = ?', [self::COMPANY_ID]);
+        try {
+            $this->closeCosts($preliminary);
+            self::fail('Закрытие без направления прошло');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('направление', $e->getMessage());
+        }
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id = ?', [self::COMPANY_ID]));
+    }
+
+    public function testRecoveryPreviewSeparatesMissingProjectAndUnlinkedStorno(): void
+    {
+        $this->seedCostsForCosts();
+        $this->closeCosts();
+        $db = $this->em->getConnection();
+        $db->executeStatement('UPDATE documents SET project_direction_id = NULL WHERE company_id = ?', [self::COMPANY_ID]);
+        $db->executeStatement('UPDATE document_operations SET project_direction_id = NULL WHERE document_id IN (SELECT id FROM documents WHERE company_id = ?)', [self::COMPANY_ID]);
+        $db->executeStatement("UPDATE marketplace_costs SET document_id = NULL, operation_type = 'storno' WHERE company_id = ? AND amount = 500", [self::COMPANY_ID]);
+
+        $sql = file_get_contents(__DIR__.'/../../../tools/marketplace-cost-preview.sql');
+        self::assertIsString($sql);
+        $params = ['company_id' => self::COMPANY_ID, 'marketplace' => 'ozon', 'year' => self::YEAR];
+        $rows = $db->fetchAllAssociative($sql, $params);
+        self::assertCount(1, $rows);
+        self::assertSame('1500.00', $rows[0]['without_project']);
+        self::assertSame('1000.00', $rows[0]['linked']);
+        self::assertSame('-500.00', $rows[0]['unlinked']);
+        self::assertSame('review', $rows[0]['links']);
+        self::assertSame($rows, $db->fetchAllAssociative($sql, $params));
+        self::assertSame([], $db->fetchAllAssociative($sql, ['company_id' => Uuid::uuid7()->toString()] + $params));
+        self::assertSame([], $db->fetchAllAssociative($sql, ['marketplace' => 'wildberries'] + $params));
+        self::assertSame([], $db->fetchAllAssociative($sql, ['year' => 2025] + $params));
+    }
+
+    public function testRecoveryPreviewChecksClosedDocumentReference(): void
+    {
+        $this->seedCostsForCosts();
+        $this->closeCosts();
+        $db = $this->em->getConnection();
+        $sql = file_get_contents(__DIR__.'/../../../tools/marketplace-cost-preview.sql');
+        self::assertIsString($sql);
+        $params = ['company_id' => self::COMPANY_ID, 'marketplace' => 'ozon', 'year' => self::YEAR];
+        $row = $db->fetchAssociative($sql, $params);
+        self::assertIsArray($row);
+        self::assertSame('matched', $row['links']);
+        self::assertTrue($row['configured']);
+        self::assertSame(0, (int) $row['missing_rows']);
+        $db->executeStatement("UPDATE marketplace_month_closes SET stage_costs_pl_document_ids = '[]' WHERE company_id = ?", [self::COMPANY_ID]);
+        $after = $db->fetchAssociative($sql, $params);
+        self::assertIsArray($after);
+        self::assertSame('review', $after['links']);
+    }
+
+    public function testRecoveryPreviewFlagsStaleReferencesAfterReopen(): void
+    {
+        $this->seedCostsForCosts();
+        $this->closeCosts();
+        $this->reopenCosts();
+        $db = $this->em->getConnection();
+        $db->executeStatement('UPDATE marketplace_month_closes SET stage_costs_pl_document_ids = ? WHERE company_id = ?', [json_encode([Uuid::uuid7()->toString()], \JSON_THROW_ON_ERROR), self::COMPANY_ID]);
+        $sql = file_get_contents(__DIR__.'/../../../tools/marketplace-cost-preview.sql');
+        self::assertIsString($sql);
+        $row = $db->fetchAssociative($sql, ['company_id' => self::COMPANY_ID, 'marketplace' => 'ozon', 'year' => self::YEAR]);
+        self::assertIsArray($row);
+        self::assertSame('review', $row['links']);
     }
 
     public function testPreliminaryFlagAddsMarkerToEachOperationComment(): void

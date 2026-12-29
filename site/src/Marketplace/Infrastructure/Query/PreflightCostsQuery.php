@@ -54,6 +54,7 @@ final class PreflightCostsQuery
             SELECT
                 COUNT(*)                                                        AS total,
                 COUNT(*) FILTER (WHERE c.document_id IS NOT NULL)              AS already_processed,
+                COUNT(*) FILTER (WHERE m.include_in_pl AND m.pl_category_id IS NOT NULL $preliminaryFilter) AS mapped_costs,
                 COUNT(*) FILTER (
                     WHERE m.id IS NULL OR m.pl_category_id IS NULL
                 )                                                               AS without_pl_mapping,
@@ -87,6 +88,7 @@ final class PreflightCostsQuery
         ) ?: [
             'total' => 0,
             'already_processed' => 0,
+            'mapped_costs' => 0,
             'without_pl_mapping' => 0,
             'without_pl_decision' => 0,
             'excluded_from_pl' => 0,

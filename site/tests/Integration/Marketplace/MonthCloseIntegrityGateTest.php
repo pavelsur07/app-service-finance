@@ -38,6 +38,7 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceFinancialReportSyncStatusBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceRawDocumentBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\CostProjectFixture;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
@@ -77,9 +78,21 @@ final class MonthCloseIntegrityGateTest extends IntegrationTestCase
 
         $this->em->persist($owner);
         $this->em->persist($this->company);
+        CostProjectFixture::persist($this->em, $this->company, self::MARKETPLACE);
         $this->em->persist($otherOwner);
         $this->em->persist($this->otherCompany);
         $this->em->flush();
+    }
+
+    public function testForeignSellerDirectionBlocksWbCosts(): void
+    {
+        $other = CostProjectFixture::persist($this->em, $this->otherCompany, self::MARKETPLACE);
+        $seller = self::getContainer()->get(MarketplaceConnectionRepository::class)->findByCompanyIdAndMarketplace(self::COMPANY_ID, self::MARKETPLACE);
+        self::assertNotNull($seller);
+        $seller->setProjectDirectionId($other->getProjectDirectionId());
+        $cost = $this->seedClosableCost();
+        self::assertStringContainsString('направление', $this->closeExpectingBlock(preliminary: true));
+        $this->assertNothingClosed($cost->getId());
     }
 
     /** R-04: на старом коде закрытие неполного месяца проходило; теперь — отказ без единого побочного эффекта. */
