@@ -65,25 +65,26 @@ final class DocumentRefundViewTest extends WebTestCaseBase
         self::assertCount(1, $refunds);
         self::assertSame($this->refund->getId(), $refunds[0]['id']);
         self::assertCount(2, array_filter($documents['items'], static fn (array $row): bool => !$row['refund']));
-        self::assertCount(0, $this->open('/documents/'.$this->refund->getId().'/edit')->filter('a[href$="/copy"]'));
-        self::assertCount(1, $this->open('/documents/'.$this->marketplace->getId().'/edit')->filter('a[href$="/copy"]'));
+        self::assertFalse($this->openList('/api/finance/documents/'.$this->refund->getId())['actions']['copy']);
+        self::assertTrue($this->openList('/api/finance/documents/'.$this->marketplace->getId())['actions']['copy']);
 
         self::assertCount(1, array_filter($this->openList('/api/finance/documents/operations')['items'], static fn (array $row): bool => $row['refund']));
     }
 
     public function testDocumentPagesNameTheRefund(): void
     {
-        self::assertSame('возврат, вычитается', self::text($this->open('/documents/'.$this->refund->getId())->filter('[data-refund]')));
-        self::assertSame('INFLOW', $this->open('/documents/'.$this->refund->getId().'/edit')->filter('[data-document-form]')->attr('data-cash-direction'));
-        self::assertCount(0, $this->open('/documents/'.$this->marketplace->getId())->filter('[data-refund]'));
+        $refund = $this->openList('/api/finance/documents/'.$this->refund->getId());
+        self::assertSame([true, 'INFLOW', [true]], [$refund['refund'], $refund['basis']['direction'], array_column($refund['operations'], 'refund')]);
+        self::assertSame([false, false], array_column($this->openList('/api/finance/documents/'.$this->marketplace->getId())['operations'], 'refund'));
     }
 
     public function testRefundCannotBeCopied(): void
     {
-        $this->client->request('GET', '/documents/'.$this->refund->getId().'/copy');
+        $this->client->request('GET', '/api/finance/documents/'.$this->refund->getId().'/copy');
 
-        self::assertResponseRedirects('/documents/'.$this->refund->getId());
-        self::assertStringContainsString('Документ возврата нельзя скопировать', $this->client->followRedirect()->filter('body')->text());
+        self::assertResponseStatusCodeSame(422);
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('Документ возврата нельзя скопировать', $response['error']['message']);
     }
 
     public function testExportsMarkTheRefund(): void

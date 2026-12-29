@@ -381,6 +381,27 @@ final class DocumentCardApiTest extends WebTestCaseBase
         self::assertSame(['ARCH-2', $counterparty->getId(), $this->center->getId()], [$saved->getNumber(), $saved->getCounterparty()?->getId(), $saved->getResponsibilityCenterId()]);
     }
 
+    /** Один документ — один контрагент: он переходит из шапки во все операции, и в новые. */
+    public function testHeaderCounterpartyIsCarriedToAllOperations(): void
+    {
+        $document = $this->persistDocument('PARTY', counterparty: $this->persistCounterparty($this->company, 'Старый'), operations: [[$this->expense, '100.00']]);
+        $new = $this->persistCounterparty($this->company, 'Новый');
+        $this->em->flush();
+        $card = $this->get('/'.$document->getId());
+        $row = $this->body()['operations'][0];
+
+        $this->send('PUT', '/'.$document->getId(), $this->body([
+            'version' => $card['version'],
+            'counterpartyId' => $new->getId(),
+            'operations' => [['id' => $card['operations'][0]['id']] + $row, $row],
+        ]), 204);
+
+        self::assertSame([$new->getId(), $new->getId()], array_values(array_map(
+            static fn (DocumentOperation $operation): ?string => $operation->getCounterparty()?->getId(),
+            $this->reload((string) $document->getId())->getOperations()->toArray(),
+        )));
+    }
+
     public function testReadOnlyMemberSeesDocumentWithoutActions(): void
     {
         $document = $this->persistDocument('READ', operations: [[$this->expense, '100.00']]);

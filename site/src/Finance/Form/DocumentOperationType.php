@@ -11,13 +11,12 @@ use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Entity\PLCategory;
 use App\Shared\Form\Type\ProjectDirectionPickerType;
+use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
-use Symfony\Component\Form\FormEvent;
-use Symfony\Component\Form\FormEvents;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -39,28 +38,13 @@ class DocumentOperationType extends AbstractType
             ? $operation->getResponsibilityCenterId()
             : null;
 
-        // Контрагент один на документ — только в шапке (Document::setCounterparty переносит его в
-        // операции). Страница, открытая до выкладки, ещё шлёт поле операции: отбрасываем его,
-        // а не роняем форму ошибкой «лишнее поле».
-        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event): void {
-            $data = $event->getData();
-            if (\is_array($data) && \array_key_exists('counterparty', $data)) {
-                unset($data['counterparty']);
-                $event->setData($data);
-            }
-        });
-
         $builder
-            // Виджет «Категория ОПиУ» поверх select; дерево одно на форму — DocumentType::buildView.
-            ->add('category', PLCategoryTreeType::class, [
+            ->add('category', EntityType::class, [
+                'class' => PLCategory::class,
                 'choices' => $options['categories'],
-                'tree_source' => '#'.DocumentType::CATEGORY_TREE_ID,
                 'choice_label' => static function (PLCategory $item) {
                     return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
                 },
-                // Знак операции задаёт flow статьи: страница документа показывает по нему тип
-                // «Доход/Расход» и считает итоги до сохранения.
-                'choice_attr' => static fn (PLCategory $item): array => ['data-flow' => $item->getFlow()->value],
                 'label' => 'Категория ОПиУ',
                 'placeholder' => 'Выберите категорию',
                 'required' => false,

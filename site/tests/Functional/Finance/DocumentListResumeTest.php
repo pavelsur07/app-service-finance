@@ -154,14 +154,12 @@ final class DocumentListResumeTest extends WebTestCaseBase
         $this->login($client, $user, $company);
 
         $client->request('GET', '/documents/', ['type' => 'OTHER']);
-        $crawler = $client->request('GET', sprintf('/documents/%s', $document->getId()));
-        self::assertSame('/documents/resume', $crawler->filter('.breadcrumb a')->last()->attr('href'));
-
-        $client->request('POST', sprintf('/documents/%s/delete', $document->getId()), [
-            '_token' => $this->csrfToken($client, 'delete'.$document->getId()),
-        ]);
-        self::assertResponseRedirects('/documents/resume');
-        $client->followRedirect();
+        // Страница документа и её запросы запомненный журнал не сбивают; уходит она на /documents/resume.
+        $client->request('GET', sprintf('/documents/%s/edit', $document->getId()));
+        $client->request('GET', sprintf('/api/finance/documents/%s', $document->getId()));
+        $client->request('DELETE', sprintf('/api/finance/documents/%s', $document->getId()), server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
+        self::assertResponseStatusCodeSame(204);
+        $client->request('GET', '/documents/resume');
 
         self::assertResponseRedirects('/documents/?type=OTHER');
     }

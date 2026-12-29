@@ -17,7 +17,7 @@ import { formatAmount } from './operationForm';
 import { commonErrors, fillLast, fromKopecks, isChanged, kopecks, rowError, toRows, totalOf } from './splits';
 import type { SplitState } from './splits';
 import type { OperationPageProps } from './types';
-import { useLeaveGuard } from './useLeaveGuard';
+import { useLeaveGuard } from '@/react/shared/lib/useLeaveGuard';
 
 const LIST = { href: ROUTES.index, label: 'К списку операций' };
 const skeleton = <BlockSkeleton label="Загружаю разбивку" lines={6} />;

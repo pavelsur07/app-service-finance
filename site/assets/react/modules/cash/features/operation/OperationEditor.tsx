@@ -16,7 +16,7 @@ import { cardState, isDirty, newState, saveFailure, toRequest, validate } from '
 import type { OperationState, SaveFailure } from './operationForm';
 import type { PageProps } from './types';
 import { useCreateDocument } from './useCreateDocument';
-import { useLeaveGuard } from './useLeaveGuard';
+import { useLeaveGuard } from '@/react/shared/lib/useLeaveGuard';
 
 export interface OperationEditorProps extends PageProps {
     /** null — новая операция. */

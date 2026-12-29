@@ -31,7 +31,7 @@ Analytics).
 **Legacy-исключения (слои `Entity`, `Enum`, `Domain`, `Exception` гейтом не закрыты):**
 
 - снаружи читают сущности и исключения Cash: Finance (`Document` ↔ `CashTransaction`,
-  `FinanceFacade`, `BalanceDynamicsQuery`, `DocumentController`), Telegram
+  `FinanceFacade`, `BalanceDynamicsQuery`, `DocumentPageController`), Telegram
   (`ClientBinding`, `CurrencyMismatchException`), `Report\Cashflow\CashflowReportBuilder`,
   `Company\…\CompanyOwnerMembershipCreator`, фикстуры;
 - Cash держит ORM-связи на `Company`, `Counterparty`, `ProjectDirection`, `PLCategory` и

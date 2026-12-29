@@ -42,10 +42,11 @@ export interface CategoryFieldProps {
     onChange: (id: string) => void;
     buttonProps?: ButtonProps;
     wide?: boolean;
+    dialogLabel?: string;
 }
 
-/** Статья ДДС: дерево, группы только раскрываются, фильтр по направлению с «Показать все». */
-export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps, wide = false }: CategoryFieldProps): JSX.Element {
+/** Статья: дерево, группы только раскрываются, фильтр по направлению с «Показать все». */
+export function CategoryField({ categories, value, placeholder, direction, onChange, buttonProps, wide = false, dialogLabel = 'Выбор статьи ДДС' }: CategoryFieldProps): JSX.Element {
     const [showAll, setShowAll] = useState(false);
     const tree = useMemo((): TreeNode[] => {
         const flows = new Map(categories.map((c) => [c.id, c.flow]));
@@ -59,7 +60,7 @@ export function CategoryField({ categories, value, placeholder, direction, onCha
     const selected = categories.find((c) => c.id === value);
 
     return (
-        <FilterPill label={selected ? pillLabel(selected.name, wide) : placeholder} active={selected !== undefined} dialogLabel="Выбор статьи ДДС" buttonProps={buttonProps} wide={wide}>
+        <FilterPill label={selected ? pillLabel(selected.name, wide) : placeholder} active={selected !== undefined} dialogLabel={dialogLabel} buttonProps={buttonProps} wide={wide}>
             {(close) => (
                 <>
                     {direction !== null && (
