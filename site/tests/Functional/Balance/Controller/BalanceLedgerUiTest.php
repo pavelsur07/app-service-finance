@@ -25,6 +25,29 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testDuplicateMoneySelectionKeepsDraftOnScreen(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
+        self::assertNotNull($company);
+        $keys = [];
+        foreach (['Банк А', 'Банк Б'] as $name) {
+            $account = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->getMoneyAccount();
+            $account->setName($name);
+            $keys[] = 'changes[money:'.$account->getId().']';
+            $this->em()->persist($account);
+        }
+        $this->em()->flush();
+        $client->request('GET', '/balance/cash');
+        $bank = $this->em()->getConnection()->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_MAIN_BANK'", [$id]);
+        $client->submitForm('Предпросмотр', array_fill_keys($keys, $bank));
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(2, '#cash-pick option[selected][value="'.$bank.'"]');
+        self::assertSelectorNotExists('[data-cash-preview]');
+    }
+
     public function testAdvancedCatalogCanSaveAnExceptionBeforeFirstPayment(): void
     {
         $client = static::createClient();
@@ -69,7 +92,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->flush();
         $client->request('GET', '/balance/cash');
         self::assertSelectorTextContains('[data-cash-mode]', 'Быстрая настройка');
-        $client->submitForm('Предпросмотр');
+        $client->submitForm('Предпросмотр', ['changes[money:'.$account->getId().']' => 'create']);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-cash-preview]', 'Без записи');
         $read = fn () => $this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]);
@@ -78,8 +101,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertResponseRedirects();
         $client->followRedirect();
         self::assertArrayHasKey('money:'.$account->getId(), json_decode($read(), true)['rules']);
+        $created = json_decode($read(), true)['rules']['money:'.$account->getId()];
         $client->submitForm('Отменить последнее применение');
         $client->followRedirect();
+        self::assertSelectorExists('#cash-pick option[selected][value="'.$created.'"]');
+        self::assertSelectorNotExists('#cash-pick option[value="create"]');
         self::assertSame([], json_decode($read(), true)['rules']);
         $client->clickLink('Расширенная настройка');
         self::assertResponseIsSuccessful();

@@ -38,6 +38,9 @@ final readonly class CashPresetAction
             }
             $money = str_starts_with($key, 'money:');
             if ($money && 'create' === $target) {
+                if (!$row['create']) {
+                    throw new BalanceLedgerException(sprintf('Для «%s» уже создан счёт. Выберите его или восстановите из архива.', $row['name']));
+                }
                 $target = $key;
                 $choices['money'][$target] = new BalancePostingAccount($target, '', $row['name'], 'Новый счёт', true);
             } elseif (!in_array($target, $row['options'], true)) {
@@ -77,7 +80,7 @@ final readonly class CashPresetAction
             }
         }
         hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $today], \JSON_THROW_ON_ERROR));
-        $offset = $ready = $missing = $posted = $transfers = 0;
+        $outside = $offset = $ready = $missing = $posted = $transfers = 0;
         $inflow = $outflow = '0.00';
         $effects = $issues = [];
         do {
@@ -88,6 +91,12 @@ final readonly class CashPresetAction
                 $id = $source['id'];
                 $state = $states[$id] ?? null;
                 hash_update($hash, json_encode([$source, $state], \JSON_THROW_ON_ERROR));
+                $inBook = $source['currency'] === $currency && !($source['beforeOpening'] ?? false);
+                $targetInBook = ($source['targetCurrency'] ?? null) === $currency && !($source['targetBeforeOpening'] ?? false);
+                if (!$inBook && !$targetInBook) {
+                    ++$outside;
+                    continue;
+                }
                 try {
                     $lines = CashPostingSettings::preview($source, $currency, $rules, $choices);
                     if (isset($state['document_id'])) {
@@ -129,7 +138,7 @@ final readonly class CashPresetAction
         } while (500 === count($batch));
         $digest = hash_final($hash);
 
-        return compact('digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues');
+        return compact('outside', 'digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues');
     }
 
     /** @param array<string,string> $changes */

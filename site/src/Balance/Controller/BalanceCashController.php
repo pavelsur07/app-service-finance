@@ -51,7 +51,7 @@ final class BalanceCashController extends AbstractController
             throw $this->createNotFoundException();
         }
         $advanced = null !== $sourceId || 'advanced' === $request->query->getString('mode');
-        $preview = null;
+        $draft = $preview = null;
         if ($request->isMethod('POST')) {
             $input = $request->request;
             if (!$this->isCsrfTokenValid('cash_settings_'.$companyId, $input->getString('_token'))) {
@@ -106,9 +106,12 @@ final class BalanceCashController extends AbstractController
                 }
             } catch (BalanceLedgerException $e) {
                 $this->addFlash('danger', $e->getMessage());
+                if ('preview' === $action && isset($changes) && !$advanced && $revision === $this->settings->read($companyId)['revision']) {
+                    $draft = $changes;
+                }
             }
 
-            if (null === $preview) {
+            if (null === $preview && null === $draft) {
                 return $this->redirectToRoute('balance_cash', ['page' => $page, 'source' => $sourceId, 'mode' => $advanced ? 'advanced' : 'quick']);
             }
         }
@@ -151,6 +154,7 @@ final class BalanceCashController extends AbstractController
         }
 
         $plan = $this->catalog->build($companyId);
+        $selected = $draft ?? $preview['changes'] ?? $plan['suggestions'];
         $filter = $request->query->getString('filter', 'all');
         $edit = $request->query->getString('edit');
         $filters = ['all' => 'Все', 'ready' => 'Предложено', 'review' => 'Проверить', 'empty' => 'Без правил', 'manual' => 'Вручную', 'saved' => 'По шаблону'];
@@ -184,6 +188,6 @@ final class BalanceCashController extends AbstractController
             }
         }
 
-        return $this->render('balance/cash.html.twig', compact('filters', 'items', 'plan', 'preview', 'advanced', 'directory', 'filter', 'edit', 'exceptions', 'report', 'today', 'companyId', 'book', 'settings', 'choices', 'accounts', 'categories', 'parties', 'rows', 'page', 'more', 'sourceId') + ['permissions' => $this->access->permissions($companyId)]);
+        return $this->render('balance/cash.html.twig', compact('selected', 'filters', 'items', 'plan', 'preview', 'advanced', 'directory', 'filter', 'edit', 'exceptions', 'report', 'today', 'companyId', 'book', 'settings', 'choices', 'accounts', 'categories', 'parties', 'rows', 'page', 'more', 'sourceId') + ['permissions' => $this->access->permissions($companyId)]);
     }
 }

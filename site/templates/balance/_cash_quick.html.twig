@@ -28,9 +28,9 @@
                             {% elseif item.money or item.options %}
                                 <select class="form-select" aria-label="{{ item.title }}" name="changes[{{ key }}]">
                                     <option value="">Оставить на разборе</option>
-                                    {% if item.money %}<option value="create" {{ preview.changes[key]|default('') == 'create' ? 'selected' : '' }}>Создать отдельный счёт и связать</option>{% endif %}
+                                    {% if item.create %}<option value="create" {{ selected[key]|default('') == 'create' ? 'selected' : '' }}>Создать отдельный счёт и связать</option>{% endif %}
                                     {% for id in item.options %}
-                                        <option value="{{ id }}" {{ (preview ? preview.changes[key]|default('') : plan.suggestions[key]|default('')) == id ? 'selected' : '' }}>{{ names[id].label }}</option>
+                                        <option value="{{ id }}" {{ selected[key]|default('') == id ? 'selected' : '' }}>{{ names[id].label }}</option>
                                     {% endfor %}
                                 </select>
                             {% else %}

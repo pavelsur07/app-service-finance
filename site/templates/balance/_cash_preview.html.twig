@@ -1,7 +1,7 @@
 <section class="card vf-card mb-4" data-cash-preview>
     <div class="card-body">
         <h2 class="h3">Предпросмотр · Без записи</h2>
-        <p>Рассчитано {{ preview.ready }} · Из них переводов {{ preview.transfers }} · На разборе {{ preview.missing }} · Уже проведено {{ preview.posted }}</p>
+        <p>Рассчитано {{ preview.ready }} · Из них переводов {{ preview.transfers }} · На разборе {{ preview.missing }} · Уже проведено {{ preview.posted }} · Вне валюты или периода счёта {{ preview.outside }}</p>
         <p>Поступления {{ preview.inflow|vf_money(vf_currency_digits(currency), currency) }} · Выплаты {{ preview.outflow|vf_money(vf_currency_digits(currency), currency) }}. Переводы в эти суммы не входят.</p>
         {% if preview.openings %}
             <div class="alert alert-warning d-block">Проверьте начальные остатки

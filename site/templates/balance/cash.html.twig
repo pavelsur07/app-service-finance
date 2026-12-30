@@ -52,7 +52,7 @@
         {% include 'balance/_cash_preview.html.twig' with {preview, companyId, settings, items, currency: book.currency} only %}
     {% endif %}
     {% if not advanced %}
-        {% include 'balance/_cash_quick.html.twig' with {plan, companyId, settings, items, names, preview} only %}
+        {% include 'balance/_cash_quick.html.twig' with {plan, companyId, settings, items, names, selected} only %}
     {% endif %}
     {% if book.initialized %}
         <section class="card vf-card mb-4"><div class="card-body">

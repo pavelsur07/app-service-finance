@@ -162,6 +162,35 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->settings->save($this->id, $this->actor, 1, ['category:in:'.$custom->getId() => $this->accounts['ACC_AR_WB']]);
     }
 
+    public function testPresetExcludesForeignPaymentsAndReusesExistingAccount(): void
+    {
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withCurrency('USD')->build();
+        $tx->getMoneyAccount()->setCurrency('USD')->setName('Валютный');
+        $money = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Взнос собственника')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode((string) $custom->getId());
+        foreach ([$tx->getMoneyAccount(), $tx, $money, $custom] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $query = new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection);
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query);
+        $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
+        $key = 'money:'.$money->getId();
+        $changes = [$key => 'create'];
+        $preview = $action->preview($this->id, $changes);
+        self::assertSame(0, $preview['missing']);
+        self::assertSame(1, $preview['outside']);
+        $created = $this->accounts['ACC_MAIN_BANK'];
+        $this->connection->update('balance_accounts', ['code' => 'DDS_'.$money->getId()], ['company_id' => $this->id, 'id' => $created]);
+        $plan = $catalog->build($this->id);
+        self::assertTrue($plan['rows']['category:in:'.$custom->getId()]['hint']);
+        self::assertSame([$key => $created], $plan['suggestions']);
+        self::assertFalse($plan['rows'][$key]['create']);
+        $this->expectException(BalanceLedgerException::class);
+        $action->preview($this->id, $changes);
+    }
+
     public function testOwnerAndRevisionProtectSettingsAndAudit(): void
     {
         $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
