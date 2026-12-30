@@ -45,6 +45,9 @@ final class CashflowCategoryUpdateApiController extends AbstractController
     #[OA\Response(response: 422, description: 'validation_failed — ошибки полей в fields (name, code, description, status, flowKind, sort, parent, plCategory); domain_rule_violated — глубина, изменившееся дерево, ключ повтора')]
     public function __invoke(string $id, #[MapRequestPayload(serializationContext: CashflowCategoryFormRequest::REQUIRE_ALL, validationFailedStatusCode: 422)] CashflowCategoryFormRequest $request): JsonResponse
     {
+        if (null !== $request->id) {
+            throw new \DomainException('Ключ повтора нужен только новой статье.');
+        }
         $company = $this->companyService->getActiveCompany();
         $category = $this->categories->findOneByIdAndCompanyId($id, (string) $company->getId()) ?? throw $this->createNotFoundException();
         $form = $this->form->submit($company, $category, $request);

@@ -113,6 +113,21 @@ final class CashflowGroupChartApiTest extends WebTestCaseBase
         self::assertNull($this->db()->fetchOne('SELECT group_code FROM cashflow_categories WHERE id = ?', [$own]));
     }
 
+    public function testPageOfAnotherCompanyWritesNothing(): void
+    {
+        $this->login($this->owner);
+        $count = fn (): int => (int) $this->db()->fetchOne('SELECT COUNT(*) FROM cashflow_categories WHERE company_id = ?', [self::MEMBER]);
+        $before = $count();
+
+        // План открыли для головной, затем в соседней вкладке выбрали дочернюю.
+        foreach ([self::URL.'/apply', '/api/cash/cashflow-categories/import/apply'] as $url) {
+            $this->client->jsonRequest('POST', $url, [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'cash_api'), 'HTTP_X_PAGE_COMPANY' => self::HEAD]);
+            self::assertResponseStatusCodeSame(409);
+            self::assertStringContainsString('company_changed', (string) $this->client->getResponse()->getContent());
+        }
+        self::assertSame($before, $count());
+    }
+
     public function testReadOnlyMemberSeesPlanButCannotChange(): void
     {
         $premises = $this->category(self::MEMBER, 'Помещение');
