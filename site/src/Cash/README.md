@@ -81,14 +81,16 @@ Analytics).
 
 ## Публичные операции и UI
 
-- Создание выполняется только через
-  `CashFacade::createTransfer(CreateCashTransferCommand)`; агрегат, обе ноги,
+- Создание выполняется только через `CreateCashTransferAction` (для других модулей —
+  `CashFacade::createTransfer(CreateCashTransferCommand)`); агрегат, обе ноги,
   splits, аудит и пересчёт счетов находятся в одной DB-транзакции.
 - Удаление и восстановление выполняются через `CashFacade::deleteTransfer()` и
   `CashFacade::restoreTransfer()`. Отдельная мутация ноги запрещена во всех
   generic edit/delete/restore/split/bulk paths.
-- UI расположен под `/finance/cash-transfers`; контроллеры только валидируют
-  company scope/CSRF и делегируют финансовую логику фасаду.
+- UI — React-остров `cash-transfer-pages` под `/finance/cash-transfers`, данные и
+  запись — `/api/cash/transfers`; контроллеры только валидируют company scope и
+  ввод. Создание из формы идёт через `CreateCashTransferByKeyAction`: занятый
+  ключ с другими данными — 409.
 - Cash dashboard и Home требуют явной валюты агрегирования; default — `RUB`.
   P&L widgets не зависят от Cash selector.
 

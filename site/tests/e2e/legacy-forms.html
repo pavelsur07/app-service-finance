@@ -7,7 +7,7 @@
 </head>
 <body>
 <!-- Демо для tests/e2e/legacy-forms.e2e.cjs: data-autosubmit (assets/autosubmit.js),
-     data-busy-submit (assets/busy_submit.js), подпись валюты (assets/pages/cash_transfer.js). -->
+     data-busy-submit (assets/busy_submit.js). -->
 <form id="filter" method="get" action="/" data-autosubmit>
   <select name="marketplace"><option value="">Все</option><option value="wb">WB</option></select>
   <input type="checkbox" name="archived" value="1">
@@ -20,18 +20,9 @@
   <button type="submit">Пересчитать</button>
   <button type="button" id="other">Отмена</button>
 </form>
-<form id="transfer">
-  <select data-currency-select="from">
-    <option value="a" data-currency="RUB">Касса</option>
-    <option value="b" data-currency="USD" selected>Валютный</option>
-  </select>
-  <input data-currency-output="from" readonly>
-</form>
 <script type="module">
   import '/assets/autosubmit.js';
   import '/assets/busy_submit.js';
-  import { initCashTransfer } from '/assets/pages/cash_transfer.js';
-  initCashTransfer();
   // Наблюдатель регистрируется после модулей: видит, отменил ли модуль отправку,
   // и сам не даёт странице уйти.
   window.submits = [];

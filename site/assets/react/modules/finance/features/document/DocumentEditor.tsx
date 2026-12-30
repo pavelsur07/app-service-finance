@@ -4,6 +4,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { leaveNotice } from '@/react/shared/lib/nextNotice';
 import { useLeaveGuard } from '@/react/shared/lib/useLeaveGuard';
+import { useReloadOnReturn } from '@/react/shared/lib/useReloadOnReturn';
 import { ConfirmDialog } from '@/react/shared/ui/ConfirmDialog';
 import { Modal } from '@/react/shared/ui/Modal';
 import { formatAmount, fromKopecks, kopecks } from './amounts';
@@ -79,17 +80,7 @@ export function DocumentEditor({ mode, card, sourceId, options, csrfToken, canWr
         return () => window.clearTimeout(timer);
     }, [inheritNote]);
 
-    // «Назад» после сохранения: браузер мог вернуть замершую страницу с прежними данными и ключом.
-    useEffect(() => {
-        const comeBack = (event: PageTransitionEvent): void => {
-            if (event.persisted && saving) {
-                window.location.reload();
-            }
-        };
-        window.addEventListener('pageshow', comeBack);
-
-        return () => window.removeEventListener('pageshow', comeBack);
-    }, [saving]);
+    useReloadOnReturn(saving);
 
     const fail = (next: SaveFailure): void => {
         setFailure(next);

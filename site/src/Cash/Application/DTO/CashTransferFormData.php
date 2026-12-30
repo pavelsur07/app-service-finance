@@ -10,32 +10,29 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final class CashTransferFormData
 {
-    #[Assert\NotNull]
+    #[Assert\NotNull(message: 'Выберите счёт.')]
     public ?MoneyAccount $sourceAccount = null;
 
-    #[Assert\NotNull]
+    #[Assert\NotNull(message: 'Выберите счёт.')]
     public ?MoneyAccount $targetAccount = null;
 
-    #[Assert\NotBlank]
+    #[Assert\NotBlank(message: 'Введите сумму.')]
     #[Assert\Regex(pattern: '/^\d+(?:[.,]\d{1,2})?$/', message: 'Укажите положительную сумму с точностью не более двух знаков.')]
     public ?string $sourceAmount = null;
 
-    #[Assert\NotBlank]
+    #[Assert\NotBlank(message: 'Введите сумму.')]
     #[Assert\Regex(pattern: '/^\d+(?:[.,]\d{1,2})?$/', message: 'Укажите положительную сумму с точностью не более двух знаков.')]
     public ?string $targetAmount = null;
 
-    #[Assert\NotNull]
+    #[Assert\NotNull(message: 'Укажите дату.')]
     public ?\DateTimeImmutable $occurredAt;
 
-    #[Assert\Length(max: 1024)]
+    #[Assert\Length(max: 1024, maxMessage: 'Не больше {{ limit }} символов.')]
     public ?string $description = null;
 
-    #[Assert\NotBlank]
+    #[Assert\NotBlank(message: 'Нужен ключ повтора.')]
     #[Assert\Length(max: 128)]
     public string $idempotencyKey;
-
-    /** Токен версии при правке (CashTransfer::getVersionToken()); при создании не используется. */
-    public ?string $expectedVersion = null;
 
     public function __construct(string $idempotencyKey)
     {
@@ -54,7 +51,6 @@ final class CashTransferFormData
         $data->sourceAmount = $source->getAmount();
         $data->targetAmount = $target->getAmount();
         $data->description = $source->getDescription();
-        $data->expectedVersion = $transfer->getVersionToken();
 
         return $data;
     }

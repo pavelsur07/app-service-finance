@@ -6787,42 +6787,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashTransactionExportControllerTest.php
 
 		-
-			message: '#^Parameter \#1 \$companyId of class App\\Cash\\Application\\DTO\\CreateCashTransferCommand constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenter constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
-			message: '#^Parameter \#1 \$companyId of class App\\Company\\Entity\\FinancialResponsibilityCenterProject constructor expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
-			message: '#^Parameter \#1 \$user of method Symfony\\Bundle\\FrameworkBundle\\KernelBrowser\:\:loginUser\(\) expects Symfony\\Component\\Security\\Core\\User\\UserInterface, object given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
-			message: '#^Symfony\\Component\\DomCrawler\\Form does not accept string\|null\.$#'
-			identifier: offsetAssign.valueType
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
-			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
-			identifier: phpunit.assertCount
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
-
-		-
 			message: '#^Call to static method PHPUnit\\Framework\\Assert\:\:assertNotNull\(\) with string will always evaluate to true\.$#'
 			identifier: staticMethod.alreadyNarrowedType
 			count: 2

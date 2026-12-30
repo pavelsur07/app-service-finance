@@ -1543,14 +1543,23 @@ RefundPlReview строит проверяемый снимок пары, Decide
   same-currency перевод даёт нулевой net, а cross-currency перевод остаётся
   двумя независимыми движениями без пересчёта и смешанного итога. Soft-delete
   агрегата исключает из отчёта обе ноги.
-- UI агрегата расположен под `/finance/cash-transfers`: форма разрешает только
-  company-scoped активные fiat-счета, hidden UUIDv7 служит idempotency key, а
-  create/edit/delete/restore делегируют финансовую семантику в `CashFacade`.
-  Правка — `cash_transfer_edit` (`GET/POST /finance/cash-transfers/{id}/edit`,
-  `CashTransferEditController`): та же форма в режиме `edit` с hidden
-  `expectedVersion` вместо ключа повтора; удалённый перевод или перевод с
-  неактивным/крипто-счётом → redirect на show с flash,
-  конфликт версии и доменный отказ → 422 с ошибкой формы.
+- JSON API — `/api/cash/transfers` (маршруты `api_cash_transfer_*`): `GET /form`
+  (активные fiat-счета и дата), `GET /deleted?page=` (по 50), `GET /{id}` (в том
+  числе удалённый; `version`, `actions`, `edit_blocked_reason`), `POST` (201,
+  `{id}`), `PUT /{id}`, `DELETE /{id}`, `POST /{id}/restore` (204). Чтение —
+  `finance.read`, запись — `finance.write` и `X-CSRF-Token` (`cash_api`); чужой
+  или отсутствующий перевод — 404 `cash_transfer_not_found`. Поля проверяет
+  `CashTransferType`: 422 `validation_failed` с `fields`, доменный отказ — 422
+  `domain_rule_violated`.
+- Создание через API — `CreateCashTransferByKeyAction`: ключ повтора задаёт форма;
+  тот же ключ с теми же данными возвращает тот же перевод, с другими данными или
+  для удалённого перевода — 409 `cash_transfer_already_saved`. Правка передаёт
+  `version` (`getVersionToken()`), расхождение — 409 `cash_transfer_changed`.
+  Правка, удаление и восстановление делегируются в `CashFacade`.
+- UI — `/finance/cash-transfers/{new,deleted,{id},{id}/edit}`: GET-оболочки
+  React-острова `cash-transfer-pages` (`modules/cash/features/transfer`), HTML POST
+  нет. Удалённый перевод или перевод с неактивным/крипто-счётом с `/edit`
+  перенаправляется на просмотр, причину показывает карточка.
   Связанная нога ведёт на show агрегата и не предоставляет отдельные edit,
   split, delete, restore или bulk actions.
 - Read-only команда `app:cash:verify-transfers` обрабатывает детальную область
