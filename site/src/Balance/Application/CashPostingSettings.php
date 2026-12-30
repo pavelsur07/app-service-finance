@@ -12,20 +12,21 @@ use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Facade\BalanceFacade;
 use App\Balance\Security\BalanceAccess;
 use App\Cash\Facade\CashFacade;
+use App\Company\Facade\CounterpartyFacade;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
 /**
  * @phpstan-import-type BalanceSource from CashFacade
  *
- * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int}
+ * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>}
  * @phpstan-type Choices array{money:array<string,BalancePostingAccount>,counter:array<string,BalancePostingAccount>}
  */
 final readonly class CashPostingSettings
 {
     public const MONEY_ARTICLES = ['CASH_BANK', 'CASH_REGISTER', 'CASH_PAYMENT_SYSTEMS'];
 
-    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure)
+    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties)
     {
     }
 
@@ -68,9 +69,9 @@ final readonly class CashPostingSettings
     }
 
     /** @param array<string,string> $changes */
-    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, ?string $sourceId = null): void
+    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, ?string $sourceId = null, ?string $batch = null): void
     {
-        $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sourceId): void {
+        $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sourceId, $batch): void {
             $this->access->lockForMutation($companyId, $actor, 'manage');
             $book = $this->db->fetchAssociative('SELECT id,currency,start_date,initialized FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actor, 'manage');
@@ -82,6 +83,26 @@ final readonly class CashPostingSettings
                 throw new BalanceLedgerException('Настройки изменились. Обновите страницу.', 409);
             }
             $before = $settings;
+            if (null !== $batch && (null !== $settings['owner'] || null !== $enable)) {
+                throw new BalanceLedgerException('Остановите автоматическое проведение перед применением шаблона.');
+            }
+            if ('undo' === $batch) {
+                if (empty($settings['undo'])) {
+                    throw new BalanceLedgerException('Нет настроек для отмены.');
+                }
+                $changes = array_fill_keys($settings['undo'], '');
+            }
+            unset($settings['undo']);
+            if ('apply' === $batch) {
+                if ([] === $changes || array_intersect_key($changes, $settings['rules']) || in_array('', $changes, true)) {
+                    throw new BalanceLedgerException('Шаблон добавляет только новые назначения.');
+                }
+                $settings['undo'] = array_keys($changes);
+                $settings['presetVersion'] = CashPreset::VERSION;
+                $settings['presetKeys'] = array_merge($settings['presetKeys'] ?? [], array_keys($changes));
+            } elseif (isset($settings['presetKeys'])) {
+                $settings['presetKeys'] = array_values(array_diff($settings['presetKeys'], array_keys($changes)));
+            }
             if ([] !== $changes) {
                 $choices = $this->choices($companyId);
                 $allowed = [];
@@ -92,6 +113,22 @@ final readonly class CashPostingSettings
                                 $allowed[$key] = 'counter';
                             }
                         }
+                    }
+                }
+                if (null === $sourceId) {
+                    $categories = array_column($this->cash->postingCategories($companyId), null, 'id');
+                    foreach ($changes as $key => $value) {
+                        if (!preg_match('/^(?:category|party:([a-f0-9-]+)):(in|out):([a-f0-9-]+)$/D', $key, $parts) || !isset($categories[$parts[3]])) {
+                            continue;
+                        }
+                        $direction = $categories[$parts[3]]['direction'];
+                        if (null !== $direction && ('INFLOW' === $direction) !== ('in' === $parts[2])) {
+                            continue;
+                        }
+                        if ('' !== $parts[1] && !isset($this->parties->getLabelsByIds($companyId, [$parts[1]], true, true)[$parts[1]])) {
+                            continue;
+                        }
+                        $allowed[$key] = 'counter';
                     }
                 }
                 $accounts = null;
@@ -123,6 +160,9 @@ final readonly class CashPostingSettings
                     if (!isset($allowed[$key], $choices[$allowed[$key]][$value])) {
                         throw new BalanceLedgerException('Проверьте доступность статьи и счета в этой компании.');
                     }
+                    if (str_starts_with($key, 'category:') && in_array($choices['counter'][$value]->code, ['ACC_AR_WB', 'ACC_AR_OZON'], true)) {
+                        throw new BalanceLedgerException('Для выплаты площадки укажите контрагента или одну операцию.');
+                    }
                     $settings['rules'][$key] = $value;
                 }
                 $money = array_filter($settings['rules'], static fn (string $key): bool => str_starts_with($key, 'money:'), \ARRAY_FILTER_USE_KEY);
@@ -134,14 +174,14 @@ final readonly class CashPostingSettings
                 $settings['owner'] = $enable ? $actor : null;
             }
             ++$settings['revision'];
-            if ([] !== $changes) {
+            if ([] !== $changes && null === $batch) {
                 $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
             }
             $this->db->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
             $this->db->insert('balance_audit_events', [
                 'id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'object_type' => 'book', 'object_id' => $book['id'],
                 'author_id' => $actor, 'action' => 'cash_settings', 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-                'changes' => json_encode(['revision' => $settings['revision'], 'before' => ['owner' => $before['owner'], 'rules' => array_intersect_key($before['rules'], $changes)], 'after' => ['owner' => $settings['owner'], 'rules' => array_intersect_key($settings['rules'], $changes)]], \JSON_THROW_ON_ERROR),
+                'changes' => json_encode(['revision' => $settings['revision'], 'batch' => $batch, 'presetVersion' => $settings['presetVersion'] ?? null, 'before' => ['owner' => $before['owner'], 'rules' => array_intersect_key($before['rules'], $changes)], 'after' => ['owner' => $settings['owner'], 'rules' => array_intersect_key($settings['rules'], $changes)]], \JSON_THROW_ON_ERROR),
             ]);
         });
     }
