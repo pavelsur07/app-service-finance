@@ -78,14 +78,18 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
         return () => window.removeEventListener('beforeunload', warn);
     }, [idle]);
 
-    const merge = (response: Review, ids: string[]): void => setPatched((previous) => {
-        const base = now.current.data;
-        if (base === null || base.month !== response.month) {
-            return previous;
-        }
+    const merge = (response: Review, ids: string[]): void => {
+        // Месяц закрыли в другом окне: решать больше нечего на всей странице.
+        outdated.current ||= response.closed;
+        setPatched((previous) => {
+            const base = now.current.data;
+            if (base === null || base.month !== response.month) {
+                return previous;
+            }
 
-        return { base, view: mergeDecision(previous?.base === base ? previous.view : base, response, ids) };
-    });
+            return { base, view: mergeDecision(previous?.base === base ? previous.view : base, response, ids) };
+        });
+    };
 
     const decide = ({ key, month, ids, request }: Decision): void => {
         if (ids.some((id) => sent.current.has(id))) {
@@ -112,8 +116,6 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
                     onLost(text);
                 } else {
                     await apiFetch<Review>(operationUrl(month, key)).then((fresh) => {
-                        // Месяц закрыли в другом окне: решать больше нечего на всей странице.
-                        outdated.current ||= fresh.closed;
                         merge(fresh, ids);
                         if (fresh.items.length === 0) {
                             onLost(text);

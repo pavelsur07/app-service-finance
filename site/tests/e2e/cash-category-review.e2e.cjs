@@ -82,7 +82,7 @@ const API = '/api/cash/category-review';
   p.on('request', (r) => {
     const url = r.url();
     if (closedElsewhere && url.includes(API)) {
-      if (r.method() === 'GET') reply(r, 200, { ...REVIEW, month: openMonth, months: [{ key: openMonth, label: 'месяц' }], closed: true });
+      if (r.method() === 'GET' || closedElsewhere === 'accepted') reply(r, 200, { ...REVIEW, month: openMonth, months: [{ key: openMonth, label: 'месяц' }], closed: true });
       else reply(r, 422, { error: { code: 'domain_rule_violated', message: 'Месяц уже закрыт.' } });
     } else if (aiReady && r.method() === 'GET' && url.includes(API)) reply(r, 200, { ...REVIEW, month: openMonth, months: [{ key: openMonth, label: 'месяц' }], closed: false });
     else if (url.endsWith(`${API}/verdicts`)) {
@@ -116,6 +116,12 @@ const API = '/api/cash/category-review';
   const [alpha, beta] = COUNTERPARTIES.split(',').map((id) => ({ id }));
   const created = [];
   const others = new Map();
+  // Версия решения — из ответа на него же: чужое решение, принятое позже, уборка не отменит.
+  p.on('response', async (r) => {
+    if (r.url().endsWith(`${API}/verdicts`) && r.ok()) {
+      for (const item of (await r.json()).items) if (!created.includes(item.id)) others.set(item.id, item.undo_version);
+    }
+  });
   /** Убирает следы сценария и после сбоя: порог, свои операции, свои решения по чужим (по версии своего решения). */
   const cleanUp = async () => {
     onVerdict = null;
@@ -136,10 +142,16 @@ const API = '/api/cash/category-review';
     return id;
   };
   const groupIds = [];
-  for (let n = 1; n <= 3; n += 1) groupIds.push(await create(n, { counterparty_id: alpha.id }));
   const plain = [];
-  for (let n = 4; n <= 7; n += 1) plain.push(await create(n, {}));
-  const withArticle = await create(8, { counterparty_id: beta.id, cashflow_category_id: first.id });
+  let withArticle = '';
+  try {
+    for (let n = 1; n <= 3; n += 1) groupIds.push(await create(n, { counterparty_id: alpha.id }));
+    for (let n = 4; n <= 7; n += 1) plain.push(await create(n, {}));
+    withArticle = await create(8, { counterparty_id: beta.id, cashflow_category_id: first.id });
+  } catch (e) {
+    await cleanUp();
+    throw e;
+  }
 
   await open();
   await shot('r01-list.png');
@@ -248,7 +260,6 @@ const API = '/api/cash/category-review';
         else await press(row(r.id), 'Верно');
       }
       await p.waitForFunction((id) => document.getElementById(`tx-${id}`) === null, {}, rows[rows.length - 1].id);
-      for (const r of rows.filter(({ id }) => !created.includes(id))) others.set(r.id, (await api('GET', `${API}?month=${month}&operation=${r.id}`)).items[0].undo_version);
     }
     await p.waitForSelector('.vf-review-empty');
     await shot('r05-done.png');
@@ -291,6 +302,15 @@ const API = '/api/cash/category-review';
     await p.waitForSelector('.alert');
     aiReady = false;
     return (await $text('.alert')).includes('Запрос принят') || (await $text('.alert'));
+  });
+
+  await t('месяц закрыли сразу после решения: принятый ответ тоже перечитывает список', async () => {
+    await open('?show=all');
+    closedElsewhere = 'accepted';
+    await press('.vf-review-row--decided', 'Отменить');
+    await p.waitForSelector('.vf-review-empty');
+    closedElsewhere = false;
+    return (await $text('.vf-review-empty')).includes('проверен') || (await $text('.vf-review-empty'));
   });
 
   await t('месяц закрыли в другом окне: после отказа список перечитан', async () => {

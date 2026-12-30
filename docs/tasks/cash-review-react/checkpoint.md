@@ -4,4 +4,4 @@
 **Task base commit:** 3a6ed1285
 
 ### Exact next action
-- Гейты, внутреннее и внешнее ревью, Ready
+- Ждать «merge and deploy #3388»

@@ -97,7 +97,7 @@ export function ReviewPage({ csrfToken, canWrite, categories }: ReviewPageProps)
                     onDecide={(key, group, categoryId) => decide({ key, month: data.month, ids: group.operations.map(({ id }) => id), request: () => api.decide(data.month, group.operations, categoryId) })}
                 />
             )}
-            {data.items.length === 0 ? <Empty view={data} /> : (
+            {data.items.length === 0 ? <Empty view={data} canWrite={canWrite} /> : (
                 <ReviewTable
                     view={data}
                     showAll={showAll}
@@ -142,12 +142,12 @@ export function ReviewPage({ csrfToken, canWrite, categories }: ReviewPageProps)
     );
 }
 
-function Empty({ view }: { view: Review }): JSX.Element {
+function Empty({ view, canWrite }: { view: Review; canWrite: boolean }): JSX.Element {
     const month = view.months.find(({ key }) => key === view.month)?.label ?? '';
     const [title, hint] = view.closed
         ? [`${capitalize(month)} проверен`, 'Изменения после закрытия попадут в следующую проверку.']
         : progressOf(view).total > 0
-            ? ['Всё решено', 'Осталось нажать «Закрыть проверку».']
+            ? ['Всё решено', canWrite ? 'Осталось нажать «Закрыть проверку».' : 'Проверку ещё не закрыли.']
             : ['Проверять нечего', 'За месяц нет операций для проверки.'];
 
     return <div className="vf-ops-empty vf-review-empty"><div className="vf-ops-empty__title">{title}</div><div className="vf-ops-empty__hint">{hint}</div></div>;
