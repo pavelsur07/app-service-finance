@@ -13,7 +13,6 @@ use App\Company\Entity\Company;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
-use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -46,6 +45,7 @@ final class CashTransferType extends AbstractType
             'choice_value' => 'id',
             'choice_attr' => static fn (MoneyAccount $account): array => ['data-currency' => $account->getCurrency()],
             'placeholder' => 'Выберите счёт',
+            'invalid_message' => 'Счёт недоступен для перевода: выберите другой.',
         ];
         $amountOptions = [
             'attr' => [
@@ -60,6 +60,7 @@ final class CashTransferType extends AbstractType
             ->add('occurredAt', DateType::class, [
                 'widget' => 'single_text',
                 'label' => 'Дата перевода',
+                'invalid_message' => 'Укажите дату.',
             ])
             ->add('sourceAccount', ChoiceType::class, $accountOptions + ['label' => 'Счёт списания'])
             ->add('sourceAmount', TextType::class, $amountOptions + ['label' => 'Сумма списания'])
@@ -69,15 +70,11 @@ final class CashTransferType extends AbstractType
                 'required' => false,
                 'label' => 'Примечание',
             ]);
-
-        // Правка: вместо ключа повтора — токен версии для защиты от потерянной правки.
-        $builder->add($options['edit'] ? 'expectedVersion' : 'idempotencyKey', HiddenType::class);
     }
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['data_class' => CashTransferFormData::class, 'edit' => false]);
-        $resolver->setAllowedTypes('edit', 'bool');
+        $resolver->setDefaults(['data_class' => CashTransferFormData::class]);
         $resolver->setRequired('company');
         $resolver->setAllowedTypes('company', Company::class);
     }

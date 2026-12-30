@@ -1,0 +1,31 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cash_transfer_pages') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cash_transfer_pages') }}
+{% endblock %}
+
+{% block breadcrumbs %}
+    {% if crumb is not null %}
+        {% include 'partials/_breadcrumbs.html.twig' with {
+            breadcrumbs: [
+                {label: 'Деньги'},
+                {label: 'Операции ДДС', path: 'cash_transaction_index'},
+                {label: crumb}
+            ]
+        } %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова переводов между счетами: страница — data-page, данные — /api/cash/transfers
+   (assets/react/modules/cash/features/transfer). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
+{% set islandProps = props|merge({csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')}) %}
+<div data-island="cash-transfer-pages" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
+{% endblock %}

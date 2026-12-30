@@ -1389,6 +1389,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transfers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Перевод между счетами */
+        get: operations["get_api_cash_transfer_card"];
+        /** Изменить перевод */
+        put: operations["put_api_cash_transfer_update"];
+        post?: never;
+        /** Удалить перевод */
+        delete: operations["delete_api_cash_transfer_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Создать перевод */
+        post: operations["post_api_cash_transfer_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transfers/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Удалённые переводы */
+        get: operations["get_api_cash_transfer_deleted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transfers/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Счета формы перевода */
+        get: operations["get_api_cash_transfer_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transfers/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Восстановить перевод */
+        post: operations["post_api_cash_transfer_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/partners/cash/{companyId}/{scopeId}": {
         parameters: {
             query?: never;
@@ -3975,6 +4062,32 @@ export interface components {
         CashTransactionSplitsInput: {
             /** @default [] */
             rows: components["schemas"]["CashTransactionSplitInput"][];
+        };
+        CashTransferFormRequest: {
+            /** Format: date */
+            occurred_at: string;
+            /** Format: uuid */
+            source_account_id: string;
+            /**
+             * @description Больше нуля, до двух знаков
+             * @example 9500.25
+             */
+            source_amount: string;
+            /** Format: uuid */
+            target_account_id: string;
+            /**
+             * @description В одной валюте равна сумме списания
+             * @example 100.00
+             */
+            target_amount: string;
+            description: string | null;
+            /**
+             * Format: uuid
+             * @description Создание: обязательный UUIDv7, один на открытую форму; правка: null
+             */
+            idempotency_key: string | null;
+            /** @description Правка: обязательная версия из карточки; создание: null */
+            version: string | null;
         };
         SetChargeTypeActiveRequest: {
             active: boolean;
@@ -6677,6 +6790,93 @@ export interface components {
             }[];
             page: number;
             has_more: boolean;
+        };
+        CashTransferLeg: {
+            /**
+             * Format: uuid
+             * @description Операция ДДС
+             */
+            transaction_id: string;
+            account: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /**
+             * @description Без знака, decimal-строка
+             * @example 9500.25
+             */
+            amount: string;
+            /** @example RUB */
+            currency: string;
+            /** @description Техническая статья: группа, статья */
+            category: string[];
+        };
+        CashTransferCardResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @description Передаётся в правку: защита от потерянных чужих изменений */
+            version: string;
+            /** Format: date */
+            occurred_at: string;
+            source: components["schemas"]["CashTransferLeg"];
+            target: components["schemas"]["CashTransferLeg"];
+            /** @description Курс из фактических сумм; null — одна валюта */
+            rate: {
+                /** @example RUB */
+                base: string;
+                /** @example USD */
+                quote: string;
+                /** @example 0.010526038788452935 */
+                value: string;
+            } | null;
+            description: string | null;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** @description Почему перевод нельзя изменить; null — можно */
+            edit_blocked_reason: string | null;
+            actions: {
+                edit: boolean;
+                delete: boolean;
+                restore: boolean;
+            };
+        };
+        CashTransferSide: {
+            account: string;
+            /**
+             * @description Без знака, decimal-строка
+             * @example 9500.25
+             */
+            amount: string;
+            /** @example RUB */
+            currency: string;
+        };
+        CashDeletedTransferListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                deleted_at: string | null;
+                /** Format: date */
+                occurred_at: string;
+                source: components["schemas"]["CashTransferSide"];
+                target: components["schemas"]["CashTransferSide"];
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashTransferFormResponse: {
+            /** Format: date */
+            default_date: string;
+            /** @description Активные счета, кроме криптокошельков */
+            accounts: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @example RUB */
+                currency: string;
+            }[];
         };
         ChargeTypeRowResponse: {
             /** Format: uuid */
@@ -11772,6 +11972,287 @@ export interface operations {
                 content?: never;
             };
             /** @description validation_failed — ошибки строк в fields (rows[0].amount); domain_rule_violated — суммы не сходятся, статья недоступна или повторяется, документы ОПиУ, перевод, удалённая операция, закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transfer_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Перевод */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransferCardResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого перевода у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_transfer_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransferFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён; повтор той же правки ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого перевода у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_transfer_changed — перевод изменили после открытия формы */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields; domain_rule_violated — удалённый перевод, счета, суммы, валюты, закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_cash_transfer_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого перевода у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — уже удалён, закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transfer_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransferFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан (или уже был создан этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_transfer_already_saved — перевод с этим ключом записан с другими данными или удалён */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields (occurredAt, sourceAccount, sourceAmount, targetAccount, targetAmount, description, idempotencyKey); domain_rule_violated — нет ключа повтора, счета, суммы, валюты, закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transfer_deleted: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница по 50 строк, новые — первыми */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashDeletedTransferListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный номер страницы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transfer_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счета и дата по умолчанию */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransferFormResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transfer_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого перевода у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — не удалён, закрытый период */
             422: {
                 headers: {
                     [name: string]: unknown;
