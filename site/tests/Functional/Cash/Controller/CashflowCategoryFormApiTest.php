@@ -175,6 +175,7 @@ final class CashflowCategoryFormApiTest extends WebTestCaseBase
         foreach (['name', 'sort'] as $field) {
             self::assertArrayHasKey($field, $this->fails($client, 422, 'validation_failed', 'PUT', $url, $this->body([$field => null]))['fields']);
         }
+        $this->fails($client, 422, 'domain_rule_violated', 'PUT', $url, $this->body(['id' => Uuid::uuid7()->toString()]));
         $error = $this->fails($client, 422, 'validation_failed', 'PUT', $url, $this->body(['parentId' => $child->getId()]));
         self::assertArrayHasKey('parent', $error['fields']);
 
