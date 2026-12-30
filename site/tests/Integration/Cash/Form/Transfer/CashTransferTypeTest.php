@@ -82,7 +82,6 @@ final class CashTransferTypeTest extends IntegrationTestCase
             'targetAccount' => $usdAccount->getId(),
             'targetAmount' => '100.00',
             'description' => 'Покупка валюты',
-            'idempotencyKey' => 'transfer-form-key',
         ]);
 
         self::assertTrue($form->isValid(), (string) $form->getErrors(true));
@@ -125,7 +124,6 @@ final class CashTransferTypeTest extends IntegrationTestCase
             'sourceAmount' => '1.00',
             'targetAccount' => $foreignAccount->getId(),
             'targetAmount' => '1.00',
-            'idempotencyKey' => 'transfer-form-scope',
         ]);
 
         self::assertFalse($form->isValid());
@@ -163,7 +161,6 @@ final class CashTransferTypeTest extends IntegrationTestCase
             'sourceAmount' => '1.00',
             'targetAccount' => $target->getId(),
             'targetAmount' => '1.00',
-            'idempotencyKey' => 'transfer-form-date',
         ]);
 
         self::assertFalse($form->isValid());

@@ -1,4 +1,4 @@
-// Браузерный тест общих поведений легаси-форм: data-autosubmit, data-busy-submit, подпись валюты.
+// Браузерный тест общих поведений легаси-форм: data-autosubmit, data-busy-submit.
 // Запуск из site/ (Chrome в контейнере, node на хосте не нужен):
 //   docker run --rm -e NODE_PATH=/usr/src/app/node_modules -v $PWD:/site -w /site \
 //     --entrypoint node zenika/alpine-chrome:with-puppeteer tests/e2e/legacy-forms.e2e.cjs
@@ -72,12 +72,6 @@ const server = http.createServer((req, res) => {
     const flags = await prevented();
     const busy = ids.map((id, i) => (id === 'busy' ? flags[i] : null)).filter((f) => f !== null);
     return busy.join() === 'false,true' || `${ids.join()} / ${flags.join()}`;
-  });
-  await t('currency output follows the select', async () => {
-    const initial = await p.$eval('[data-currency-output]', (n) => n.value);
-    await p.select('[data-currency-select]', 'a');
-    const next = await p.$eval('[data-currency-output]', (n) => n.value);
-    return (initial === 'USD' && next === 'RUB') || `${initial}/${next}`;
   });
   await t('no page errors', async () => errs.length === 0 || errs.join('; '));
 

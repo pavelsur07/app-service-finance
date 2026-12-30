@@ -12,6 +12,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
+/** Просмотр перевода — оболочка острова cash-transfer-pages, данные — /api/cash/transfers/{id}. */
 #[IsGranted('ROLE_USER')]
 #[Route('/finance/cash-transfers')]
 final class CashTransferShowController extends AbstractController
@@ -25,8 +26,10 @@ final class CashTransferShowController extends AbstractController
     #[Route('/{id}', name: 'cash_transfer_show', requirements: ['id' => Requirement::UUID], methods: ['GET'])]
     public function __invoke(string $id): Response
     {
-        $transfer = $this->repository->findOneDetailedByIdAndCompanyId($id, (string) $this->companyService->getActiveCompany()->getId()) ?? throw $this->createNotFoundException();
+        if (null === $this->repository->findOneByIdAndCompanyId($id, (string) $this->companyService->getActiveCompany()->getId())) {
+            throw $this->createNotFoundException();
+        }
 
-        return $this->render('cash/transfer/show.html.twig', ['transfer' => $transfer]);
+        return $this->render('cash/transfer/page.html.twig', ['page' => 'show', 'title' => 'Перевод между счетами', 'crumb' => 'Перевод', 'props' => ['id' => $id]]);
     }
 }

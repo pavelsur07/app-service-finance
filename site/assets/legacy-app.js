@@ -29,7 +29,6 @@ import './busy_submit.js';
 import { showFlashToasts } from './flash_toasts.js';
 import { initDdsTreePickers, observeDdsTreePickers } from './dds_tree_picker.js';
 import { initSettlementUi } from './pages/settlement.js';
-import { initCashTransfer } from './pages/cash_transfer.js';
 import { initMoneyAccountForm } from './pages/money_account.js';
 import { initPlCategoryEdit } from './pages/pl_category_edit.js';
 import { initProductImportStatus } from './pages/product_import_status.js';
@@ -79,7 +78,6 @@ const initDds = () => {
   initDdsTreePickers();
   observeDdsTreePickers();
   initSettlementUi();
-  initCashTransfer();
   initMoneyAccountForm();
   initPlCategoryEdit();
   initProductImportStatus();
