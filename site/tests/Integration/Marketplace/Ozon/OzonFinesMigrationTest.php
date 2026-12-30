@@ -23,7 +23,7 @@ use Ramsey\Uuid\Uuid;
 
 final class OzonFinesMigrationTest extends IntegrationTestCase
 {
-    public function testTransfersOnlyLinkedFinesIncludingStornoAndKeepsHistoricalTotals(): void
+    public function testTransfersPostedFinesDespiteUnlinkedCostsAndKeepsHistoricalTotals(): void
     {
         $owner = UserBuilder::aUser()->build();
         $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
@@ -69,6 +69,11 @@ final class OzonFinesMigrationTest extends IntegrationTestCase
         $migration->up(new Schema());
         $this->runMigration($migration);
         self::assertSame($old->getId(), $db->fetchOne('SELECT pl_category_id FROM marketplace_cost_pl_mappings WHERE company_id = ?', [$companyId]));
+        // При повторной загрузке дня связь с проводкой может исчезнуть частично или полностью.
+        $db->executeStatement("UPDATE marketplace_costs SET amount = 70 WHERE company_id = ? AND cost_date = '2026-11-30' AND operation_type = 'charge'", [$companyId]);
+        $db->executeStatement("INSERT INTO marketplace_costs (id,company_id,category_id,marketplace,amount,cost_date,operation_type,created_at,updated_at,external_id)
+            VALUES (gen_random_uuid(),?,?,'ozon',30,'2026-11-30','charge',now(),now(),gen_random_uuid())", [$companyId, $cost->getId()]);
+        $db->executeStatement("UPDATE marketplace_costs SET document_id = NULL WHERE company_id = ? AND cost_date = '2026-12-31'", [$companyId]);
         // Две одинаковые проводки не позволяют определить, какую из них создало закрытие.
         $db->beginTransaction();
         try {

@@ -21,7 +21,6 @@ final class Version20261230120000 extends AbstractMigration
             DECLARE
                 tenant record;
                 line record;
-                posting record;
                 period_key text;
                 codes text[] := ARRAY[
                     'ozon_penalty_undeliverable', 'ozon_fines_prohibited_products', 'ozon_fines_shipment_delay',
@@ -52,6 +51,9 @@ final class Version20261230120000 extends AbstractMigration
                     PERFORM pg_advisory_xact_lock(hashtextextended('mpp_rule:' || tenant.cid, 0));
                     FOREACH period_key IN ARRAY ARRAY['2026-11', '2026-12'] LOOP
                         PERFORM pg_advisory_xact_lock(hashtext('marketplace_month_close:' || tenant.cid || ':ozon:' || period_key));
+                    END LOOP;
+                    PERFORM pg_advisory_xact_lock(hashtext('pl_register'), hashtext(tenant.cid::text));
+                    FOREACH period_key IN ARRAY ARRAY['2026-11', '2026-12'] LOOP
                         PERFORM pg_advisory_xact_lock(hashtext('pl_monthly_snapshot'), hashtext(tenant.cid || ':' || period_key));
                     END LOOP;
 
@@ -61,48 +63,49 @@ final class Version20261230120000 extends AbstractMigration
                         AND channel = 'ozon' AND origin = 'custom')
                     ON CONFLICT (company_id, kind, channel, source_type, valid_from) DO NOTHING;
 
-                    -- Группировка закрытия: документ × категория × знак. Суммы и текст сверяем вместе.
+                    -- Повторная загрузка дня может снять document_id у части затрат.
+                    -- Переносим сумму проведённой операции, не пересчитывая исходный документ.
                     FOR line IN
-                        SELECT c.document_id, d.date::date AS day, k.name ||
-                            CASE WHEN c.operation_type = 'storno' THEN ' [сторно]' ELSE '' END AS label,
-                            sum(abs(c.amount)) * CASE WHEN c.operation_type = 'storno' THEN -1 ELSE 1 END AS delta
-                        FROM marketplace_costs c
-                        JOIN marketplace_cost_categories k ON k.company_id = c.company_id AND k.id = c.category_id
-                        JOIN marketplace_cost_pl_mappings m ON m.company_id = c.company_id AND m.cost_category_id = k.id
-                        JOIN documents d ON d.company_id = c.company_id AND d.id = c.document_id
-                        WHERE c.company_id = tenant.cid AND c.marketplace = 'ozon' AND k.marketplace = 'ozon'
-                          AND k.code = ANY(codes) AND m.include_in_pl AND m.is_negative AND m.pl_category_id = tenant.old_id
-                          AND c.cost_date >= DATE '2026-11-01' AND c.cost_date < DATE '2027-01-01'
-                          AND d.date >= DATE '2026-11-01' AND d.date < DATE '2027-01-01'
-                          AND d.source = 'marketplace_ozon' AND d.stream = 'costs' AND d.type = 'marketplace_pl'
-                          AND d.status = 'ACTIVE' AND d.deleted_at IS NULL
-                        GROUP BY c.document_id, d.date, k.id, k.name, c.operation_type
-                        HAVING sum(abs(c.amount)) > 0
-                        ORDER BY d.date, c.document_id, k.id, c.operation_type
+                        WITH postings AS MATERIALIZED (
+                            SELECT o.id, d.id AS doc, d.date::date AS day, -o.amount AS delta,
+                                   coalesce(o.project_direction_id, d.project_direction_id) AS project,
+                                   coalesce(o.responsibility_center_id, d.responsibility_center_id) AS center,
+                                   regexp_replace(o.comment, '^\[Оперативное закрытие [0-9.]+ [0-9:]+\] ', '') AS label
+                            FROM documents d JOIN document_operations o ON o.document_id = d.id
+                            WHERE d.company_id = tenant.cid AND o.category_id = tenant.old_id
+                              AND d.date >= DATE '2026-11-01' AND d.date < DATE '2027-01-01'
+                              AND d.source = 'marketplace_ozon' AND d.stream = 'costs' AND d.type = 'marketplace_pl'
+                              AND d.status = 'ACTIVE' AND d.deleted_at IS NULL
+                            FOR UPDATE OF d, o
+                        ), candidates AS (
+                            SELECT p.id, p.day, p.delta, p.project, p.center, k.code,
+                                   count(*) OVER (PARTITION BY p.doc, p.label) AS matches
+                            FROM postings p
+                            JOIN marketplace_cost_categories k ON k.company_id = tenant.cid AND k.marketplace = 'ozon'
+                              AND p.label IN (k.name, k.name || ' [сторно]')
+                        )
+                        SELECT id, day, delta, project, center, matches FROM candidates
+                        WHERE code = ANY(codes)
+                        ORDER BY day, id
                     LOOP
+                        IF line.matches <> 1 THEN
+                            RAISE EXCEPTION 'Ambiguous Ozon fine posting' USING ERRCODE = 'P0003';
+                        END IF;
                         IF line.day <= tenant.finance_lock_before THEN
                             RAISE EXCEPTION 'Ozon fines period is locked';
                         END IF;
-                        SELECT o.id, coalesce(o.project_direction_id, d.project_direction_id) AS project,
-                               coalesce(o.responsibility_center_id, d.responsibility_center_id) AS center
-                        INTO STRICT posting
-                        FROM document_operations o JOIN documents d ON d.id = o.document_id
-                        WHERE d.company_id = tenant.cid AND d.id = line.document_id AND o.category_id = tenant.old_id
-                          AND o.amount = -line.delta
-                          AND regexp_replace(o.comment, '^\[Оперативное закрытие [0-9.]+ [0-9:]+\] ', '') = line.label
-                        FOR UPDATE OF o, d;
 
-                        UPDATE document_operations SET category_id = tenant.new_id WHERE id = posting.id;
+                        UPDATE document_operations SET category_id = tenant.new_id WHERE id = line.id;
                         UPDATE pl_daily_totals SET amount_expense = amount_expense - line.delta, updated_at = now()
                         WHERE company_id = tenant.cid AND pl_category_id = tenant.old_id AND date = line.day
-                          AND project_direction_id = posting.project AND responsibility_center_id IS NOT DISTINCT FROM posting.center;
+                          AND project_direction_id = line.project AND responsibility_center_id IS NOT DISTINCT FROM line.center;
                         IF NOT FOUND THEN
                             RAISE EXCEPTION 'Missing Ozon fines register row';
                         END IF;
                         INSERT INTO pl_daily_totals (id, company_id, pl_category_id, date, project_direction_id,
                             responsibility_center_id, amount_income, amount_expense, created_at, updated_at)
-                        VALUES (gen_random_uuid(), tenant.cid, tenant.new_id, line.day, posting.project,
-                            posting.center, 0, line.delta, now(), now())
+                        VALUES (gen_random_uuid(), tenant.cid, tenant.new_id, line.day, line.project,
+                            line.center, 0, line.delta, now(), now())
                         ON CONFLICT (company_id, pl_category_id, date, project_direction_id,
                             (coalesce(responsibility_center_id, '00000000-0000-0000-0000-000000000000'::uuid)))
                         WHERE pl_category_id IS NOT NULL DO UPDATE
