@@ -50,6 +50,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $state = json_decode($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]), true);
         self::assertSame($wb, $state['rules']['party:'.$party->getId().':in:'.$category->getId()]);
         self::assertCount(1, $state['rules']);
+        $ozon = $this->em()->getConnection()->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_AR_OZON'", [$id]);
+        $client->submitForm('Сохранить', ['account' => $ozon]);
+        $client->followRedirect();
+        $changed = json_decode($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]), true);
+        self::assertSame($ozon, $changed['rules']['party:'.$party->getId().':in:'.$category->getId()]);
     }
 
     public function testOwnerPreviewsAppliesAndUndoesQuickSetup(): void

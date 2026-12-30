@@ -67,7 +67,7 @@ final readonly class CashPresetAction
         $start = LedgerAmount::date($book['start_date']);
         $accounts = array_column($this->cash->listMoneyAccounts($companyId, false, $currency), null, 'id');
         foreach ($this->cash->getReportOpeningBalances($companyId, $start, $currency) as $opening) {
-            if ($accounts[$opening->accountId]->openingBalanceDate > $start) {
+            if ($accounts[$opening->accountId]->openingBalanceDate->format('Y-m-d') > $book['start_date']) {
                 continue;
             }
             $id = $rules['money:'.$opening->accountId] ?? '';

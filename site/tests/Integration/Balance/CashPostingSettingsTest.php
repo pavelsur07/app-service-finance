@@ -95,6 +95,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
         $typed->setName('Вклад')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('FIN_IN_OWNER_CONTRIBUTION');
         $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('123.45')->withDirection(CashDirection::INFLOW)->withCashflowCategory($typed)->build();
+        $tx->getMoneyAccount()->setOpeningBalanceDate(new \DateTimeImmutable('2024-01-01', new \DateTimeZone('UTC')))->setOpeningBalance('17.00');
         foreach ([$typed, $tx->getMoneyAccount(), $tx] as $entity) {
             $this->em->persist($entity);
         }
@@ -104,6 +105,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
         $changes = $catalog->build($this->id)['suggestions'];
         $preview = $action->preview($this->id, $changes);
+        self::assertCount(1, $preview['openings']);
         self::assertSame('123.45', $preview['inflow']);
         self::assertSame(1, $preview['ready']);
         self::assertSame(0, $this->settings->read($this->id)['revision']);

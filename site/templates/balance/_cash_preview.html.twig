@@ -2,19 +2,19 @@
     <div class="card-body">
         <h2 class="h3">Предпросмотр · Без записи</h2>
         <p>Рассчитано {{ preview.ready }} · Из них переводов {{ preview.transfers }} · На разборе {{ preview.missing }} · Уже проведено {{ preview.posted }}</p>
-        <p>Поступления {{ preview.inflow }} {{ currency }} · Выплаты {{ preview.outflow }} {{ currency }}. Переводы в эти суммы не входят.</p>
+        <p>Поступления {{ preview.inflow|vf_money(vf_currency_digits(currency), currency) }} · Выплаты {{ preview.outflow|vf_money(vf_currency_digits(currency), currency) }}. Переводы в эти суммы не входят.</p>
         {% if preview.openings %}
             <div class="alert alert-warning d-block">Проверьте начальные остатки
-                {% for row in preview.openings %}<div>{{ row.name }} · ДДС {{ row.cash }} · Баланс {{ row.book ?? 'нет связи' }}</div>{% endfor %}
+                {% for row in preview.openings %}<div>{{ row.name }} · ДДС {{ row.cash|vf_money(vf_currency_digits(currency), currency) }} · Баланс {{ row.book is null ? 'нет связи' : row.book|vf_money(vf_currency_digits(currency), currency) }}</div>{% endfor %}
             </div>
         {% endif %}
         {% if preview.effects %}
             <div class="table-responsive">
                 <table class="table">
-                    <thead><tr><th>Счёт</th><th>Сейчас</th><th>Изменение</th><th>Прогноз, {{ currency }}</th></tr></thead>
+                    <thead><tr><th>Счёт</th><th>Сейчас</th><th>Изменение</th><th>Прогноз</th></tr></thead>
                     <tbody>
                     {% for row in preview.effects %}
-                        <tr><th>{{ row.label }}{% if row.negative %}<small class="text-danger d-block">Возможен минус</small>{% endif %}</th><td>{{ row.before }}</td><td>{{ row.delta }}</td><td>{{ row.after }}</td></tr>
+                        <tr><th>{{ row.label }}{% if row.negative %}<small class="text-danger d-block">Возможен минус</small>{% endif %}</th><td>{{ row.before|vf_money(vf_currency_digits(currency), currency) }}</td><td>{{ row.delta|vf_money(vf_currency_digits(currency), currency) }}</td><td>{{ row.after|vf_money(vf_currency_digits(currency), currency) }}</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>

@@ -18,7 +18,7 @@
                 {% endfor %}
             </select>
         </label>
-        <button class="btn btn-outline-primary" name="action" value="rule">Сохранить</button>
+        <button class="btn btn-outline-primary" name="action" value="{{ source ? 'rule' : 'catalog' }}">Сохранить</button>
     </form>
 {% endmacro %}
 {% block balance_content %}
@@ -158,7 +158,7 @@
         <p>Нет действующих операций за выбранный период.</p>
     {% endfor %}
     <div class="btn-list mt-3">
-        {% if sourceId %}<a href="{{ path('balance_cash') }}">Все операции</a>{% endif %}
+        {% if sourceId %}<a href="{{ path('balance_cash', {mode: 'advanced'}) }}">Все операции</a>{% endif %}
         {% if page > 1 %}<a class="btn" href="{{ path('balance_cash', {mode: 'advanced', page: page - 1}) }}">Назад</a>{% endif %}
         {% if more %}<a class="btn" href="{{ path('balance_cash', {mode: 'advanced', page: page + 1}) }}">Далее</a>{% endif %}
     </div>
