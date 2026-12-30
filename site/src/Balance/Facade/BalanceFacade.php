@@ -127,6 +127,24 @@ final readonly class BalanceFacade
         return $result;
     }
 
+    public function cashStatus(string $companyId, string $sourceId, string $actorId): ?string
+    {
+        try {
+            $this->access->require($companyId, $actorId, 'manage');
+        } catch (\Symfony\Component\Security\Core\Exception\AccessDeniedException) {
+            return null;
+        }
+        $state = $this->ledgerQuery->cashStates($companyId, [$sourceId])[$sourceId] ?? null;
+
+        return match (true) {
+            null === $state => 'Нет проводки',
+            null !== $state['due'] => 'Ожидает обработки',
+            null !== $state['failure'] => 'Требует разбора',
+            null !== $state['document_id'] => 'Проведено',
+            default => 'Нет проводки',
+        };
+    }
+
     public function getBookStatus(string $companyId): BalanceBookStatus
     {
         $book = $this->ledgerQuery->book($companyId);

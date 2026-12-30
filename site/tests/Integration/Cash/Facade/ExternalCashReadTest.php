@@ -8,6 +8,7 @@ use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
+use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
@@ -21,6 +22,72 @@ use Ramsey\Uuid\Uuid;
 
 final class ExternalCashReadTest extends IntegrationTestCase
 {
+    public function testBalanceSourcesPreserveSplitsAndCollapseTransfersWithinCompanyAndDates(): void
+    {
+        $company = $this->company(1);
+        $other = $this->company(2);
+        $bank = $this->account($company, 'Банк', 'RUB');
+        $reserve = $this->account($company, 'Резерв', 'RUB');
+        $first = $this->category($company, 'Первая');
+        $second = $this->category($company, 'Вторая');
+        $from = '2026-10-01';
+        $to = '2026-10-03';
+        $split = $this->transaction($company, $bank, $from, '90.01');
+        $split->replaceSplits([
+            new CashTransactionSplit($split, $first, '80.01', CashTransactionSplitSource::MANUAL),
+            new CashTransactionSplit($split, $second, '10.00', CashTransactionSplitSource::MANUAL),
+        ]);
+        $orphan = $this->transaction($company, $bank, '2026-10-02', '11.00')->setIsTransfer(true);
+        $source = $this->transaction($company, $bank, $to, '50.00')->setIsTransfer(true);
+        $target = $this->transaction($company, $reserve, $to, '50.00')->setIsTransfer(true)->setDirection(CashDirection::INFLOW);
+        $transfer = new CashTransfer(Uuid::uuid7()->toString(), $company, $source, $target, 'transfer');
+        $this->em->persist($transfer);
+        $this->transaction($company, $bank, '2026-09-30', '12.00');
+        $this->transaction($company, $bank, '2026-10-04', '14.00');
+        $this->transaction($company, $bank, $from, '13.00')->markDeleted(null);
+        $this->transaction($other, $this->account($other, 'Чужой', 'RUB'), $from, '15.00');
+        $this->em->flush();
+
+        $cash = self::getContainer()->get(CashFacade::class);
+        $companyId = (string) $company->getId();
+        $rows = $cash->balanceSources($companyId, $from, $to);
+        self::assertSame([$split->getId(), $orphan->getId(), $transfer->getId()], array_column($rows, 'id'));
+        self::assertSame([
+            ['categoryId' => $first->getId(), 'amount' => '80.01'],
+            ['categoryId' => $second->getId(), 'amount' => '10.00'],
+        ], $rows[0]['parts']);
+        self::assertNull($rows[0]['issue']);
+        self::assertSame([$rows[0]], $cash->balanceSources($companyId, $from, $to, (string) $split->getId()));
+        self::assertNotNull($rows[1]['issue']);
+        self::assertNull($rows[2]['issue']);
+        self::assertSame($source->getId(), $rows[2]['transactionId']);
+        self::assertSame($target->getId(), $rows[2]['targetTransactionId']);
+        self::assertSame($reserve->getId(), $rows[2]['targetId']);
+        self::assertSame([$rows[2]], $cash->balanceSources($companyId, $to, $to, $transfer->getId()));
+        self::assertSame([], $cash->balanceSources((string) $other->getId(), $from, $to, $transfer->getId()));
+    }
+
+    public function testBalanceSourcesIdentifyForeignExchangeAndUnclassifiedReceipts(): void
+    {
+        $company = $this->company(1);
+        $rub = $this->account($company, 'Банк', 'RUB');
+        $usd = $this->account($company, 'Валютный', 'USD');
+        $date = '2026-10-01';
+        $source = $this->transaction($company, $rub, $date, '9500.00')->setIsTransfer(true);
+        $target = $this->transaction($company, $usd, $date, '100.00')->setIsTransfer(true)->setDirection(CashDirection::INFLOW);
+        $transfer = new CashTransfer(Uuid::uuid7()->toString(), $company, $source, $target, 'fx', '0.0105', 'RUB', 'USD', $source->getOccurredAt(), CashTransfer::RATE_SOURCE_MANUAL_EFFECTIVE);
+        $this->em->persist($transfer);
+        $receipt = $this->transaction($company, $rub, $date, '2.01')->setDirection(CashDirection::INFLOW);
+        $this->em->flush();
+
+        $cash = self::getContainer()->get(CashFacade::class);
+        $rows = $cash->balanceSources((string) $company->getId(), $date, $date);
+        self::assertSame([$transfer->getId(), $receipt->getId()], array_column($rows, 'id'));
+        self::assertNotNull($rows[0]['issue']);
+        self::assertTrue($rows[1]['inflow']);
+        self::assertSame([['categoryId' => null, 'amount' => '2.01']], $rows[1]['parts']);
+    }
+
     public function testReferencesAreScopedSearchableAndOrderedById(): void
     {
         $company = $this->company(1);

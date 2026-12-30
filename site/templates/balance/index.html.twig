@@ -20,6 +20,9 @@
             </div>
         </div>
     </div></form>
+    {% if permissions.manage and report.initialized %}
+        <p><a class="btn btn-outline-primary" href="{{ path('balance_cash', {through: date}) }}">Сверить баланс с ДДС</a></p>
+    {% endif %}
     {% if not report.initialized %}
         <section class="card vf-card mb-4 empty"><div class="card-body">
             <h2 class="empty-title">Учет не начат</h2>

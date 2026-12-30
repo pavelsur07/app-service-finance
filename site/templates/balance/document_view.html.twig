@@ -70,7 +70,11 @@
             </form>
         {% endif %}
         <div class="btn-list mt-3">
-            {% if permissions.post and document.status == 'posted' and document.kind != 'opening' and not document.reversal_id %}
+            {% if document.request_key starts with 'cash:' %}
+                {% if permissions.manage %}
+                    <a class="btn btn-outline-primary" href="{{ path('balance_cash', {source: document.request_key|split(':')[1]}) }}">Источник ДДС</a>
+                {% endif %}
+            {% elseif permissions.post and document.status == 'posted' and document.kind != 'opening' and not document.reversal_id %}
                 <a class="btn btn-danger" href="{{ path('balance_document_reverse', {id: document.id}) }}">Оформить сторно</a>
             {% endif %}
             <a class="btn btn-outline-secondary" href="{{ path('balance_audit', {type: 'operation', id: document.id}) }}">История документа</a>

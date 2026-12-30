@@ -25,6 +25,43 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testOwnerMapsMoneyAccountFromPaymentAndSeesItsSource(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
+        self::assertNotNull($company);
+        $tx = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->withOccurredAt(new \DateTimeImmutable('2026-08-03'))->build();
+        $this->em()->persist($tx->getMoneyAccount());
+        $this->em()->persist($tx);
+        $this->em()->flush();
+        $client->request('GET', '/balance/cash');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('details', 'Нет связи');
+        $client->submitForm('Сохранить', ['account' => 'create']);
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        self::assertSelectorTextContains('details', 'Выберите счет');
+        $client->clickLink('Операция ДДС');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('a[href="/balance/cash?source='.$tx->getId().'"]');
+    }
+
+    public function testOwnerReviewsCashSettingsAndMustUseCsrf(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        $client->request('GET', '/balance/cash');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-balance-root] h1', 'Проводки ДДС');
+        self::assertSelectorTextContains('[data-balance-root]', 'Начальные остатки');
+        $client->request('POST', '/balance/cash', ['action' => 'enable']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$companyId]));
+    }
+
     public function testAllScreensUseLegacyShellAndHighlightTheirSection(): void
     {
         $client = static::createClient();
@@ -52,6 +89,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             '/balance/compare' => 'Сравнение',
             '/balance/periods' => 'Периоды',
             '/balance/setup' => 'Настройка',
+            '/balance/cash?through=2026-08-03' => 'Настройка',
             '/balance/access' => 'Права',
             '/balance/structure/' => 'Статьи',
             '/balance/structure/new' => 'Статьи',
