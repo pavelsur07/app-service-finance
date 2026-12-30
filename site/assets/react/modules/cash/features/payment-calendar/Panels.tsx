@@ -2,13 +2,50 @@ import type { DragBindings } from './usePlanDrag';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { gapCandidates, label, lowest, money, overdue, shift, status, sum, title } from './calendar';
+import { gapCandidates, label, lowest, money, overdue, shift, state, status, statusNames, sum, title } from './calendar';
 import type { CalendarProps, Panel, Plan, Timeline } from './calendar';
 import { batch } from './changes';
 import type { Command } from './changes';
 import { Consequence } from './Consequence';
 import { PlanForm } from './PlanForm';
 
+function OutsidePanel({ data, props, busy, save }: Actions): JSX.Element {
+    return (
+        <div className="offcanvas-body">
+            <p>Отменённые операции и плановые переводы между счетами за период. Остаток они не меняют.</p>
+            <ul className="vf-cal-list">
+                {data.outside.map((p) => (
+                    <li key={p.id} className="vf-cal-li">
+                        <span className="vf-cal-li__main">
+                            <b>{p.party || p.comment || p.article}</b>
+                            <small>
+                                {label(p.date)} · {p.article} · {data.accounts[p.account ?? ''] ?? 'Без счёта'}
+                            </small>
+                            <small>
+                                {p.type === 'TRANSFER' && 'Перевод · '}
+                                {p.status === 'CANCELED' ? 'Отменено' : statusNames[p.status]}
+                            </small>
+                        </span>
+                        <span className="vf-cal-li__amt">
+                            {p.type === 'INFLOW' ? '+' : p.type === 'OUTFLOW' ? '−' : ''}
+                            {money(p.amount, p.currency)}
+                        </span>
+                        {props.canWrite && p.status !== 'CANCELED' && p.status !== 'PAID' && (
+                            <button
+                                className="btn btn-sm"
+                                disabled={busy}
+                                aria-label={'Отменить перевод ' + label(p.date) + ', ' + money(p.amount, p.currency)}
+                                onClick={() => save(batch('cancel', [p]))}
+                            >
+                                Отменить
+                            </button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
 export interface Actions {
     data: Timeline;
     props: CalendarProps;
@@ -40,7 +77,7 @@ export function PlanList({ items, data, select, bind }: ListProps): JSX.Element 
                                 {label(p.day)} · {p.article} · {data.accounts[p.account ?? ''] ?? 'Без счёта'}
                             </small>
                             <small>
-                                {overdue(p, data.today) ? 'Просрочено' : status(p)}
+                                {state(p, data.today)}
                                 {p.moves?.length ? ' · Переносили' : ''}
                             </small>
                         </span>
@@ -75,7 +112,7 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                     </button>
                 )}
                 <span className={'vf-cal-badge is-' + (late ? 'over' : paid ? 'paid' : 'plan')}>
-                    {late ? 'Просрочено' : status(p)}
+                    {state(p, data.today)}
                 </span>
                 <h2 className="vf-cal-con">{title(p)}</h2>
                 <div className={'vf-cal-sum ' + (incoming ? 'is-in' : '')}>
@@ -194,6 +231,11 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                             >
                                 {incoming ? 'Отметить полученным' : 'Отметить оплаченным'}
                             </button>
+                            {p.status !== 'APPROVED' && (
+                                <button disabled={busy} className="btn" onClick={() => save(batch('approve', [p]))}>
+                                    Согласовать
+                                </button>
+                            )}
                             <button
                                 disabled={busy}
                                 className="btn"
@@ -348,15 +390,17 @@ export function Panels({ panel, error, refresh, ...a }: PanelProps): JSX.Element
                 : 'Новая операция'
             : panel.kind === 'gap'
               ? 'Как закрыть разрыв'
-              : panel.kind === 'late'
-                ? 'Просроченные операции'
-                : (panel.kind === 'detail' ? panel.plan : items[0]).type === 'INFLOW'
-                  ? panel.kind === 'detail'
-                      ? 'Поступление'
-                      : 'Поступления за день'
-                  : panel.kind === 'detail'
-                    ? 'Платёж'
-                    : 'Платежи за день';
+              : panel.kind === 'outside'
+                ? 'Вне прогноза'
+                : panel.kind === 'late'
+                  ? 'Просроченные операции'
+                  : (panel.kind === 'detail' ? panel.plan : items[0]).type === 'INFLOW'
+                    ? panel.kind === 'detail'
+                        ? 'Поступление'
+                        : 'Поступления за день'
+                    : panel.kind === 'detail'
+                      ? 'Платёж'
+                      : 'Платежи за день';
     return createPortal(
         <div className="vf-cal">
             <div className="offcanvas-backdrop fade show" onClick={close} />
@@ -386,6 +430,8 @@ export function Panels({ panel, error, refresh, ...a }: PanelProps): JSX.Element
                     <Detail {...a} panel={panel} />
                 ) : panel.kind === 'gap' ? (
                     <GapPanel {...a} />
+                ) : panel.kind === 'outside' ? (
+                    <OutsidePanel {...a} />
                 ) : (
                     <>
                         <div className="offcanvas-body">

@@ -39,7 +39,7 @@ final class PaymentTimelineChangeController extends AbstractController
     }
 
     #[Route('/change', name: 'change', methods: ['POST'])]
-    #[OA\Post(summary: 'Создать, изменить, перенести, оплатить или отменить операцию', tags: ['Cash'])]
+    #[OA\Post(summary: 'Создать, изменить, перенести, согласовать, оплатить или отменить операцию', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     #[OA\Response(response: 200, description: 'Ключ отмены', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     public function change(Request $request, ChangeTimelineAction $change, #[CurrentUser] User $user): JsonResponse

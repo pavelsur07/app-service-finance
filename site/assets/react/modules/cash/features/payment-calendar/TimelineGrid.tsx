@@ -15,7 +15,7 @@ import {
     mark,
     money,
     overdue,
-    status,
+    state,
     sum,
     title,
     visible,
@@ -95,7 +95,7 @@ export function TimelineGrid({
                     money(x.amount, x.currency),
                     x.article,
                     accounts[x.account ?? ''] ?? 'Без счёта',
-                    overdue(x, today) ? 'Просрочено' : status(x),
+                    state(x, today),
                     label(x.day, true),
                 ].join(' · '),
             )

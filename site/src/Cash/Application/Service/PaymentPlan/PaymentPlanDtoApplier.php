@@ -13,8 +13,8 @@ use App\Shared\Domain\ValueObject\Money;
 use Webmozart\Assert\Assert;
 
 /**
- * Переносит данные формы планового платежа в сущность. Без flush():
- * сохраняют CreatePaymentPlanAction и UpdatePaymentPlanAction.
+ * Переносит данные планового платежа в сущность. Без flush(): сохраняет вызвавший Action.
+ * Статус задаётся только при создании, дальше его меняет ChangeTimelineAction.
  */
 final readonly class PaymentPlanDtoApplier
 {
@@ -24,7 +24,6 @@ final readonly class PaymentPlanDtoApplier
 
     public function apply(PaymentPlan $plan, Company $company, PaymentPlanDTO $dto, bool $isNew = false): void
     {
-        // Форма требует статью; контроллер вызывает Action только при её наличии.
         $category = $dto->cashflowCategory;
         Assert::notNull($category, 'Статья ДДС планового платежа обязательна.');
 
@@ -48,8 +47,6 @@ final readonly class PaymentPlanDtoApplier
         }
         if ($isNew) {
             $plan->setStatus($this->resolveStatus($dto->status));
-        } elseif (null !== $dto->status && '' !== $dto->status) {
-            $this->paymentPlanService->transitionStatus($plan, $dto->status);
         }
         $plan->setCashflowCategory($category);
         $plan->setPlannedAt(\DateTimeImmutable::createFromInterface($dto->plannedAt));

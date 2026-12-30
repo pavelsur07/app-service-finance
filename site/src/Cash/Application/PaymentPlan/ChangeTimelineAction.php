@@ -82,7 +82,8 @@ final readonly class ChangeTimelineAction
                 foreach ($ids as $id) {
                     $plan = $this->plans->findOneByIdAndCompanyId($id, $companyId) ?? throw new NotFoundHttpException();
                     $this->em->refresh($plan, LockMode::PESSIMISTIC_WRITE);
-                    if (PaymentPlanType::TRANSFER === $plan->getType()) {
+                    // План-перевод в прогноз не входит: его можно только отменить и вернуть отмену.
+                    if (PaymentPlanType::TRANSFER === $plan->getType() && !in_array($action, ['cancel', 'undo'], true)) {
                         throw new NotFoundHttpException();
                     }
                     $expected = $undo[$id]['version'] ?? $input['versions'][$id] ?? null;
@@ -146,11 +147,15 @@ final readonly class ChangeTimelineAction
                 $input['date'] = $plan->getPlannedAt()?->format('Y-m-d');
             }
             $this->editor->apply($plan->getCompany(), $input, $plan, $today);
-        } elseif (in_array($action, ['pay', 'cancel'], true)) {
+        } elseif (in_array($action, ['approve', 'pay', 'cancel'], true)) {
             if (Status::DRAFT === $plan->getStatus()) {
                 $this->service->transitionStatus($plan, Status::PLANNED->value);
             }
-            $this->service->transitionStatus($plan, 'pay' === $action ? Status::PAID->value : Status::CANCELED->value);
+            $this->service->transitionStatus($plan, match ($action) {
+                'approve' => Status::APPROVED->value,
+                'pay' => Status::PAID->value,
+                default => Status::CANCELED->value,
+            });
         } else {
             throw new \DomainException('Неизвестное действие.');
         }

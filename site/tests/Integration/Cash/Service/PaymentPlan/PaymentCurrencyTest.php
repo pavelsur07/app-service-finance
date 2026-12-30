@@ -34,7 +34,7 @@ final class PaymentCurrencyTest extends PostgresResetTestCase
         $input = ['category' => $category->getId(), 'type' => 'OUTFLOW', 'amount' => '100.00', 'date' => '2026-10-21', 'currency' => 'USD'];
         $change($company, $actor, ['action' => 'create', 'key' => $key, 'repeat' => 'WEEKLY', 'until' => '2026-10-28'] + $input, $today);
         $repo = self::getContainer()->get(PaymentPlanRepository::class);
-        self::assertSame([], $repo->sumRubForecastByDay($company, $today, $today->modify('+10 days')));
+        self::assertSame('0.00', self::getContainer()->get(PaymentTimelineQuery::class)($company, $today, $today->modify('+10 days'), $today, [], 'RUB')['outflow']);
         $edit = ['action' => 'edit', 'ids' => [$key], 'account' => $rub->getId(), 'currency' => 'RUB'] + $input;
         $result = $change($company, $actor, ['confirmCurrency' => true] + $edit, $today);
         $change($company, $actor, ['action' => 'undo', 'token' => $result['undo']], $today);

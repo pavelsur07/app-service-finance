@@ -529,12 +529,6 @@ parameters:
 			path: src/Cash/Form/Accounts/MoneyFundType.php
 
 		-
-			message: '#^Class App\\Cash\\Form\\PaymentPlan\\PaymentPlanType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Cash/Form/PaymentPlan/PaymentPlanType.php
-
-		-
 			message: '#^Class App\\Cash\\Form\\Transaction\\CashTransactionAutoRuleConditionType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
 			identifier: missingType.generics
 			count: 1

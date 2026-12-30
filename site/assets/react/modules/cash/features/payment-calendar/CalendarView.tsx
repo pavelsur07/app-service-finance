@@ -1,8 +1,8 @@
 import type { GridActions } from './drag.types';
 import { useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { columns, contains, label, lowest, money, overdue, shift } from './calendar';
-import type { Timeline, View, Panel } from './calendar';
+import { columns, contains, label, lowest, money, noRowFilters, overdue, shift, statusNames } from './calendar';
+import type { Plan, Timeline, View, Panel } from './calendar';
 import { TimelineGrid } from './TimelineGrid';
 
 interface Props extends GridActions {
@@ -23,6 +23,10 @@ function Filters({
             (id) => view.currency === 'ALL' || data.accountCurrencies[id] === view.currency,
         ),
         selected = draft.accounts.length ? draft.accounts : ids;
+    const apply = () => {
+        update({ ...draft, text: draft.text.trim() });
+        close();
+    };
     return (
         <>
             <div className="vf-cal-pop">
@@ -49,6 +53,37 @@ function Filters({
                 </fieldset>
                 <fieldset>
                     <legend>Операции</legend>
+                    <input
+                        type="search"
+                        className="form-control mb-3"
+                        aria-label="Поиск операций"
+                        placeholder="Контрагент, статья, комментарий"
+                        value={draft.text}
+                        onChange={(e) => set({ ...draft, text: e.target.value })}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') apply();
+                        }}
+                    />
+                    <select
+                        className="form-select mb-3"
+                        aria-label="Статус"
+                        value={draft.status}
+                        onChange={(e) => {
+                            const status = e.target.value as View['status'];
+                            set({
+                                ...draft,
+                                status,
+                                hidePaid: draft.hidePaid && status !== 'PAID',
+                            });
+                        }}
+                    >
+                        <option value="all">Любой статус</option>
+                        {(Object.keys(statusNames) as Plan['status'][]).map((code) => (
+                            <option key={code} value={code}>
+                                {statusNames[code]}
+                            </option>
+                        ))}
+                    </select>
                     <div className="btn-group mb-3">
                         {(['all', 'INFLOW', 'OUTFLOW'] as const).map((type) => (
                             <button
@@ -66,6 +101,7 @@ function Filters({
                                 type="checkbox"
                                 className="form-check-input"
                                 checked={draft[k]}
+                                disabled={k === 'hidePaid' && draft.status === 'PAID'}
                                 onChange={() => set({ ...draft, [k]: !draft[k] })}
                             />
                             {k === 'hidePaid' ? 'Скрыть оплаченные' : 'Только перенесённые'}
@@ -75,19 +111,10 @@ function Filters({
                 </fieldset>
             </div>
             <div className="vf-cal-pop__foot">
-                <button
-                    className="btn"
-                    onClick={() => set({ ...view, accounts: [], type: 'all', hidePaid: false, onlyMoved: false })}
-                >
+                <button className="btn" onClick={() => set({ ...view, accounts: [], ...noRowFilters })}>
                     Сбросить
                 </button>
-                <button
-                    className="btn btn-primary"
-                    onClick={() => {
-                        update(draft);
-                        close();
-                    }}
-                >
+                <button className="btn btn-primary" onClick={apply}>
                     Готово
                 </button>
             </div>
@@ -119,7 +146,12 @@ export function CalendarView({
     const excluded = data.excluded ?? [];
     const low = unavailableReason ? '' : lowest(data.series, { ...period, from: now ? today : period.from });
     const filters =
-        Number(view.type !== 'all') + Number(view.hidePaid) + Number(view.onlyMoved) + Number(!!view.accounts.length);
+        Number(view.type !== 'all') +
+        Number(view.hidePaid) +
+        Number(view.onlyMoved) +
+        Number(!!view.accounts.length) +
+        Number(view.status !== 'all') +
+        Number(!!view.text);
     function show(d: string) {
         setHighlight(d);
         if (!contains(period, d)) update({ start: shift(d, week ? -7 : -5) });
@@ -299,6 +331,11 @@ export function CalendarView({
                 <TimelineGrid
                     {...{ view, data, open, write, highlight, save, csrfToken, canMove, separate, setSeparate }}
                 />
+                {!!data.outside.length && (
+                    <button className="btn btn-link vf-cal-outside" onClick={() => open({ kind: 'outside' })}>
+                        Вне прогноза: {data.outside.length} — отменённые и переводы
+                    </button>
+                )}
             </div>
         </>
     );

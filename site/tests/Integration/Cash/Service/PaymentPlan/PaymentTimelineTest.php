@@ -9,11 +9,14 @@ use App\Cash\Application\PaymentPlan\PreviewTimelineAction;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Infrastructure\Query\PaymentTimelineQuery;
 use App\Tests\Integration\Cash\Application\CashTransferFixtures;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final class PaymentTimelineTest extends PostgresResetTestCase
 {
@@ -26,7 +29,7 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
         $category->setName('Оплата');
         $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '10.00');
-        $plan->setStatus(\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::PAID);
+        $plan->setStatus(PaymentPlanStatus::PAID);
         $transaction = new \App\Cash\Entity\Transaction\CashTransaction(Uuid::uuid7()->toString(), $company, $account, \App\Cash\Enum\Transaction\CashDirection::OUTFLOW, '10.00', 'RUB', $today->modify('-1 day'));
         $match = new \App\Cash\Entity\PaymentPlan\PaymentPlanMatch(Uuid::uuid7()->toString(), $company, $plan, $transaction, $today);
         foreach ([$category, $plan, $transaction, $match] as $entity) {
@@ -92,7 +95,7 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $this->em->flush();
         self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $today, $today);
         $paid = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '100.00');
-        $paid->setStatus(\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::PAID);
+        $paid->setStatus(PaymentPlanStatus::PAID);
         $this->em->persist($paid);
         $this->em->flush();
         $query = self::getContainer()->get(PaymentTimelineQuery::class);
@@ -138,10 +141,10 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $change = self::getContainer()->get(ChangeTimelineAction::class);
         $actor = (string) $company->getUser()?->getId();
         $ids = ['ids' => [$plan->getId()]];
-        foreach (['move', 'pay', 'cancel'] as $action) {
+        foreach (['move', 'approve', 'pay', 'cancel'] as $action) {
             $res = $change($company, $actor, $ids + ['action' => $action, 'date' => $today->modify('+3 days')->format('Y-m-d')], $today);
             self::assertSame(match ($action) {
-                'move' => 'DRAFT', 'pay' => 'PAID', default => 'CANCELED',
+                'move' => 'DRAFT', 'approve' => 'APPROVED', 'pay' => 'PAID', default => 'CANCELED',
             }, $plan->getStatus()->value);
             $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
             self::assertSame('DRAFT', $plan->getStatus()->value);
@@ -164,6 +167,48 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $this->em->flush();
         $this->expectException(\DomainException::class);
         $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
+    }
+
+    public function testCanceledPlansAndTransfersAreListedOutsideForecast(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Прочее');
+        $this->em->persist($category);
+        $plan = function (string $date, string $amount) use ($company, $category): PaymentPlan {
+            $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, new \DateTimeImmutable($date), $amount);
+            $this->em->persist($plan);
+
+            return $plan;
+        };
+        $transfer = $plan('2026-10-22', '100.00')->setType(PaymentPlanType::TRANSFER)->setStatus(PaymentPlanStatus::PLANNED);
+        $canceled = $plan('2026-10-23', '50.00')->setStatus(PaymentPlanStatus::CANCELED);
+        $plan('2027-01-23', '1.00')->setStatus(PaymentPlanStatus::CANCELED);
+        $this->em->flush();
+        $query = self::getContainer()->get(PaymentTimelineQuery::class);
+        $companyId = (string) $company->getId();
+        $to = $today->modify('+13 days');
+        $outside = static fn (string ...$accounts): array => array_column($query->outside($companyId, $today, $to, array_values($accounts)), 'status', 'id');
+        self::assertSame([$transfer->getId() => 'PLANNED', $canceled->getId() => 'CANCELED'], $outside());
+        self::assertSame([], $outside(Uuid::uuid7()->toString()));
+        self::assertSame([], $query->outside($companyId, $today, $to, [], 'USD'));
+        self::assertCount(2, $query->outside($companyId, $today, $to, [], 'RUB'));
+        self::assertSame([], $query->outside(Uuid::uuid7()->toString(), $today, $to, []));
+        $before = $query($company, $today, $to, $today);
+        self::assertSame([], array_intersect([$transfer->getId(), $canceled->getId()], array_column($before['plans'], 'id')));
+
+        // План-перевод можно только отменить и вернуть отмену.
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $actor = (string) $company->getUser()?->getId();
+        $ids = ['ids' => [$transfer->getId()], 'versions' => [$transfer->getId() => $transfer->getVersion()]];
+        $token = $change($company, $actor, $ids + ['action' => 'cancel'], $today)['undo'];
+        self::assertSame('CANCELED', $outside()[$transfer->getId()]);
+        self::assertSame($before['closing'], $query($company, $today, $to, $today)['closing']);
+        $change($company, $actor, ['action' => 'undo', 'token' => $token], $today);
+        self::assertSame(['PLANNED', 'TRANSFER'], [$transfer->getStatus()->value, $transfer->getType()->value]);
+        $this->expectException(NotFoundHttpException::class);
+        $change($company, $actor, ['ids' => $ids['ids'], 'action' => 'pay'], $today);
     }
 
     public function testPreviewFollowingWhenFirstOccurrenceMovedOutsideHorizon(): void
@@ -206,6 +251,77 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         self::assertSame('40.00', $plan->getAmount());
         self::assertSame(70, $plan->getProbability());
         self::assertSame('DRAFT', $plan->getStatus()->value);
+
+        // Пока фиксация не снята, срок не переносится.
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $actor = (string) $company->getUser()?->getId();
+        $move = ['action' => 'move', 'ids' => [$plan->getId()], 'date' => $today->modify('+3 days')->format('Y-m-d')];
+        try {
+            $change($company, $actor, $move, $today);
+            self::fail('Зафиксированный срок не переносится.');
+        } catch (\DomainException) {
+            self::assertEquals($today, $plan->getPlannedAt());
+        }
+    }
+
+    public function testInflowCanBeUnfrozenAndMoved(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Выручка');
+        $category->setOperationType(PaymentPlanType::INFLOW);
+        $today = new \DateTimeImmutable('today');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '20.00');
+        $plan->setType(PaymentPlanType::INFLOW)->setIsFrozen(true);
+        $this->em->persist($category);
+        $this->em->persist($plan);
+        $this->em->flush();
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $actor = (string) $company->getUser()?->getId();
+        $change($company, $actor, [
+            'action' => 'edit', 'ids' => [$plan->getId()], 'type' => 'INFLOW', 'category' => $category->getId(),
+            'date' => $today->format('Y-m-d'), 'amount' => '20.00', 'frozen' => false,
+        ], $today);
+        $moved = $today->modify('+3 days')->format('Y-m-d');
+        $change($company, $actor, ['action' => 'move', 'ids' => [$plan->getId()], 'date' => $moved], $today);
+        self::assertSame([false, $moved], [$plan->isFrozen(), $plan->getPlannedAt()?->format('Y-m-d')]);
+    }
+
+    /** @return iterable<string, array{PaymentPlanStatus, string}> */
+    public static function closedPlans(): iterable
+    {
+        foreach ([PaymentPlanStatus::PAID, PaymentPlanStatus::CANCELED] as $status) {
+            foreach (['edit', 'approve', 'move', 'cancel', 'pay'] as $action) {
+                yield $status->value.' '.$action => [$status, $action];
+            }
+        }
+    }
+
+    #[DataProvider('closedPlans')]
+    public function testClosedPlanRejectsChanges(PaymentPlanStatus $status, string $action): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Оплата');
+        $today = new \DateTimeImmutable('today');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '20.00');
+        $plan->setStatus($status);
+        $this->em->persist($category);
+        $this->em->persist($plan);
+        $this->em->flush();
+        try {
+            self::getContainer()->get(ChangeTimelineAction::class)($company, (string) $company->getUser()?->getId(), [
+                'action' => $action, 'ids' => [$plan->getId()], 'type' => 'OUTFLOW', 'category' => $category->getId(),
+                'date' => $today->modify('+1 day')->format('Y-m-d'), 'amount' => '40.00',
+            ], $today);
+            self::fail('Закрытый план не меняется.');
+        } catch (\DomainException $error) {
+            self::assertSame('Операция уже оплачена или отменена.', $error->getMessage());
+        }
+        self::assertSame(
+            ['status' => $status->value, 'amount' => '20.00', 'expected_at' => $today->format('Y-m-d')],
+            $this->connection->fetchAssociative('SELECT status, amount, expected_at FROM payment_plan WHERE id = ?', [$plan->getId()]),
+        );
     }
 
     public function testConcurrentPaymentCannotOverwriteMove(): void

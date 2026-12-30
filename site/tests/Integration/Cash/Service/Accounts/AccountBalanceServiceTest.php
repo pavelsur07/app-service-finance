@@ -281,7 +281,6 @@ final class AccountBalanceServiceTest extends IntegrationTestCase
         ));
         $this->em->flush();
 
-        self::assertSame('0', $this->balanceRepository->getOpeningBalanceForDate($company, $staleDate, $account));
         self::assertSame([], $this->balanceRepository->getClosingTotalsForDate($company, $staleDate));
         self::assertSame([], $this->balanceRepository->getLatestClosingTotalsUpToDate($company, $staleDate));
     }

@@ -31,8 +31,10 @@ final class PaymentTimelineApiTest extends WebTestCaseBase
         $this->login($client, $user, $company);
         $url = '/api/cash/payment-calendar/change';
         $body = ['action' => 'pay', 'ids' => [$plan->getId()]];
-        $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
-        self::assertResponseStatusCodeSame(404);
+        foreach (['pay', 'approve'] as $action) {
+            $client->jsonRequest('POST', $url, ['action' => $action] + $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+            self::assertResponseStatusCodeSame(404);
+        }
         $fill = '/api/cash/payment-calendar/fill';
         $suggest = ['mode' => 'suggest', 'month' => date('Y-m')];
         $client->jsonRequest('POST', $fill, $suggest);
@@ -75,7 +77,8 @@ final class PaymentTimelineApiTest extends WebTestCaseBase
         $url = '/api/cash/payment-calendar?from=2026-10-19&to=2026-11-01';
         $client->request('GET', $url);
         self::assertResponseIsSuccessful();
-        self::assertSame('0.00', json_decode((string) $client->getResponse()->getContent(), true)['closing']);
+        $data = json_decode((string) $client->getResponse()->getContent(), true);
+        self::assertSame(['0.00', []], [$data['closing'], $data['outside']]);
         $client->request('GET', $url.'&currency=USD');
         self::assertResponseIsSuccessful();
         self::assertSame('USD', json_decode((string) $client->getResponse()->getContent(), true)['currency']);

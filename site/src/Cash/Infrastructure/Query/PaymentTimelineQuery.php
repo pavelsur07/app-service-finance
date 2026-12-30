@@ -8,7 +8,9 @@ use App\Cash\Application\Service\PaymentPlan\ForecastBalanceService;
 use App\Cash\Application\Service\PaymentPlan\TimelineRubValuation;
 use App\Cash\Enum\FiatCurrency;
 use App\Company\Entity\Company;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final readonly class PaymentTimelineQuery
@@ -24,9 +26,13 @@ final readonly class PaymentTimelineQuery
      */
     public function __invoke(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $accounts = [], string $view = 'ALL'): array
     {
-        $snapshot = $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts, $view);
+        // Одним снимком: иначе план, отменённый между чтениями, попал бы и в прогноз, и в «вне прогноза».
+        [$snapshot, $outside] = $this->forecast->snapshot(fn (): array => [
+            $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts, $view),
+            $this->outside((string) $company->getId(), $from, $to, $accounts, $view),
+        ]);
 
-        return $this->calculate($snapshot, $from, $to, $today);
+        return $this->calculate($snapshot, $from, $to, $today) + ['outside' => $outside];
     }
 
     /**
@@ -105,6 +111,32 @@ final readonly class PaymentTimelineQuery
 
             return compact('legs', 'accounts', 'selected', 'rows', 'items', 'view', 'rates', 'accountCurrencies');
         });
+    }
+
+    /**
+     * Планы периода, которых нет в прогнозе: отменённые и переводы.
+     *
+     * @param list<string> $accounts
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function outside(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, array $accounts, string $view = 'ALL'): array
+    {
+        return $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT p.id, p.version, p.expected_at AS date, p.amount, p.type, p.status, COALESCE(a.currency,p.currency,'RUB') AS currency,
+                a.id AS account, c.name AS article, cp.name AS party, p.comment
+            FROM payment_plan p
+            JOIN cashflow_categories c ON c.id=p.cashflow_category_id AND c.company_id=:company
+            LEFT JOIN counterparty cp ON cp.id=p.counterparty_id AND cp.company_id=:company
+            LEFT JOIN money_account a ON a.id=p.money_account_id AND a.company_id=:company
+            WHERE p.company_id=:company AND p.expected_at BETWEEN :start AND :finish
+              AND (p.type='TRANSFER' OR p.status='CANCELED') AND (:every OR a.id IN (:accounts))
+              AND (:view = 'ALL' OR COALESCE(a.currency,p.currency,'RUB') = :view)
+            ORDER BY p.expected_at,p.id
+            SQL, [
+            'company' => $companyId, 'start' => $from->format('Y-m-d'), 'finish' => $to->format('Y-m-d'),
+            'every' => [] === $accounts, 'accounts' => $accounts, 'view' => $view,
+        ], ['every' => ParameterType::BOOLEAN, 'accounts' => ArrayParameterType::STRING]);
     }
 
     /**
@@ -267,7 +299,7 @@ final readonly class PaymentTimelineQuery
         }
         $current = $facts['all'][$now] ?? '0.00';
         foreach (['all', ...$ids] as $id) {
-            $dto = $this->forecast->project($start, max($horizon, $to), $today, $totals[$id] ?? [], null, $facts[$id] ?? []);
+            $dto = $this->forecast->project($start, max($horizon, $to), $today, $totals[$id] ?? [], $facts[$id] ?? []);
             if (null !== $dto->unavailableReason) {
                 return ['unavailableReason' => $dto->unavailableReason];
             }

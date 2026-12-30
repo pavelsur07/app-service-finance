@@ -5,15 +5,9 @@ declare(strict_types=1);
 namespace App\Cash\Repository\PaymentPlan;
 
 use App\Cash\Domain\Identifier\CanonicalUuid;
-use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
-use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
-use App\Cash\Enum\PaymentPlan\PaymentPlanType;
-use App\Company\Entity\Company;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
-use Doctrine\DBAL\ArrayParameterType;
-use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
 class PaymentPlanRepository extends ServiceEntityRepository
@@ -21,49 +15,6 @@ class PaymentPlanRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, PaymentPlan::class);
-    }
-
-    /** @param array<string, string> $filters
-     */
-    public function calendarQuery(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, array $filters): \Doctrine\ORM\QueryBuilder
-    {
-        $qb = $this->createQueryBuilder('plan')
-            ->leftJoin('plan.moneyAccount', 'account')->addSelect('account')
-            ->leftJoin('plan.cashflowCategory', 'category')->addSelect('category')
-            ->leftJoin('plan.counterparty', 'counterparty')->addSelect('counterparty')
-            ->andWhere('plan.company = :company')
-            ->andWhere('plan.plannedAt BETWEEN :from AND :to')
-            ->setParameter('company', $company)
-            ->setParameter('from', $from, Types::DATE_IMMUTABLE)
-            ->setParameter('to', $to, Types::DATE_IMMUTABLE)
-            ->orderBy('plan.plannedAt', \SortDirection::Ascending)
-            ->addOrderBy('plan.createdAt', \SortDirection::Ascending)
-            ->addOrderBy('plan.id', \SortDirection::Ascending);
-
-        if (!empty($filters['account_id'])) {
-            $qb->andWhere('plan.moneyAccount = :accountId')
-                ->setParameter('accountId', $filters['account_id']);
-        }
-
-        if (!empty($filters['category_id'])) {
-            $qb->andWhere('plan.cashflowCategory = :categoryId')
-                ->setParameter('categoryId', $filters['category_id']);
-        }
-
-        if (!empty($filters['counterparty_id'])) {
-            $qb->andWhere('plan.counterparty = :counterpartyId')
-                ->setParameter('counterpartyId', $filters['counterparty_id']);
-        }
-
-        if (!empty($filters['status'])) {
-            $status = PaymentPlanStatus::tryFrom((string) $filters['status']);
-            if ($status) {
-                $qb->andWhere('plan.status = :status')
-                    ->setParameter('status', $status);
-            }
-        }
-
-        return $qb;
     }
 
     /**
@@ -82,72 +33,6 @@ class PaymentPlanRepository extends ServiceEntityRepository
             ->setParameter('companyId', $companyId)
             ->getQuery()
             ->getOneOrNullResult();
-    }
-
-    /**
-     * @return array<string, array{inflow: string, outflow: string, minimum: string}>
-     */
-    public function sumRubForecastByDay(Company $company, \DateTimeInterface $from, \DateTimeInterface $to, ?MoneyAccount $account = null): array
-    {
-        $qb = $this->createQueryBuilder('plan')
-            ->select('plan.plannedAt AS plannedDate')
-            ->addSelect(sprintf(
-                "SUM(CASE WHEN plan.type = '%s' THEN plan.amount ELSE 0 END) AS inflow",
-                PaymentPlanType::INFLOW->value
-            ))
-            ->addSelect(sprintf(
-                "SUM(CASE WHEN plan.type = '%s' THEN plan.amount ELSE 0 END) AS outflow",
-                PaymentPlanType::OUTFLOW->value
-            ))
-            ->addSelect(sprintf(
-                "MIN(CASE WHEN plan.type <> '%s' AND (plan.plannedAt >= :from OR plan.type = 'OUTFLOW') THEN plan.amount ELSE NULL END) AS minimum",
-                PaymentPlanType::TRANSFER->value
-            ))
-            ->leftJoin('plan.moneyAccount', 'account')
-            ->where('plan.company = :company')
-            ->andWhere('((plan.moneyAccount IS NULL AND (plan.currency IS NULL OR plan.currency = :currency)) OR (account.company = :company AND account.currency = :currency))')
-            ->setParameter('currency', FiatCurrency::RUB->value)
-            ->andWhere('plan.plannedAt <= :to')
-            ->andWhere('plan.status IN (:statuses)')
-            ->groupBy('plannedDate')
-            ->orderBy('plannedDate', \SortDirection::Ascending)
-            ->setParameter('company', $company)
-            ->setParameter('from', \DateTimeImmutable::createFromInterface($from), Types::DATE_IMMUTABLE)
-            ->setParameter('to', \DateTimeImmutable::createFromInterface($to), Types::DATE_IMMUTABLE)
-            ->setParameter(
-                'statuses',
-                [
-                    PaymentPlanStatus::DRAFT->value,
-                    PaymentPlanStatus::PLANNED->value,
-                    PaymentPlanStatus::APPROVED->value,
-                ],
-                ArrayParameterType::STRING
-            );
-
-        if (null !== $account) {
-            $qb->andWhere('plan.moneyAccount = :account')
-                ->setParameter('account', $account);
-        }
-
-        $rawResults = $qb->getQuery()->getArrayResult();
-
-        $totals = [];
-        foreach ($rawResults as $row) {
-            $date = $row['plannedDate'];
-            if ($date instanceof \DateTimeInterface) {
-                $key = $date->format('Y-m-d');
-            } else {
-                $key = (string) $date;
-            }
-
-            $totals[$key] = [
-                'inflow' => (string) $row['inflow'],
-                'outflow' => (string) $row['outflow'],
-                'minimum' => (string) ($row['minimum'] ?? '0'),
-            ];
-        }
-
-        return $totals;
     }
 
     public function hasFollowingInOtherCurrency(string $companyId, string $seedId, string $currency): bool

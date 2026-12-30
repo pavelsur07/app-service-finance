@@ -10,7 +10,7 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 
 final class PaymentCalendarDefaultFiltersTest extends WebTestCaseBase
 {
-    public function testIndexPreFillsDefaultPeriodWhenQueryIsMissing(): void
+    public function testCalendarAlwaysOpensTimeline(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
@@ -19,17 +19,11 @@ final class PaymentCalendarDefaultFiltersTest extends WebTestCaseBase
         $client->request('GET', '/finance/payment-calendar');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-island="cash-calendar"][data-props]');
-        $client->request('GET', '/finance/payment-calendar?view=list');
-        self::assertSelectorNotExists('#payment-calendar-view-day');
-
-        self::assertResponseIsSuccessful();
-
-        $today = new \DateTimeImmutable('today');
-        $expectedFrom = $today->modify('monday this week')->format('Y-m-d');
-        $expectedTo = $today->modify('+60 days')->format('Y-m-d');
-
-        self::assertSelectorExists(sprintf('input#filter-from[value="%s"]', $expectedFrom));
-        self::assertSelectorExists(sprintf('input#filter-to[value="%s"]', $expectedTo));
+        // Закладки прежнего списка открывают ленту, отдельных страниц плана больше нет.
+        $client->request('GET', '/finance/payment-calendar?view=list&from=2026-10-01&status=APPROVED');
+        self::assertSelectorExists('[data-island="cash-calendar"][data-props]');
+        $client->request('GET', '/finance/payment-calendar/new');
+        self::assertResponseStatusCodeSame(404);
     }
 
     /** @return array{0: \App\Company\Entity\User, 1: \App\Company\Entity\Company} */
