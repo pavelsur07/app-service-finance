@@ -38,15 +38,14 @@ final readonly class ProcessCashPostingAction
                 }
                 $today = CashPostingSettings::today();
                 $source = $this->cash->balanceSources($companyId, $book['start_date'], '9999-12-31', $sourceId)[0] ?? null;
-                if (null !== $source && $source['date'] > $today) {
-                    $this->db->update('balance_cash_sources', ['due' => $source['date'], 'failure' => 'Ожидает даты операции.'], $where);
-
-                    return;
+                $future = null !== $source && $source['date'] > $today ? $source['date'] : null;
+                if (null !== $future) {
+                    $source = null;
                 }
                 try {
                     $lines = null === $source ? [] : CashPostingSettings::preview($source, $book['currency'], $settings['rules'], $this->settings->choices($companyId));
                     $fingerprint = null === $source ? null : self::fingerprint($source['date'], $lines);
-                    $result = ['due' => null, 'failure' => null];
+                    $result = ['due' => $future, 'failure' => null === $future ? null : 'Ожидает даты операции.'];
                     if ($state['fingerprint'] !== $fingerprint) {
                         $reason = sprintf('ДДС %s, правила №%d', $sourceId, $settings['revision']);
                         $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $source['date'] ?? $today, $reason, $sourceId.':'.Uuid::uuid7()->toString(), $lines);

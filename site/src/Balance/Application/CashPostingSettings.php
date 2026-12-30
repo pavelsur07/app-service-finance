@@ -23,6 +23,8 @@ use Ramsey\Uuid\Uuid;
  */
 final readonly class CashPostingSettings
 {
+    public const MONEY_ARTICLES = ['CASH_BANK', 'CASH_REGISTER', 'CASH_PAYMENT_SYSTEMS'];
+
     public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure)
     {
     }
@@ -42,7 +44,7 @@ final readonly class CashPostingSettings
         $money = $counter = [];
         foreach ($this->balance->getPostingAccounts($companyId) as $account) {
             $code = $codes[$account->id] ?? '';
-            if ($account->isAsset && in_array($code, ['CASH_BANK', 'CASH_REGISTER', 'CASH_PAYMENT_SYSTEMS'], true)) {
+            if ($account->isAsset && in_array($code, self::MONEY_ARTICLES, true)) {
                 $money[$account->id] = $account;
             } elseif (CashPostingRules::eligible($code, $account->isAsset)) {
                 $counter[$account->id] = $account;

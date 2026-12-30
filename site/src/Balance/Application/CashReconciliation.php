@@ -53,6 +53,21 @@ final readonly class CashReconciliation
             $matched = $matched && null !== $difference && 0 === bccomp($difference, '0', 2);
             $accounts[] = ['name' => $row->accountName, 'opening' => $row->openingBalance] + compact('initial', 'expected', 'actual', 'difference');
         }
+        $articles = array_column($this->query->articles($companyId), 'code', 'id');
+        foreach ($ledger as $id => $account) {
+            if (in_array($id, $mapped, true) || !in_array($articles[$account['article_id']] ?? null, CashPostingSettings::MONEY_ARTICLES, true)) {
+                continue;
+            }
+            if ('0' === $account['opening'] && '0' === $account['closing']) {
+                continue;
+            }
+            $openingOk = $openingOk && '0' === $account['opening'];
+            $matched = false;
+            $accounts[] = [
+                'name' => $account['name'], 'opening' => null, 'expected' => null, 'difference' => null,
+                'initial' => LedgerAmount::decimal($account['opening'], $currency), 'actual' => LedgerAmount::decimal($account['closing'], $currency),
+            ];
+        }
         $manual = (bool) $this->db->fetchOne(<<<'SQL'
             SELECT 1 FROM balance_operations o JOIN balance_operation_lines l ON o.company_id=l.company_id AND o.id=l.operation_id
             WHERE o.company_id=? AND o.status='posted' AND o.kind NOT IN ('opening','reversal') AND o.request_key NOT LIKE 'cash:%'
@@ -64,12 +79,20 @@ final readonly class CashReconciliation
         hash_update($hash, json_encode([$companyId, $date, $book['version'], $settings['revision'], $accounts, $manual], \JSON_THROW_ON_ERROR));
         $missing = $total = $linked = 0;
         $issues = $ready = [];
+        // При удалении или переносе за границу отчёта сама операция уже не попадёт в выборку ДДС.
+        $unresolved = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
+            SELECT s.source_id,s.document_id,s.failure,s.due,o.operation_date FROM balance_cash_sources s
+            JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
+            WHERE s.company_id=? AND o.operation_date<=? AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
+            ORDER BY s.source_id
+            SQL, [$companyId, $date]);
         do {
             $batch = $this->cash->balanceSources($companyId, $book['start_date'], $date, null, 500, $total);
             $states = $this->query->cashStates($companyId, array_column($batch, 'id'));
             foreach ($batch as $source) {
                 ++$total;
                 $id = $source['id'];
+                unset($unresolved[$id]);
                 $state = $states[$id] ?? null;
                 if (isset($state['document_id'])) {
                     ++$linked;
@@ -98,6 +121,17 @@ final readonly class CashReconciliation
                 }
             }
         } while (500 === count($batch));
+        foreach ($unresolved as $id => $state) {
+            ++$total;
+            ++$missing;
+            hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
+            if (count($issues) < 100) {
+                $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает исправления');
+            }
+            if (null === $state['due'] && count($ready) < 100) {
+                $ready[] = $id;
+            }
+        }
         $documents = (int) $this->db->fetchOne('SELECT COUNT(*) FROM balance_cash_sources s JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND o.operation_date<=?', [$companyId, $date]);
         $matched = $matched && $openingOk && 0 === $missing && $documents === $linked;
         $digest = hash_final($hash);

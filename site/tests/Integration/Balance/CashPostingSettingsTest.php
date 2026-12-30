@@ -173,11 +173,19 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->connection->update('cash_transaction', ['amount' => '201.00'], ['company_id' => $this->id, 'id' => $id]);
         $processor($this->id, $id);
         self::assertNotSame($first, $row()['document_id']);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2099-01-01'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        self::assertNull($row()['fingerprint']);
+        self::assertStringStartsWith('2099-01-01', (string) $row()['due']);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2024-01-15'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['document_id']);
         self::assertNotNull($row()['document_id']);
         $this->connection->update('cash_transaction', ['deleted_at' => '2024-01-20'], ['company_id' => $this->id, 'id' => $id]);
         $processor($this->id, $id);
         self::assertNull($row()['document_id']);
-        self::assertSame(5, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+        self::assertSame(7, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
     }
 
     public function testLossOfOwnershipStopsAutomation(): void
@@ -236,6 +244,16 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertSame(0, $after['missing']);
         self::assertSame(0, $history->apply($this->id, $this->actor, '2024-01-31', $after['digest']));
         $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
+        $this->connection->update('cash_transaction', ['deleted_at' => '2024-02-01'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        $failed = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $failed['missing']);
+        self::assertStringContainsString('Период закрыт', $failed['issues'][$id]);
+        $period($this->id, $this->actor, '2024-01-01', false, 'Разрешено исправление');
+        $retry = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $history->apply($this->id, $this->actor, '2024-01-31', $retry['digest']));
+        $processor($this->id, $id);
+        self::assertTrue($history->report($this->id, '2024-01-31')['matched']);
     }
 
     public function testPilotTransferProducesOneDocumentAndReconcilesBothAccounts(): void
@@ -288,5 +306,18 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertSame(1, $report['total']);
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
         self::assertEqualsCanonicalizing(['74.88', '25.12'], array_column($report['accounts'], 'actual'));
+    }
+
+    public function testUnmappedBalanceMoneyCannotPassReconciliation(): void
+    {
+        $id = $this->ledger->saveDraft($this->id, $this->actor, 'opening', 'opening', '2024-01-01', 'Остатки', [
+            ['accountId' => $this->accounts['ACC_MAIN_REGISTER'], 'direction' => 'increase', 'amount' => '10'],
+            ['accountId' => $this->accounts['ACC_CONTRIBUTED'], 'direction' => 'increase', 'amount' => '10'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $id, 1);
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertFalse($report['matched']);
+        self::assertFalse($report['openingOk']);
+        self::assertSame('10.00', $report['accounts'][0]['initial']);
     }
 }
