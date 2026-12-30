@@ -17,7 +17,7 @@ final readonly class BalanceSourcesQuery
     }
 
     /** @return list<BalanceSource> */
-    public function fetch(string $companyId, string $from, string $to, ?string $sourceId): array
+    public function fetch(string $companyId, string $from, string $to, ?string $sourceId, ?int $limit, int $offset): array
     {
         Assert::uuid($companyId);
         $parameters = ['company' => $companyId, 'start' => $from, 'end' => $to];
@@ -32,6 +32,7 @@ final readonly class BalanceSourcesQuery
             $parameters['source'] = $sourceId;
         }
 
+        $page = null === $limit ? '' : sprintf('LIMIT %d OFFSET %d', max(1, $limit), max(0, $offset));
         // Один снимок на обе стороны перевода и все строки разбивки.
         $rows = $this->connection->fetchAllAssociative(<<<SQL
             SELECT t.id, t.occurred_at, t.amount, t.currency, t.direction, a.id AS account_id,
@@ -71,7 +72,7 @@ final readonly class BalanceSourcesQuery
                   WHERE incoming.company_id = t.company_id AND incoming.target_transaction_id = t.id AND incoming.deleted_at IS NULL
               )
               {$filter}
-            ORDER BY t.occurred_at, t.id
+            ORDER BY t.occurred_at, t.id {$page}
             SQL, $parameters);
 
         $sources = [];

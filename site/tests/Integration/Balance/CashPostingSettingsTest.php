@@ -52,7 +52,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
         $balance->ensureStandardChart($this->id);
         $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
-        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash);
+        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
     }
 
     private function access(User $user): BalanceAccess
@@ -103,7 +103,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->em->persist(CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($user)->build());
         $this->em->persist(new BalanceAccessGrant($this->id, (string) $user->getId(), true, true));
         $this->em->flush();
-        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash);
+        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
         $this->expectException(AccessDeniedException::class);
         $settings->save($this->id, (string) $user->getId(), 0, []);
     }

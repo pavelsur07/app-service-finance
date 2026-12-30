@@ -23,7 +23,7 @@ use Ramsey\Uuid\Uuid;
  */
 final readonly class CashPostingSettings
 {
-    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash)
+    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure)
     {
     }
 
@@ -102,6 +102,20 @@ final readonly class CashPostingSettings
                         $accounts ??= array_column($this->cash->listMoneyAccounts($companyId, false, $book['currency']), null, 'id');
                         if (isset($accounts[substr($key, 6)])) {
                             $allowed[$key] = 'money';
+                            if ('create' === $value && !isset($settings['rules'][$key])) {
+                                $account = $accounts[substr($key, 6)];
+                                $article = match ($account->type->value) {
+                                    'bank' => 'CASH_BANK',
+                                    'cash' => 'CASH_REGISTER',
+                                    default => 'CASH_PAYMENT_SYSTEMS',
+                                };
+                                $articleId = $this->db->fetchOne("SELECT id FROM balance_articles WHERE company_id=? AND code=? AND type='asset' AND NOT is_archived", [$companyId, $article]);
+                                if (!$articleId) {
+                                    throw new BalanceLedgerException('Сначала настройте статью денежных средств.');
+                                }
+                                $value = $this->structure->saveAccount($companyId, $actor, $articleId, $account->name, 'DDS_'.$account->id, false);
+                                $choices = $this->choices($companyId);
+                            }
                         }
                     }
                     if (!isset($allowed[$key], $choices[$allowed[$key]][$value])) {

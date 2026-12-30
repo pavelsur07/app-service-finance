@@ -832,6 +832,8 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 
 ## Модуль Balance
 
+Владелец управляет проводками на `/balance/cash` из настройки книги. `BalanceFacade::cashStatus(string $companyId, string $sourceId, string $actorId): ?string` даёт статус для карточки ДДС только владельцу. Из журнала переход по идентификатору источника, из разбора — к обеим сторонам перевода.
+
 `balance_cash_sources` — связь и транзакционная очередь ДДС. Триггеры cash_transaction, cash_transaction_split и cash_transfer помечают изменённый источник. Новые источники регистрируются только после включения. DispatchCashPostings на WorkerRunningEvent (async_pipeline) арендует до 50 записей на 5 минут каждые 10 секунд, PostCashMessage маршрутизируется в async_pipeline. ProcessCashPostingAction проверяет владельца, блокирует книгу и источник, сравнивает дату и строки, через BalanceLedgerService::replaceCashPosting атомарно сторнирует и заменяет документ. Ошибка правила сохраняется для разбора, отказ в доступе выключает обработку.
 
 `BalanceBook.cashSettings` — настройки компании, ревизия и владелец, разрешивший проведение (по умолчанию выключено). CashPostingSettings проверяет manage, разрешает только денежные счета и явные назначения по типовым статьям расчётов, займов и взносов. Приоритет в пределах направления — операция, контрагент со статьёй, статья. CashPostingLines объединяет одинаковые счета, расчёт без записи. Отчёт по-прежнему читает только журнал.
@@ -1356,7 +1358,7 @@ manage — только владелец. Новые права автомати
 
 ## Модуль Cash
 
-`CashFacade::balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null): array` — живые операции по occurred_at включительно, со строками разбивки. Внутренний перевод даёт один источник с ID пары, повреждения возвращаются с issue.
+`CashFacade::balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array` — живые операции по occurred_at включительно, со строками разбивки. Внутренний перевод даёт один источник с ID пары, повреждения возвращаются с issue.
 - CashFacade::dealRefund блокирует исходящую операцию и исключает разбивку, перевод, обычную связь cash_refund и существующий документ ОПиУ. Доходная статья категории допустима для прямого возврата по сделке. Признаки создания ОПиУ из ДДС не меняются.
 
 ### Связи возвратов ДДС

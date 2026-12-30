@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.472 | 2026-12-30 | Balance, Cash — настройка правил владельцем, постраничный разбор и ссылки между карточками. |
 | 2.471 | 2026-12-30 | Balance — очередь изменений ДДС и проведение от имени владельца на async_pipeline. |
 | 2.470 | 2026-12-30 | Balance, Cash — настройки владельца, выборка источников ДДС и предварительный расчёт строк без записи. |
 | 2.469 | 2026-12-30 | Cash — платёжный календарь только лентой: действие `approve`, поле `outside` в GET, отмена плана-перевода. Удалены Twig-список и формы (`payment_calendar_new`, `_edit`, `_status`, `_postpone`), `PaymentCalendarPage`, `PaymentCalendarQuery`, `PaymentPlanType`, `UpdatePaymentPlanAction`, `ChangePaymentPlanStatusAction`, `PostponePaymentPlanAction`, `ForecastBalanceService::buildForecast()`. |

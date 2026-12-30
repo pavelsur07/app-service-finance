@@ -1,0 +1,91 @@
+{% extends 'balance/layout.html.twig' %}
+{% import 'balance/_macros.html.twig' as ui %}
+{% macro fields(companyId, revision) %}
+    <input type="hidden" name="_token" value="{{ csrf_token('cash_settings_' ~ companyId) }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+{% endmacro %}
+{% macro rule(companyId, settings, key, label, options, source) %}
+    <form method="post" class="d-flex flex-wrap gap-2 align-items-end mb-2">
+        {{ _self.fields(companyId, settings.revision) }}
+        <input type="hidden" name="key" value="{{ key }}">
+        <input type="hidden" name="source" value="{{ source }}">
+        <label class="flex-grow-1">{{ label }}
+            <select class="form-select" name="account">
+                <option value="">Без назначения</option>
+                {% if key starts with 'money:' and not settings.rules[key]|default(null) %}<option value="create">Создать отдельный счет и связать</option>{% endif %}
+                {% for account in options %}
+                    <option value="{{ account.id }}" {{ settings.rules[key]|default(null) == account.id ? 'selected' : '' }}>{{ account.label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="btn btn-outline-primary" name="action" value="rule">Сохранить</button>
+    </form>
+{% endmacro %}
+{% block balance_content %}
+    {% set title = 'Проводки ДДС' %}
+    <div class="vf-page-head"><div class="vf-page-head__title">
+        {% include 'balance/_path.html.twig' %}
+        <h1 class="page-title d-block">{{ title }}</h1>
+        <p class="vf-page-head__lead">С {{ ui.date(book.start_date) }} · {{ book.currency }}</p>
+    </div></div>
+    <section class="card vf-card mb-4">
+        <div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+        <div class="card-body">
+            <h2 class="h3">Автоматическое проведение {{ settings.owner ? 'включено' : 'выключено' }}</h2>
+            <p>Новые операции проводятся от имени владельца по сохраненным правилам. Платежи без назначения остаются на разборе. История загружается отдельно.</p>
+            {% if not book.initialized %}
+                <a class="btn btn-primary" href="{{ path('balance_document_new') }}">Начальные остатки</a>
+            {% else %}
+                <form method="post">
+                    {{ _self.fields(companyId, settings.revision) }}
+                    <button class="btn {{ settings.owner ? 'btn-outline-danger' : 'btn-primary' }}" name="action" value="{{ settings.owner ? 'disable' : 'enable' }}">{{ settings.owner ? 'Остановить проведение' : 'Включить от моего имени' }}</button>
+                </form>
+            {% endif %}
+        </div>
+    </section>
+    <section class="card vf-card mb-4"><div class="card-body">
+        <h2 class="h3">Денежные счета</h2>
+        {% for account in accounts %}
+            {{ _self.rule(companyId, settings, 'money:' ~ account.id, account.name, choices.money, '') }}
+        {% else %}
+            <p>Нет счетов в валюте баланса.</p>
+        {% endfor %}
+        <a href="{{ path('balance_account_new') }}">Добавить счет баланса</a>
+    </div></section>
+    <h2 class="h3">Разбор и предварительный расчет</h2>
+    <p>Назначение для одной операции важнее правила контрагента. Правило статьи действует на все платежи того же направления, если нет более точного назначения.</p>
+    {% set names = choices.money|merge(choices.counter) %}
+    {% for row in rows %}
+        <details class="card vf-card mb-2">
+            <summary class="card-body">
+                <span class="fw-semibold">{{ ui.date(row.date) }} · {{ row.inflow ? '+' : '−' }}{{ row.amount|vf_money(2, row.currency) }}</span>
+                {{ accounts[row.accountId].name|default('') }} {{ parties[row.counterpartyId]|default('') }}
+                <span class="badge bg-secondary-lt">{{ row.status }}</span>
+            </summary>
+            <div class="card-body border-top">
+                <div class="btn-list mb-3">
+                    <a href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">Операция ДДС</a>
+                    {% if row.targetTransactionId %}<a href="{{ path('cash_transaction_show', {id: row.targetTransactionId}) }}">Зачисление</a>{% endif %}
+                    {% if row.document %}<a href="{{ path('balance_document', {id: row.document}) }}">Документ баланса</a>{% endif %}
+                </div>
+                {% for line in row.lines %}
+                    <p>{{ names[line.accountId].label }} · {{ line.direction == 'increase' ? '+' : '−' }}{{ line.amount|vf_money(vf_currency_digits(currency), currency) }}</p>
+                {% endfor %}
+                {% for partIndex, part in row.parts %}
+                    <h3 class="h4 mt-3">{{ categories[part.categoryId]|default('Без статьи') }} · {{ part.amount|vf_money(2, row.currency) }}</h3>
+                    {% for key in row.keys[partIndex] %}
+                        {% set label = key starts with 'tx:' ? 'Только эта операция' : (key starts with 'party:' ? 'Статья и контрагент' : 'Вся статья') %}
+                        {{ _self.rule(companyId, settings, key, label, choices.counter, row.id) }}
+                    {% endfor %}
+                {% endfor %}
+            </div>
+        </details>
+    {% else %}
+        <p>Нет действующих операций за выбранный период.</p>
+    {% endfor %}
+    <div class="btn-list mt-3">
+        {% if sourceId %}<a href="{{ path('balance_cash') }}">Все операции</a>{% endif %}
+        {% if page > 1 %}<a class="btn" href="{{ path('balance_cash', {page: page - 1}) }}">Назад</a>{% endif %}
+        {% if more %}<a class="btn" href="{{ path('balance_cash', {page: page + 1}) }}">Далее</a>{% endif %}
+    </div>
+{% endblock %}

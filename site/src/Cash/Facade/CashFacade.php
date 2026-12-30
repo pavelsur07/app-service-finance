@@ -112,9 +112,9 @@ final readonly class CashFacade
     }
 
     /** @return list<BalanceSource> */
-    public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null): array
+    public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array
     {
-        return $this->balanceSources->fetch($companyId, $from, $to, $sourceId);
+        return $this->balanceSources->fetch($companyId, $from, $to, $sourceId, $limit, $offset);
     }
 
     public function createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
