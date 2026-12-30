@@ -10,7 +10,6 @@ use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -21,18 +20,14 @@ final class PaymentCalendarIndexController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $activeCompanyService,
-        private readonly \App\Cash\Http\PaymentCalendarPage $page,
     ) {
     }
 
     #[Route('', name: 'payment_calendar_index', methods: ['GET'])]
-    public function __invoke(Request $request, CashflowCategoryRepository $categories, PaymentPlanService $plans): Response
+    public function __invoke(CashflowCategoryRepository $categories, PaymentPlanService $plans): Response
     {
         $company = $this->activeCompanyService->getActiveCompany();
 
-        if ('list' === $request->query->get('view') || array_intersect(['from', 'to', 'account_id', 'category_id', 'status', 'counterparty_id'], $request->query->keys())) {
-            return $this->page->renderCalendar($request, $company, []);
-        }
         $write = $this->isGranted(ModuleAccess::FINANCE_WRITE);
 
         return $this->render('payment_calendar/timeline.html.twig', [

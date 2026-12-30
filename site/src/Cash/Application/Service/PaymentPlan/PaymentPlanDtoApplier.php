@@ -14,7 +14,7 @@ use Webmozart\Assert\Assert;
 
 /**
  * Переносит данные формы планового платежа в сущность. Без flush():
- * сохраняют CreatePaymentPlanAction и UpdatePaymentPlanAction.
+ * сохраняет CreatePaymentPlanAction.
  */
 final readonly class PaymentPlanDtoApplier
 {

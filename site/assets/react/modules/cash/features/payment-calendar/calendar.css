@@ -60,6 +60,7 @@
 .vf-cal-legend{display:flex;flex-wrap:wrap;gap:8px 20px;padding:10px 16px;border-top:1px solid var(--vf-border);font-size:12px;line-height:18px;color:var(--vf-text-muted)}.vf-cal-legend>span{display:inline-flex;align-items:center;gap:6px}
 .vf-cal-key{display:inline-flex;align-items:center;justify-content:center;width:22px;height:18px;border:1px solid var(--vf-border-strong);border-radius:3px;font-size:12px}.vf-cal-key.is-over{border-color:var(--vf-warn-border);background:var(--vf-warn-bg);color:var(--vf-warn-text)}.vf-cal-key.is-paid{background:#f4f6fb}.vf-cal-key.is-acc{border-left:3px solid var(--vf-primary)}
 /* боковая панель */
+.vf-cal-outside{align-self:flex-start;padding:10px 16px;text-align:left}
 .vf-cal-panel{--tblr-offcanvas-width:440px;max-width:100vw;visibility:visible}.vf-cal-panel>form{display:flex;flex:1;flex-direction:column;min-height:0}
 .vf-cal-panel .offcanvas-header{padding:16px 20px;border-bottom:1px solid var(--vf-border)}.vf-cal-panel .offcanvas-title{margin:0;font-size:18px;line-height:24px;font-weight:600}.vf-cal-panel .offcanvas-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:16px 20px}
 .vf-cal-panel h3{margin:20px 0 8px;font-size:14px;line-height:20px;font-weight:600}.vf-cal-panel h3 .ti{color:var(--vf-text-muted)}.vf-cal-panel .vf-cal-con{margin:8px 0 0;font-size:16px;line-height:24px}

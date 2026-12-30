@@ -294,7 +294,7 @@ final readonly class PaymentTimelineQuery
         }
         $current = $facts['all'][$now] ?? '0.00';
         foreach (['all', ...$ids] as $id) {
-            $dto = $this->forecast->project($start, max($horizon, $to), $today, $totals[$id] ?? [], null, $facts[$id] ?? []);
+            $dto = $this->forecast->project($start, max($horizon, $to), $today, $totals[$id] ?? [], $facts[$id] ?? []);
             if (null !== $dto->unavailableReason) {
                 return ['unavailableReason' => $dto->unavailableReason];
             }

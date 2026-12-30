@@ -1,14 +1,14 @@
 import { apiFetch } from '@/api/client';
 import type { Gap, Plan } from './calendar';
 export interface Command {
-    action: 'move' | 'edit' | 'create' | 'pay' | 'return' | 'cancel' | 'undo';
+    action: 'move' | 'edit' | 'create' | 'approve' | 'pay' | 'return' | 'cancel' | 'undo';
     ids?: string[];
     versions?: Record<string, number>;
     date?: string;
     token?: string;
     [key: string]: unknown;
 }
-export function batch(action: Command['action'], plans: Plan[], date?: string): Command {
+export function batch(action: Command['action'], plans: Pick<Plan, 'id' | 'version'>[], date?: string): Command {
     return {
         action,
         date,
@@ -21,6 +21,7 @@ export function paymentNotice(action: Command['action']): string {
         move: 'Дата изменена.',
         edit: 'Изменения сохранены.',
         create: 'Операция добавлена.',
+        approve: 'Согласовано.',
         pay: 'Отмечено оплаченным. Остаток изменится, когда появится операция по счёту.',
         return: 'Возвращено в план.',
         cancel: 'Операция отменена.',

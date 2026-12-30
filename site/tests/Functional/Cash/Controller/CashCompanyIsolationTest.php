@@ -6,7 +6,6 @@ namespace App\Tests\Functional\Cash\Controller;
 
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Import\CashFileImportProfile;
-use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Company\Entity\Company;
 use App\Company\Entity\User;
@@ -71,9 +70,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'транзакция: edit' => ['GET', '/finance/cash-transactions/%s/edit', 'transaction'];
         yield 'транзакция: splits' => ['GET', '/finance/cash-transactions/%s/splits', 'transaction'];
         yield 'транзакция: refund-pl' => ['GET', '/finance/cash-transactions/%s/refund-pl', 'transaction'];
-        yield 'план платежа: edit' => ['GET', '/finance/payment-calendar/%s/edit', 'plan'];
-        yield 'план платежа: status' => ['POST', '/finance/payment-calendar/%s/status', 'plan'];
-        yield 'план платежа: postpone' => ['POST', '/finance/payment-calendar/%s/postpone', 'plan'];
         yield 'счёт: edit' => ['GET', '/accounts/%s/edit', 'account'];
         yield 'статья ДДС: edit' => ['GET', '/cashflow-categories/%s/edit', 'category'];
         yield 'статья ДДС: delete' => ['POST', '/cashflow-categories/%s/delete', 'category'];
@@ -103,7 +99,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'профиль импорта' => ['/cash/import/file/profiles/%s/edit', 'profile'];
         yield 'подключение банка' => ['/bank-connections/%s/edit', 'connection'];
         yield 'транзакция' => ['/finance/cash-transactions/%s', 'transaction'];
-        yield 'план платежа' => ['/finance/payment-calendar/%s/edit', 'plan'];
         yield 'транзакция: edit' => ['/finance/cash-transactions/%s/edit', 'transaction'];
         yield 'транзакция: splits' => ['/finance/cash-transactions/%s/splits', 'transaction'];
         yield 'счёт' => ['/accounts/%s/edit', 'account'];
@@ -220,17 +215,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         self::assertSame(['Сессия предпросмотра не найдена. Пожалуйста, загрузите файл заново.'], $this->flashes('danger'));
     }
 
-    public function testPaymentCalendarIgnoresInvalidIdFilters(): void
-    {
-        $this->client->request('GET', '/finance/payment-calendar', [
-            'account_id' => 'urn:uuid:'.$this->own['account'],
-            'category_id' => 'not-a-uuid',
-            'counterparty_id' => 'not-a-uuid',
-        ]);
-
-        self::assertResponseIsSuccessful();
-    }
-
     /**
      * @return array{User, Company}
      */
@@ -274,9 +258,8 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
             ->withId(Uuid::uuid7()->toString())
             ->withCompanyId((string) $company->getId())
             ->build();
-        $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $category, new \DateTimeImmutable('today'), '100.00');
 
-        foreach ([$account, $category, $transaction, $profile, $connection, $plan] as $entity) {
+        foreach ([$account, $category, $transaction, $profile, $connection] as $entity) {
             $em->persist($entity);
         }
 
@@ -286,7 +269,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
             'transaction' => (string) $transaction->getId(),
             'profile' => $profile->getId(),
             'connection' => (string) $connection->getId(),
-            'plan' => (string) $plan->getId(),
         ];
     }
 

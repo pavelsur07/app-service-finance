@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.469 | 2026-12-30 | Cash — платёжный календарь только лентой: действие `approve`, поле `outside` в GET, отмена плана-перевода. Удалены Twig-список и формы (`payment_calendar_new`, `_edit`, `_status`, `_postpone`), `PaymentCalendarPage`, `PaymentCalendarQuery`, `PaymentPlanType`, `UpdatePaymentPlanAction`, `ChangePaymentPlanStatusAction`, `PostponePaymentPlanAction`, `ForecastBalanceService::buildForecast()`. |
 | 2.468 | 2026-12-30 | Cash — «Проверка статей ДДС» на React (страница `review` острова `cash-operations-pages`) и JSON API `/api/cash/category-review`. Удалены HTML POST вердикта, отмены, закрытия, порога и ИИ-перепроверки, Twig-страница и `assets/pages/cash_category_review.js`. |
 | 2.467 | 2026-12-30 | Marketplace и MarketplacePlProjection — штрафы Ozon в отдельной статье ОПиУ, синхронизация с датой начала правила. |
 | 2.466 | 2026-12-30 | Cash — переводы между счетами на React (`cash-transfer-pages`) и JSON API `/api/cash/transfers`; повтор создания с другими данными — 409. Удалены HTML POST перевода, `CashTransferDeleteController`, `CashTransferRestoreController`, Twig-страницы и `assets/pages/cash_transfer.js`. |

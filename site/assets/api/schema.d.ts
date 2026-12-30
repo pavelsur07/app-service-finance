@@ -933,7 +933,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Создать, изменить, перенести, оплатить или отменить операцию */
+        /** Создать, изменить, перенести, согласовать, оплатить или отменить операцию */
         post: operations["post_api_cash_payment_calendar_change"];
         delete?: never;
         options?: never;
@@ -11047,7 +11047,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней */
+            /** @description Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней; outside — отменённые планы и переводы периода вне прогноза */
             200: {
                 headers: {
                     [name: string]: unknown;

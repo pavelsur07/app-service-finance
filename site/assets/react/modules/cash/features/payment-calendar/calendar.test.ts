@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, settings, serialize, mark, sum } from './calendar';
+import { columns, settings, serialize, mark, sum, visible } from './calendar';
 
 describe('Платёжный календарь', () => {
     it('восстанавливает фильтры и переход месяца из URL без параметров списка', () => {
@@ -10,6 +10,38 @@ describe('Платёжный календарь', () => {
         expect(days[13].to).toBe('2026-11-01');
         expect(settings(serialize(view), '2027-01-01')).toEqual(view);
         expect(serialize(view)).not.toContain('from=');
+    });
+    it('открывает закладки прежнего списка с их периодом, счётом и статусом', () => {
+        const view = settings('?view=list&from=2026-09-01&to=2026-09-30&account_id=a&status=APPROVED', '2026-10-21');
+        expect(view).toMatchObject({
+            start: '2026-09-01',
+            accounts: ['a'],
+            status: 'APPROVED',
+        });
+        expect(settings(serialize(view), '2027-01-01')).toEqual(view);
+        expect(settings('?status=CANCELED', '2026-10-21').status).toBe('all');
+    });
+    it('ищет по контрагенту, статье и комментарию и отбирает по статусу', () => {
+        const plan = {
+            day: '2026-10-21',
+            type: 'OUTFLOW',
+            status: 'PLANNED',
+            party: 'ООО «Полёт»',
+            comment: null,
+        };
+        const plans = [
+            { ...plan, id: 'a', article: 'Аренда' },
+            { ...plan, id: 'b', article: 'Связь', status: 'APPROVED' },
+        ] as Plan[];
+        const found = (query: string) =>
+            visible(plans, settings(query, '2026-10-21'), {
+                from: '2026-10-21',
+                to: '2026-10-21',
+            }).map((p) => p.id);
+        expect(found('')).toEqual(['a', 'b']);
+        expect(found('?text=полет+аренда')).toEqual(['a']);
+        expect(found('?status=APPROVED')).toEqual(['b']);
+        expect(found('?text=налог')).toEqual([]);
     });
     it('начинает восемь недель с понедельника', () => {
         const weeks = columns(settings('?scale=week&start=2026-10-21', '2026-10-21'));

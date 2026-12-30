@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { useResource } from '@/react/shared/lib/useResource';
-import { columns, settings, serialize } from './calendar';
+import { columns, noRowFilters, settings, serialize } from './calendar';
 import type { CalendarProps, Panel, Timeline, View } from './calendar';
 import { CalendarView } from './CalendarView';
 import { Panels } from './Panels';
@@ -143,9 +143,6 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                             Заполнить месяц
                         </button>
                     )}
-                    <a href="?view=list" className="btn">
-                        Списком
-                    </a>
                     {props.canWrite && (
                         <button className="btn btn-primary" onClick={add} disabled={!data}>
                             + Добавить операцию
@@ -180,9 +177,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                             scale: 'week',
                             currency: 'ALL',
                             accounts: [],
-                            type: 'all',
-                            hidePaid: false,
-                            onlyMoved: false,
+                            ...noRowFilters,
                         });
                         reload();
                         setNotice({ text: 'Создано платежей · ' + result.created, token: result.undo });
@@ -254,6 +249,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     ))}
                 </div>
             ) : !data.plans.length &&
+              !data.outside.length &&
               !Object.keys(data.accounts).length &&
               !view.accounts.length &&
               !data.gap &&
