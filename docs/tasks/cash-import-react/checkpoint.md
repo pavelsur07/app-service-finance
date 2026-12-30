@@ -1,8 +1,8 @@
 ## Current checkpoint
 
 **Phase:** Handoff
-**Status:** in progress
+**Status:** done
 **Task base commit:** 04edeee18
 
 ### Exact next action
-- Внутреннее и внешнее ревью, полные гейты, затем PR → Ready
+- Ждать «merge and deploy #3391»

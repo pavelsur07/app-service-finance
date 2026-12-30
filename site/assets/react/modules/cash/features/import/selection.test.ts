@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, PlanRow } from './import.api';
-import { isMarked, mark, marksOf, startSelection, withPage } from './selection';
+import { bulkDone, isMarked, mark, marksOf, startSelection, withPage } from './selection';
 
 const row = (id: string, selected: boolean, action: PlanRow['action'] = 'update_description'): PlanRow => ({ row_id: id, selected, action }) as PlanRow;
 const plan = (id: string, items: PlanRow[], count = 0): Plan => ({ plan_id: id, items, selected_count: count }) as Plan;
@@ -23,6 +23,18 @@ describe('выбор обновлений', () => {
     it('другой план начинает выбор заново', () => {
         const state = withPage(mark(startSelection(plan('p', [row('r2', false)])), 'r2', true), plan('q', [row('r2', false)]));
         expect(marksOf(state)).toEqual({ plan_id: 'q', visible: ['r2'], selected: [] });
+    });
+
+    it('массовое действие держит блокировку до обновлённой страницы', () => {
+        const before = plan('p', [row('r2', true)], 1);
+        const sending = { ...mark(startSelection(before), 'r2', true), bulk: 'sending' as const };
+        const early = withPage(sending, plan('p', [row('r2', true)], 1));
+        expect(early.bulk).toBe('sending');
+        const waiting = bulkDone(early);
+        expect(waiting.bulk).toBe('reloading');
+        const fresh = withPage(waiting, plan('p', [row('r2', false)], 0));
+        expect(fresh.bulk).toBeNull();
+        expect(marksOf(fresh).selected).toEqual([]);
     });
 
     it('та же страница не меняет состояние', () => {

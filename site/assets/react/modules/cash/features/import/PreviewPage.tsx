@@ -61,7 +61,7 @@ function PlanView({ plan, params, csrfToken, canWrite, hrefFor, onParams, onFail
     const [starting, setStarting] = useState(false);
     const id = useId();
     const { summary } = plan;
-    const locked = !canWrite || starting;
+    const locked = !canWrite || starting || selection.locked;
     useReloadOnReturn(starting);
 
     const go = (next: PlanParams, top = false): void => {
@@ -130,7 +130,7 @@ function PlanView({ plan, params, csrfToken, canWrite, hrefFor, onParams, onFail
                 </div>
                 <div className="card-footer d-flex justify-content-between gap-2">
                     <a href={IMPORT_ROUTES.mapping} className="btn">К колонкам</a>
-                    {canWrite && <button type="button" className="btn btn-primary" disabled={starting} onClick={start}>{starting ? 'Запускаю…' : 'Запустить импорт'}</button>}
+                    {canWrite && <button type="button" className="btn btn-primary" disabled={locked} onClick={start}>{starting ? 'Запускаю…' : 'Запустить импорт'}</button>}
                 </div>
             </div>
         </>

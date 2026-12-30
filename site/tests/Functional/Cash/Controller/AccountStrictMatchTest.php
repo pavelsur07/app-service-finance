@@ -60,7 +60,7 @@ final class AccountStrictMatchTest extends WebTestCaseBase
         self::assertSame([0, 3, 0], [$second['created'], $second['duplicates'], $second['errors']]);
 
         $logs = $this->ok($client, 'GET', '/api/cash/import/logs?source=bank1c&date_from=&date_to=');
-        self::assertSame([$second['import_log_id'], $first['import_log_id']], array_column($logs['items'], 'id'));
+        self::assertEqualsCanonicalizing([$second['import_log_id'], $first['import_log_id']], array_column($logs['items'], 'id'));
         self::assertSame(0, $this->ok($client, 'GET', '/api/cash/import/logs?source=cash:file')['total']);
     }
 

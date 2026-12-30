@@ -11,9 +11,11 @@ export interface SelectionState {
     touched: Readonly<Record<string, boolean>>;
     /** Выбрано во всём файле. */
     count: number;
+    /** «Выбрать все» или «Снять»: до обновлённой страницы отметки экрана устарели — ни менять, ни запускать. */
+    bulk: 'sending' | 'reloading' | null;
 }
 
-export const startSelection = (page: Plan): SelectionState => ({ page, touched: {}, count: page.selected_count });
+export const startSelection = (page: Plan): SelectionState => ({ page, touched: {}, count: page.selected_count, bulk: null });
 
 /** Пришла другая страница: отметки того же плана остаются, другого — нет. */
 export function withPage(state: SelectionState, page: Plan): SelectionState {
@@ -21,10 +23,16 @@ export function withPage(state: SelectionState, page: Plan): SelectionState {
         return state;
     }
 
-    return state.page.plan_id === page.plan_id ? { ...startSelection(page), touched: state.touched } : startSelection(page);
+    // Страница, прочитанная до ответа на массовое действие, блокировку не снимает.
+    const bulk = state.bulk === 'sending' ? state.bulk : null;
+
+    return { ...startSelection(page), touched: state.page.plan_id === page.plan_id ? state.touched : {}, bulk };
 }
 
 export const mark = (state: SelectionState, row: string, selected: boolean): SelectionState => ({ ...state, touched: { ...state.touched, [row]: selected } });
+
+/** Сервер выполнил массовое действие: прежние отметки не действуют, ждём новую страницу. */
+export const bulkDone = (state: SelectionState): SelectionState => ({ ...state, touched: {}, bulk: 'reloading' });
 
 export const isMarked = (state: SelectionState, row: string): boolean => state.touched[row] ?? state.page.items.find((item) => item.row_id === row)?.selected ?? false;
 

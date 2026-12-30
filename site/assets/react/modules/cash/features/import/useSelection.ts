@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ImportApi, Marks, Plan } from './import.api';
-import { isMarked, mark, marksOf, startSelection, withPage } from './selection';
+import { bulkDone, isMarked, mark, marksOf, startSelection, withPage } from './selection';
 import type { SelectionState } from './selection';
 
 export interface Selection {
@@ -8,6 +8,8 @@ export interface Selection {
     /** Выбрано во всём файле. */
     count: number;
     busy: boolean;
+    /** Массовое действие ещё не дошло до экрана: флажки и запуск выключены. */
+    locked: boolean;
     toggle: (rowId: string, selected: boolean) => void;
     all: (operation: 'all' | 'none') => void;
     /** Отметки для запуска импорта. */
@@ -41,6 +43,7 @@ export function useSelection(plan: Plan, api: ImportApi, onError: (error: unknow
         isSelected: (row) => isMarked(state, row),
         count: state.count,
         busy: pending > 0,
+        locked: state.bulk !== null,
         toggle: (row, selected) => {
             setStored((previous) => mark(previous, row, selected));
             send(
@@ -49,14 +52,17 @@ export function useSelection(plan: Plan, api: ImportApi, onError: (error: unknow
                 (previous) => mark(previous, row, !selected),
             );
         },
-        all: (operation) => send(
-            () => api.select({ plan_id: plan.plan_id, visible: [], selected: [] }, operation),
-            () => {
-                setStored((previous) => ({ ...previous, touched: {} }));
-                reload();
-            },
-            (previous) => previous,
-        ),
+        all: (operation) => {
+            setStored((previous) => ({ ...previous, bulk: 'sending' }));
+            send(
+                () => api.select({ plan_id: plan.plan_id, visible: [], selected: [] }, operation),
+                () => {
+                    setStored(bulkDone);
+                    reload();
+                },
+                (previous) => ({ ...previous, bulk: null }),
+            );
+        },
         marks: () => marksOf(state),
         settled: () => queue.current,
     };

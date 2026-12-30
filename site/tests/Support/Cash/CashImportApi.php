@@ -64,6 +64,11 @@ trait CashImportApi
             return null;
         }
 
-        return json_decode($content, true, 512, \JSON_THROW_ON_ERROR)['error'] ?? null;
+        $error = json_decode($content, true, 512, \JSON_THROW_ON_ERROR)['error'] ?? null;
+        self::assertIsArray($error, $content);
+        self::assertIsString($error['code'] ?? null);
+        self::assertIsString($error['message'] ?? null);
+
+        return $error;
     }
 }

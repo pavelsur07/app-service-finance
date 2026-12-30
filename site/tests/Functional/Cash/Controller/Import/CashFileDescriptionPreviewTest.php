@@ -272,7 +272,7 @@ final class CashFileDescriptionPreviewTest extends WebTestCaseBase
         self::assertFalse($result['delivered']);
         self::assertSame($result['job_id'], $this->session($client)['committed_job_id']);
         self::assertSame('queued', $this->em()->getConnection()->fetchOne('SELECT status FROM cash_file_import_jobs WHERE id = :id', ['id' => $result['job_id']]));
-        self::assertSame($result['job_id'], $this->commit($client, $preview)['job_id']);
+        self::assertSame($result, $this->commit($client, $preview), 'Повтор сохраняет предупреждение об очереди.');
         self::assertSame(1, $this->jobs($company));
     }
 

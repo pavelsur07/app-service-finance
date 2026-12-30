@@ -44,7 +44,8 @@ class ImportLogRepository extends ServiceEntityRepository
         $qb = $this->createQueryBuilder('l')
             ->andWhere('l.company = :company')
             ->setParameter('company', $company)
-            ->orderBy('l.startedAt', \SortDirection::Descending);
+            ->orderBy('l.startedAt', \SortDirection::Descending)
+            ->addOrderBy('l.id', \SortDirection::Descending);
 
         if (!empty($filters['source'])) {
             $qb->andWhere('l.source = :source')->setParameter('source', $filters['source']);

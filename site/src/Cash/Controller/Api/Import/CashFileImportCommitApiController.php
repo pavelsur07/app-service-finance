@@ -62,7 +62,7 @@ final class CashFileImportCommitApiController extends AbstractController
             throw CashImportStateException::changed();
         }
         if (is_string($payload['committed_job_id'] ?? null)) {
-            return $this->json(['job_id' => $payload['committed_job_id'], 'delivered' => true]);
+            return $this->json(['job_id' => $payload['committed_job_id'], 'delivered' => true === ($payload['delivered'] ?? null)]);
         }
         $fileName = $payload['file_name'] ?? null;
         $extension = $payload['stored_ext'] ?? null;
@@ -90,6 +90,8 @@ final class CashFileImportCommitApiController extends AbstractController
         $payload['committed_job_id'] = $job->getId();
         $session->set(CashFileImportPage::SESSION_KEY, $payload);
         $delivered = CashFileImportJob::STATUS_QUEUED !== $job->getStatus() || ($this->dispatch)((string) $job->getCompany()->getId(), (string) $job->getId());
+        // Повтор запуска вернёт тот же ответ: предупреждение об очереди не теряется.
+        $session->set(CashFileImportPage::SESSION_KEY, ['delivered' => $delivered] + $payload);
 
         return $this->json(['job_id' => $job->getId(), 'delivered' => $delivered]);
     }

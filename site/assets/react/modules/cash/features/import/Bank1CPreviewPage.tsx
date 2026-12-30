@@ -25,7 +25,8 @@ export function Bank1CPreviewPage({ csrfToken, canWrite }: PageProps): JSX.Eleme
     const api = useMemo(() => importApi(csrfToken), [csrfToken]);
     const { state, navigate, hrefFor } = useUrlState(codec.read, codec.toSearch);
     const { resource, problem, refuse } = useImportStep<Statement>(API_URLS.statement(pageOf(state.page)), IMPORT_ROUTES.bank1c);
-    const [overwrite, setOverwrite] = useState(false);
+    // Согласие — для выписки, при которой его дали: во второй вкладке могли загрузить другую.
+    const [overwriteFor, setOverwriteFor] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [result, setResult] = useState<StatementResult | null>(null);
@@ -34,7 +35,7 @@ export function Bank1CPreviewPage({ csrfToken, canWrite }: PageProps): JSX.Eleme
     const commit = (previewId: string): void => {
         setBusy(true);
         setNotice(null);
-        api.commitStatement(previewId, overwrite).then(
+        api.commitStatement(previewId, overwriteFor === previewId).then(
             (done) => {
                 setResult(done);
                 // Предпросмотра больше нет: обновление страницы откроет загрузку, а не ошибку.
@@ -84,7 +85,7 @@ export function Bank1CPreviewPage({ csrfToken, canWrite }: PageProps): JSX.Eleme
                             <div className="card">
                                 <div className="card-body">
                                     <label className="form-check mb-0">
-                                        <input type="checkbox" className="form-check-input" checked={overwrite} disabled={!canWrite || busy} onChange={(e) => setOverwrite(e.target.checked)} />
+                                        <input type="checkbox" className="form-check-input" checked={overwriteFor === page.preview_id} disabled={!canWrite || busy} onChange={(e) => setOverwriteFor(e.target.checked ? page.preview_id : null)} />
                                         <span className="form-check-label">Перезаписывать дубли</span>
                                         <span className="form-check-description">Операции, которые уже есть, получат данные из этой выписки. Без отметки они не изменятся.</span>
                                     </label>
