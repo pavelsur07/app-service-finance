@@ -24,6 +24,9 @@ export interface CategoryState {
     plCategory: string;
 }
 
+/** Предел целого в базе; он же у загрузки из JSON. */
+const MAX_SORT = 2_147_483_647;
+
 export type FieldErrors = Partial<Record<keyof CategoryState, string>>;
 
 export interface SaveFailure {
@@ -60,7 +63,7 @@ export function validate(state: CategoryState, system: boolean): FieldErrors {
 
     return {
         ...(state.name.trim() === '' && { name: 'Введите наименование.' }),
-        ...(!/^-?\d{1,7}$/.test(state.sort.trim()) && { sort: 'Введите целое число.' }),
+        ...((!/^-?\d+$/.test(state.sort.trim()) || Math.abs(Number(state.sort)) > MAX_SORT) && { sort: 'Введите целое число.' }),
     };
 }
 

@@ -6,6 +6,7 @@ namespace App\Tests\Functional\Cash\Controller;
 
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\Transaction\CashflowFlowKind;
+use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
 use App\Company\Security\AccessLevel;
@@ -69,6 +70,57 @@ final class CashflowCategoryFormApiTest extends WebTestCaseBase
         self::assertSame('Оборудование', $this->saved($body['id'])->getName());
     }
 
+    public function testRepeatWithUnparsedFieldIsNotReportedAsSaved(): void
+    {
+        $client = static::createClient();
+        $this->login($client);
+        $this->em()->flush();
+        $body = $this->body(['id' => Uuid::uuid7()->toString()]);
+        $this->ok($client, 'POST', self::URL, $body);
+
+        foreach ([['code' => 'аренда'], ['plCategoryId' => Uuid::uuid7()->toString()]] as $change) {
+            $this->fails($client, 409, 'cashflow_category_already_saved', 'POST', self::URL, $change + $body);
+        }
+    }
+
+    public function testRepeatThatWaitedForParallelOneReturnsSameCategory(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $this->em()->flush();
+        $body = $this->body(['id' => Uuid::uuid7()->toString()]);
+        $this->ok($client, 'POST', self::URL, $body);
+
+        // Повтор искал статью до коммита первого запроса: первый поиск её не видит.
+        foreach ([[$body, 201], [['name' => 'Другая'] + $body, 409]] as [$repeat, $status]) {
+            self::ensureKernelShutdown();
+            $client = static::createClient();
+            $owner = $this->em()->find(Company::class, $company->getId())?->getUser();
+            self::assertNotNull($owner);
+            $client->loginUser($owner);
+            $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+            $token = $this->csrfToken($client, 'cash_api');
+            $client->disableReboot();
+            static::getContainer()->set(CashflowCategoryRepository::class, new class(static::getContainer()->get('doctrine')) extends CashflowCategoryRepository {
+                private bool $hidden = true;
+
+                public function findOneByIdAndCompanyId(string $id, string $companyId): ?CashflowCategory
+                {
+                    if ($this->hidden) {
+                        $this->hidden = false;
+
+                        return null;
+                    }
+
+                    return parent::findOneByIdAndCompanyId($id, $companyId);
+                }
+            });
+            $client->jsonRequest('POST', self::URL, $repeat, ['HTTP_X_CSRF_TOKEN' => $token]);
+            self::assertResponseStatusCodeSame($status, (string) $client->getResponse()->getContent());
+        }
+        self::assertSame(1, $this->categoryCount($company));
+    }
+
     public function testCreateRefusesForeignReferencesAndBadFields(): void
     {
         $client = static::createClient();
@@ -87,6 +139,8 @@ final class CashflowCategoryFormApiTest extends WebTestCaseBase
             ['name', ['name' => null]],
             ['name', ['name' => str_repeat('я', 256)]],
             ['sort', ['sort' => null]],
+            ['sort', ['sort' => 2_147_483_648]],
+            ['id', ['id' => '']],
             ['code', ['code' => 'код']],
             ['code', ['code' => CashflowCategory::CODE_OPERATING]],
             ['flowKind', ['flowKind' => 'TECHNICAL']],

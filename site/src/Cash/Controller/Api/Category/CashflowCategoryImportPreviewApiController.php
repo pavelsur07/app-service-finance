@@ -49,13 +49,15 @@ final class CashflowCategoryImportPreviewApiController extends AbstractControlle
         }
         try {
             $payload = json_decode($file->getContent(), true, 32, \JSON_THROW_ON_ERROR);
+            // И обратно: число вне диапазона (1e999) разбирается, но не кодируется.
+            $json = json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE);
         } catch (\JsonException) {
             throw new InvalidCashImportFileException('Файл не JSON или повреждён.');
         }
 
         return $this->json(CashflowCategoryImportPreview::fromPlan(
             $file->getClientOriginalName(),
-            json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
+            $json,
             $this->import->preview($this->companyService->getActiveCompany(), $payload),
         ));
     }

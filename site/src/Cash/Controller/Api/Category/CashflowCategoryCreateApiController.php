@@ -6,15 +6,18 @@ namespace App\Cash\Controller\Api\Category;
 
 use App\Cash\Api\Request\CashflowCategoryFormRequest;
 use App\Cash\Application\Category\SaveCashflowCategoryAction;
+use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Exception\CashflowCategoryAlreadySavedException;
 use App\Cash\Http\CashAutoRulePage;
 use App\Cash\Http\CashflowCategoryForm;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
+use App\Company\Entity\Company;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
@@ -52,20 +55,42 @@ final class CashflowCategoryCreateApiController extends AbstractController
         $id = strtolower($request->id);
         $category = $this->save->createDraft($company, $id);
         $form = $this->form->submit($company, $category, $request);
-        // До проверки формы: код уже записанной статьи она сочла бы занятым.
-        $saved = $this->categories->findOneByIdAndCompanyId($id, (string) $company->getId());
-        if (null !== $saved) {
-            if (!$form->isSynchronized() || !$category->hasSameContent($saved)) {
-                throw CashflowCategoryAlreadySavedException::named($saved->getName());
+        // Поиск записанной — после проверки формы: свой же код она считает занятым, а параллельный повтор мог успеть записать статью.
+        $valid = $form->isValid();
+        if (!$this->isRepeat($company, $category, $form)) {
+            if (!$valid) {
+                return CashAutoRulePage::formErrorResponse($form);
             }
-
-            return $this->json(['id' => $id], JsonResponse::HTTP_CREATED);
+            try {
+                ($this->save)($category);
+            } catch (\DomainException $refusal) {
+                // Параллельный повтор записал статью, пока этот ждал блокировку дерева.
+                if (!$this->isRepeat($company, $category, $form)) {
+                    throw $refusal;
+                }
+            }
         }
-        if (!$form->isValid()) {
-            return CashAutoRulePage::formErrorResponse($form);
-        }
-        ($this->save)($category);
 
         return $this->json(['id' => $id], JsonResponse::HTTP_CREATED);
+    }
+
+    /**
+     * Статья с этим ключом уже записана с теми же данными; с другими — отказ.
+     *
+     * @param FormInterface<CashflowCategory> $form
+     */
+    private function isRepeat(Company $company, CashflowCategory $category, FormInterface $form): bool
+    {
+        $saved = $this->categories->findOneByIdAndCompanyId((string) $category->getId(), (string) $company->getId());
+        if (null === $saved) {
+            return false;
+        }
+        // Неразобранное поле в статью не попало: сравнение содержимого его не заметит.
+        $parsed = array_all(iterator_to_array($form), static fn (FormInterface $field): bool => $field->isSynchronized());
+        if (!$parsed || !$category->hasSameContent($saved)) {
+            throw CashflowCategoryAlreadySavedException::named($saved->getName());
+        }
+
+        return true;
     }
 }

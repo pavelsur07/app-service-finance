@@ -23,6 +23,7 @@ final readonly class CashflowCategoryFormRequest
      * @param string|null $flowKind вид деятельности корневой статьи; вложенная наследует его, null — не менять
      */
     public function __construct(
+        #[Assert\NotBlank(message: 'Нужен ключ повтора.', allowNull: true)]
         #[Assert\Uuid(message: 'Неверный ключ повтора.', versions: [Assert\Uuid::V7_MONOTONIC])]
         public ?string $id,
         #[Assert\NotBlank(message: 'Введите наименование.', allowNull: true, normalizer: 'trim')]
@@ -36,7 +37,7 @@ final readonly class CashflowCategoryFormRequest
         #[OA\Property(type: 'string', enum: ['OPERATING', 'INVESTING', 'FINANCING'], nullable: true)]
         #[Assert\Choice(choices: ['OPERATING', 'INVESTING', 'FINANCING'], message: 'Выберите вид деятельности.')]
         public ?string $flowKind,
-        #[Assert\Range(notInRangeMessage: 'Число от {{ min }} до {{ max }}.', min: -1_000_000, max: 1_000_000)]
+        #[Assert\Range(notInRangeMessage: 'Число от {{ min }} до {{ max }}.', min: -2_147_483_647, max: 2_147_483_647)]
         public ?int $sort,
         public ?string $parentId,
         public bool $allowPlDocument,

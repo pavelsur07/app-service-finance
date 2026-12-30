@@ -25,8 +25,10 @@ export function CategoryFields({ card, options, state, errors, disabled, onField
     const system = card?.system ?? false;
     const locked = card?.parentLocked ?? false;
     const inherits = state.parent !== '';
+    // Вид нового родителя форма не знает: чужой прежний вид не показываем.
+    const inheritsUnknown = inherits && state.parent !== (card?.parentId ?? '');
     const tree = useMemo(() => treeFromFlat(options.parents), [options.parents]);
-    const parentName = options.parents.find((item) => item.id === state.parent)?.name ?? card?.parentName ?? 'Корневая статья';
+    const parentName = inherits ? (options.parents.find((item) => item.id === state.parent)?.name ?? card?.parentName ?? 'Корневая статья') : 'Корневая статья';
     const control = (name: keyof CategoryState) => ({
         id: fieldId(name),
         'aria-invalid': errors[name] !== undefined,
@@ -108,7 +110,8 @@ export function CategoryFields({ card, options, state, errors, disabled, onField
                             <span className="form-check-label">Разрешено создавать документы ОПиУ из этой категории</span>
                         </label>
                         {field('flowKind', 'Вид деятельности', (
-                            <select {...control('flowKind')} className={selectClass('flowKind')} disabled={locked || inherits} value={state.flowKind} onChange={(e) => onField({ flowKind: e.target.value as CategoryState['flowKind'] })}>
+                            <select {...control('flowKind')} className={selectClass('flowKind')} disabled={locked || inherits} value={inheritsUnknown ? '' : state.flowKind} onChange={(e) => onField({ flowKind: e.target.value as CategoryState['flowKind'] })}>
+                                {inheritsUnknown && <option value="">Как у корневой статьи</option>}
                                 {state.flowKind === 'TECHNICAL' && <option value="TECHNICAL">Технические операции</option>}
                                 {FLOW_KIND_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                             </select>

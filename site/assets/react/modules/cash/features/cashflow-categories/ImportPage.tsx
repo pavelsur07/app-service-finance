@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
+import { ApiError } from '@/api/client';
 import { leaveNotice } from '@/react/shared/lib/nextNotice';
 import { useReloadOnReturn } from '@/react/shared/lib/useReloadOnReturn';
 import { errorText } from '@/react/shared/ui/Notice';
@@ -23,6 +24,10 @@ export function ImportPage({ canWrite, csrfToken }: CashflowCategoriesPageProps)
         request.then(done, (error: unknown) => {
             setNotice({ variant: 'danger', text: errorText(error, 'Не удалось загрузить файл. Попробуйте ещё раз.') });
             setBusy(null);
+            // Отказ по содержанию: дерево изменилось, прежний план повторять незачем.
+            if (error instanceof ApiError && error.status === 422) {
+                setPreview(null);
+            }
         });
     };
     const show = (event: FormEvent): void => {
@@ -56,7 +61,7 @@ export function ImportPage({ canWrite, csrfToken }: CashflowCategoriesPageProps)
                         Статьи, которых нет в файле, не меняются и не удаляются. До кнопки «Применить» ничего не записывается.
                     </p>
                     <label className="form-label required" htmlFor={id}>Файл выгрузки (JSON, до 1 МБ)</label>
-                    <input id={id} type="file" className="form-control" accept="application/json,.json" required onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
+                    <input id={id} type="file" className="form-control" accept="application/json,.json" required onClick={(e) => { /* Иначе исправленный файл с тем же именем браузер не отдаст. */ e.currentTarget.value = ''; setFile(null); setPreview(null); }} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
                 </fieldset>
                 <div className="card-footer text-end">
                     <button type="submit" className="btn btn-primary" disabled={!canWrite || busy !== null}>{busy === 'preview' ? 'Проверяю…' : 'Показать предпросмотр'}</button>

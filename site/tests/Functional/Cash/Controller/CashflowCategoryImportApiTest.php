@@ -182,7 +182,7 @@ final class CashflowCategoryImportApiTest extends WebTestCaseBase
 
     public function testBrokenJsonIsRejected(): void
     {
-        foreach ([['{"name": ', 'не JSON'], [str_repeat(' ', 1_048_577), 'больше 1 МБ']] as [$content, $message]) {
+        foreach ([['{"name": ', 'не JSON'], ['[1e999]', 'не JSON'], [str_repeat(' ', 1_048_577), 'больше 1 МБ']] as [$content, $message]) {
             $error = $this->uploadRaw($content)['error'];
             self::assertResponseStatusCodeSame(422);
             self::assertStringContainsString($message, $error['message']);

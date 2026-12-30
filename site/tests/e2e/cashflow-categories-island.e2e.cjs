@@ -110,6 +110,7 @@ let page = null;
   await p.click(field('parent'));
   await p.waitForSelector('.dds-tree__all');
   await p.click('.dds-tree__all');
+  await t('edit: picked root is shown', async () => same(await $text(field('parent')), 'Корневая статья'));
   await t('edit: root category chooses its own flow kind', async () => same(await p.$eval(field('flowKind'), (n) => n.disabled), false));
   await pickParent(NOTE);
   await p.type(field('description'), 'Проверка');
@@ -135,7 +136,19 @@ let page = null;
   await p.waitForSelector('.alert-danger');
   await t('import: broken file is refused in place', () => has('не JSON'));
   await send('same.json', JSON.stringify([node]));
+  // Тот же путь, новое содержимое: выбор через окно браузера, как у человека.
+  const samePath = async (text) => {
+    await p.waitForSelector('input[type=file]:enabled');
+    file('same.json', text);
+    const [chooser] = await Promise.all([p.waitForFileChooser(), p.click('input[type=file]')]);
+    await chooser.accept([path.join(os.tmpdir(), 'same.json')]);
+    await press('Показать предпросмотр');
+  };
+  await samePath('{');
+  await waitText('не JSON');
+  await samePath(JSON.stringify([node]));
   await waitText('Изменений нет');
+  await t('import: corrected file with the same name is accepted', async () => same(await count('.alert-danger'), 0));
   await t('import: unchanged file has nothing to apply', async () => same(await p.$$eval('button', (n) => n.filter((b) => b.textContent === 'Применить').length), 0));
   node.children[0].name = `${NOTE} из файла`;
   node.children.push({ name: `${NOTE} новая` });

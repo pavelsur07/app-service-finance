@@ -1614,7 +1614,7 @@ RefundPlReview строит проверяемый снимок пары, Decide
 ### Cash: удаление статьи ДДС
 
 - На `cashflow_categories` ссылаются без `ON DELETE`: `cash_transaction`, `cash_transaction_split`, `payment_plan`, `cash_transaction_auto_rule`. Используемую статью удалить нельзя.
-- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
+- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action: `wrapInTransaction()` с блокировкой дерева.
 - `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Причина видна до удаления: в списке и в карточке — окно острова `cashflow-categories` (`blockedReason`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
 
 ### Cash: экран «Категории ДДС»
