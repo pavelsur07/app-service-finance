@@ -47,6 +47,7 @@ use App\Cash\Exception\StatementImportOutsideTransactionException;
 use App\Cash\Exception\StatementImportTargetNotFoundException;
 use App\Cash\Infrastructure\Lock\CashImportAccountLock;
 use App\Cash\Infrastructure\Lock\CashImportLogLease;
+use App\Cash\Infrastructure\Query\BalanceSourcesQuery;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashDashboardQuery;
 use App\Cash\Infrastructure\Query\CashReportQuery;
@@ -63,7 +64,11 @@ use App\Company\Facade\CompanyFacade;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Ramsey\Uuid\Uuid;
 
-/** @phpstan-import-type ExternalCashTransaction from ExternalCashReadQuery */
+/**
+ * @phpstan-import-type ExternalCashTransaction from ExternalCashReadQuery
+ *
+ * @phpstan-type BalanceSource array{id:string,date:string,currency:string,amount:string,inflow:bool,accountId:string,targetId:?string,counterpartyId:?string,parts:list<array{categoryId:?string,amount:string}>,issue:?string,transactionId:string,targetTransactionId:?string}
+ */
 final readonly class CashFacade
 {
     public function salaryAllowsPlDocument(string $companyId): bool
@@ -99,10 +104,17 @@ final readonly class CashFacade
         private ImportLogRepository $importLogRepository,
         private CashCategorizationQuery $categorizationQuery,
         private ExternalCashReadQuery $externalRead,
+        private BalanceSourcesQuery $balanceSources,
         private \App\Cash\Application\PaymentIntake\PaymentIntakeAction $paymentIntake,
         private FxRateStore $fxRateStore,
         private \App\Cash\Application\Service\Document\RefundPlGuard $refundGuard,
     ) {
+    }
+
+    /** @return list<BalanceSource> */
+    public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null): array
+    {
+        return $this->balanceSources->fetch($companyId, $from, $to, $sourceId);
     }
 
     public function createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult

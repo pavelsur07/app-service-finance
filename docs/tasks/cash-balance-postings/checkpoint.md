@@ -1,6 +1,6 @@
 ## Current checkpoint
-**Phase** Stage 1, 1.1 завершён, 1.2 ожидает решения.
-**Status** stopped, AGENTS.md §3.4.1.
+**Phase** Stage 1, 1.2 настройки и права.
+**Status** implementing.
 **Stage base commit** 04edeee183ec43472dd9da55608dbce0fe73ebf7
 
 ### Completed
@@ -15,10 +15,13 @@
 - Самопроверка 1.1, открытых замечаний нет. Stage и внешнее ревью впереди.
 
 ### Exact next action
-Уточнить субъекта полномочий для импорта и допустимость общих правил для платежей, связанных с ОПиУ или долгом. Это определяет поля настроек, источник автора, проверку прав и условия допуска к автопроведению. После решения начать с тестов 1.2.
+Оба решения приняты и занесены в plan.md. Проверить правила и предпросмотр.
 
 ### Files to inspect first on resume
 - site/src/Balance/Security/BalanceAccess.php
 - site/src/Balance/Application/BalanceLedgerService.php
 - site/src/Cash/Facade/CashFacade.php
 - site/src/Cash/Domain/Event/CashTransactionsChanged.php
+
+1.2 — настройки в книге с ревизией, проверкой manage и аудитом. Два теста правил были красными до реализации. Миграция в test прошла. 1.3 — добавлена выборка Cash и предварительный расчёт. Проверяем модуль.
+Stage 1 завершён. 1599 тестов, затем проверки исправлений. Внешнее ревью — см. stages/stage-1.md. Далее 2.1 очередь.

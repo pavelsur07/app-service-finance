@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Balance;
+
+use App\Balance\Application\BalanceLedgerService;
+use App\Balance\Application\CashPostingSettings;
+use App\Balance\Entity\BalanceAccessGrant;
+use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Facade\BalanceFacade;
+use App\Balance\Security\BalanceAccess;
+use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Facade\CashFacade;
+use App\Company\Entity\Company;
+use App\Company\Entity\User;
+use App\Company\Facade\CompanyFacade;
+use App\Shared\Service\ActiveCompanyService;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Kernel\IntegrationTestCase;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
+final class CashPostingSettingsTest extends IntegrationTestCase
+{
+    private Company $company;
+    private string $id;
+    private string $actor;
+    private BalanceLedgerService $ledger;
+    private CashPostingSettings $settings;
+    private CashFacade $cash;
+    /** @var array<string,string> */
+    private array $accounts;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $user = UserBuilder::aUser()->withIndex(61501)->build();
+        $this->company = CompanyBuilder::aCompany()->withIndex(61501)->withOwner($user)->build();
+        $this->em->persist($user);
+        $this->em->persist($this->company);
+        $this->em->flush();
+        $this->id = (string) $this->company->getId();
+        $this->actor = (string) $user->getId();
+        $this->cash = self::getContainer()->get(CashFacade::class);
+        $access = $this->access($user);
+        $balance = self::getContainer()->get(BalanceFacade::class);
+        $this->ledger = new BalanceLedgerService($this->connection, $access);
+        $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
+        $balance->ensureStandardChart($this->id);
+        $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
+        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash);
+    }
+
+    private function access(User $user): BalanceAccess
+    {
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn($user);
+        $active = $this->createMock(ActiveCompanyService::class);
+        $active->method('getActiveCompany')->willReturn($this->company);
+
+        return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
+    }
+
+    public function testOwnerAndRevisionProtectSettingsAndAudit(): void
+    {
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $other = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        $other->setName('Резерв');
+        $this->em->persist($other);
+        $this->em->flush();
+        $money = 'money:'.$tx->getMoneyAccount()->getId();
+        $bank = $this->accounts['ACC_MAIN_BANK'];
+        $this->settings->save($this->id, $this->actor, 0, [$money => $bank, 'unused' => '']);
+        self::assertSame([$money => $bank], $this->settings->read($this->id)['rules']);
+        foreach ([['money:'.$other->getId() => $bank], ['money:foreign' => $bank], [$money => $this->accounts['ACC_RETAINED']], ['tx:foreign' => $bank], ['category:in:foreign' => $this->accounts['ACC_SHORT_LOANS']], [$money => 'foreign'], []] as $change) {
+            try {
+                $this->settings->save($this->id, $this->actor, 1, $change, [] === $change ? true : null);
+                self::fail('Недопустимое назначение или включение без открытия.');
+            } catch (BalanceLedgerException $e) {
+                self::assertSame(422, $e->statusCode);
+            }
+        }
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='cash_settings'", [$this->id]));
+        try {
+            $this->settings->save($this->id, $this->actor, 0, []);
+            self::fail('Устаревшая ревизия.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+    }
+
+    public function testGrantsDoNotMakeMemberAnOwner(): void
+    {
+        $user = UserBuilder::aUser()->withIndex(61502)->build();
+        $this->em->persist($user);
+        $this->em->persist(CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($user)->build());
+        $this->em->persist(new BalanceAccessGrant($this->id, (string) $user->getId(), true, true));
+        $this->em->flush();
+        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash);
+        $this->expectException(AccessDeniedException::class);
+        $settings->save($this->id, (string) $user->getId(), 0, []);
+    }
+
+    private function openBook(): void
+    {
+        $id = $this->ledger->saveDraft($this->id, $this->actor, 'initial', 'opening', '2024-01-01', 'Открытие', []);
+        $this->ledger->post($this->id, $this->actor, $id, 1, true);
+    }
+
+    public function testEnableDisableAndPreview(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        self::assertSame($this->actor, $this->settings->read($this->id)['owner']);
+        $this->settings->save($this->id, $this->actor, 1, [], false);
+        self::assertNull($this->settings->read($this->id)['owner']);
+        $choices = $this->settings->choices($this->id);
+        $source = ['id' => 'tx', 'transactionId' => 'tx', 'targetTransactionId' => null, 'issue' => null, 'date' => '2024-01-01', 'inflow' => false, 'currency' => 'RUB', 'amount' => '10.00', 'accountId' => 'a', 'targetId' => 'b', 'counterpartyId' => null, 'parts' => []];
+        $rules = ['money:a' => $this->accounts['ACC_MAIN_BANK'], 'money:b' => $this->accounts['ACC_MAIN_REGISTER']];
+        self::assertSame(['decrease', 'increase'], array_column(CashPostingSettings::preview($source, 'RUB', $rules, $choices), 'direction'));
+        $source['targetId'] = null;
+        $source['parts'] = [['categoryId' => 'p', 'amount' => '6.00'], ['categoryId' => 'q', 'amount' => '4.00']];
+        $rules['category:out:p'] = $this->accounts['ACC_AP_SUPPLIERS'];
+        $rules['category:out:q'] = $this->accounts['ACC_SHORT_LOANS'];
+        self::assertCount(3, CashPostingSettings::preview($source, 'RUB', $rules, $choices));
+        foreach ([['issue' => 'Неоднозначно'], ['currency' => 'EUR'], ['accountId' => 'unknown']] as $invalid) {
+            try {
+                CashPostingSettings::preview($invalid + $source, 'RUB', $rules, $choices);
+                self::fail('Ожидался отказ.');
+            } catch (BalanceLedgerException $e) {
+                self::assertSame(422, $e->statusCode);
+            }
+        }
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+    }
+}
