@@ -192,4 +192,49 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $processor($this->id, $this->actor);
         self::assertNull($this->settings->read($this->id)['owner']);
     }
+
+    public function testHistoryPreviewStalenessRepeatAndClose(): void
+    {
+        $this->openBook();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->withOccurredAt(new \DateTimeImmutable('2024-01-01'))->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $id = (string) $tx->getId();
+        $source = $this->cash->balanceSources($this->id, '2024-01-01', '2024-01-01', $id)[0];
+        $this->settings->save($this->id, $this->actor, 0, [
+            'money:'.$source['accountId'] => $this->accounts['ACC_MAIN_BANK'],
+            CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_SHORT_LOANS'],
+        ], true, $id);
+        $query = self::getContainer()->get(\App\Balance\Infrastructure\Query\LedgerQuery::class);
+        $history = new \App\Balance\Application\CashReconciliation($this->connection, $this->access($this->company->getUser() ?? throw new \LogicException()), $this->settings, $query, $this->cash);
+        $before = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $before['missing']);
+        self::assertFalse($before['matched']);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_cash_sources WHERE company_id=?', [$this->id]));
+        $this->connection->update('cash_transaction', ['amount' => '15.12'], ['company_id' => $this->id, 'id' => $id]);
+        try {
+            $history->apply($this->id, $this->actor, '2024-01-31', $before['digest']);
+            self::fail('Сумма изменилась.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        $access = $this->access($this->company->getUser() ?? throw new \LogicException());
+        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $query, $history);
+        try {
+            $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
+            self::fail('Не все платежи проведены.');
+        } catch (BalanceLedgerException $e) {
+            self::assertStringContainsString('ДДС', $e->getMessage());
+        }
+        $preview = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $history->apply($this->id, $this->actor, '2024-01-31', $preview['digest']));
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $id);
+        $after = $history->report($this->id, '2024-01-31');
+        self::assertTrue($after['matched']);
+        self::assertSame(0, $after['missing']);
+        self::assertSame(0, $history->apply($this->id, $this->actor, '2024-01-31', $after['digest']));
+        $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
+    }
 }

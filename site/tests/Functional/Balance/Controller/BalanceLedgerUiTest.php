@@ -89,6 +89,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             '/balance/compare' => 'Сравнение',
             '/balance/periods' => 'Периоды',
             '/balance/setup' => 'Настройка',
+            '/balance/cash?through=2026-08-03' => 'Настройка',
             '/balance/access' => 'Права',
             '/balance/structure/' => 'Статьи',
             '/balance/structure/new' => 'Статьи',

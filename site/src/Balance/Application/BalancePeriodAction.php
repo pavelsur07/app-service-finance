@@ -13,7 +13,7 @@ use Ramsey\Uuid\Uuid;
 
 final class BalancePeriodAction
 {
-    public function __construct(private readonly Connection $db, private readonly BalanceAccess $access, private readonly LedgerQuery $query)
+    public function __construct(private readonly Connection $db, private readonly BalanceAccess $access, private readonly LedgerQuery $query, private readonly CashReconciliation $reconciliation)
     {
     }
 
@@ -29,7 +29,7 @@ final class BalancePeriodAction
 
         return $this->db->transactional(function () use ($companyId, $actorId, $month, $close, $reason, $date): array {
             $this->access->lockForMutation($companyId, $actorId, $close ? 'manage_periods' : 'reopen_periods');
-            $book = $this->db->fetchAssociative('SELECT id,initialized,start_date FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
+            $book = $this->db->fetchAssociative('SELECT id,initialized,start_date,cash_settings FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actorId, $close ? 'manage_periods' : 'reopen_periods');
             if (!$book || !$book['initialized']) {
                 throw new BalanceLedgerException('Сначала проведите начальные остатки.');
@@ -41,6 +41,9 @@ final class BalancePeriodAction
                     throw new BalanceLedgerException('Закрывать можно последовательно только завершенные месяцы.');
                 }
                 $this->assertIntegrity($companyId);
+                if ($book['cash_settings'] && null !== json_decode($book['cash_settings'], true, flags: \JSON_THROW_ON_ERROR)['owner'] && !$this->reconciliation->report($companyId, $date->format('Y-m-t'))['matched']) {
+                    throw new BalanceLedgerException('Сначала сверьте остатки и проводки ДДС на конец месяца.');
+                }
             } elseif ($last !== $month) {
                 throw new BalanceLedgerException('Переоткрыть можно только последний закрытый месяц.');
             }

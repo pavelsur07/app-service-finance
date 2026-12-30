@@ -43,6 +43,57 @@
             {% endif %}
         </div>
     </section>
+    {% if book.initialized %}
+        <section class="card vf-card mb-4"><div class="card-body">
+            <h2 class="h3">Сверка с начала учета</h2>
+            <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+                <label>По дату включительно
+                    <input type="date" class="form-control" required name="through" min="{{ book.start_date }}" max="{{ today }}" value="{{ report.date|default(today) }}">
+                </label>
+                <button class="btn btn-primary">Сверить без записи</button>
+            </form>
+            {% if report %}
+                <p class="alert {{ report.matched ? 'alert-success' : 'alert-warning' }}" role="status">
+                    {{ report.matched ? 'Остатки и проводки сверены' : 'Сверка не пройдена' }} · Источников {{ report.total }} · Требуют обработки {{ report.missing }}
+                </p>
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead><tr><th>Счет</th><th>Входящий ДДС</th><th>Входящий баланс</th><th>ДДС на дату</th><th>Баланс на дату</th><th>Разница</th></tr></thead>
+                        <tbody>
+                        {% for item in report.accounts %}
+                            <tr>
+                                <th>{{ item.name }}</th>
+                                {% for amount in [item.opening, item.initial, item.expected, item.actual, item.difference] %}
+                                    <td>{{ amount is null ? 'Нет связи' : amount|vf_money(vf_currency_digits(currency), currency) }}</td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% if not report.openingOk %}<p>Сначала свяжите счета и сверьте остатки на начало первого дня, до его движений.</p>{% endif %}
+                {% if report.manual %}<p>На денежных счетах есть ручные движения. Перенос истории остановлен для защиты от двойного учета.</p>{% endif %}
+                {% if report.issues %}
+                    <details class="mb-3"><summary>Показать первые {{ report.issues|length }} операций для разбора</summary>
+                        <ul>
+                            {% for id, issue in report.issues %}
+                                <li><a href="{{ path('balance_cash', {source: id}) }}">{{ issue }}</a></li>
+                            {% endfor %}
+                        </ul>
+                    </details>
+                {% endif %}
+                {% if settings.owner and report.ready and report.openingOk and not report.manual %}
+                    <form method="post">
+                        {{ _self.fields(companyId, settings.revision) }}
+                        <input type="hidden" name="digest" value="{{ report.digest }}">
+                        <input type="hidden" name="through" value="{{ report.date }}">
+                        <p>Операции с назначенными счетами поступят в очередь. При изменении проводки прежний документ будет сторнирован.</p>
+                        <button class="btn btn-primary" name="action" value="history">Передать на проведение · {{ report.ready|length }}</button>
+                    </form>
+                {% endif %}
+            {% endif %}
+        </div></section>
+    {% endif %}
     <section class="card vf-card mb-4"><div class="card-body">
         <h2 class="h3">Денежные счета</h2>
         {% for account in accounts %}

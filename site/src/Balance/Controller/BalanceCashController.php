@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Balance\Controller;
 
 use App\Balance\Application\CashPostingSettings;
+use App\Balance\Application\CashReconciliation;
 use App\Balance\Application\ProcessCashPostingAction;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Facade\BalanceFacade;
@@ -31,6 +32,7 @@ final class BalanceCashController extends AbstractController
         private readonly CashFacade $cash,
         private readonly CounterpartyFacade $parties,
         private readonly CashPostingSettings $settings,
+        private readonly CashReconciliation $history,
     ) {
     }
 
@@ -52,6 +54,13 @@ final class BalanceCashController extends AbstractController
             $action = $input->getString('action');
             try {
                 $revision = $input->getInt('revision', -1);
+                if ('history' === $action) {
+                    $date = $input->getString('through');
+                    $count = $this->history->apply($companyId, $actor, $date, $input->getString('digest'));
+                    $this->addFlash('success', sprintf('Передано на обработку операций ДДС — %d.', $count));
+
+                    return $this->redirectToRoute('balance_cash', ['through' => $date]);
+                }
                 match ($action) {
                     'enable', 'disable' => $this->settings->save($companyId, $actor, $revision, [], 'enable' === $action),
                     'rule' => $this->settings->save($companyId, $actor, $revision, [$input->getString('key') => $input->getString('account')], null, $input->getString('source')),
@@ -72,6 +81,9 @@ final class BalanceCashController extends AbstractController
             return $this->redirectToRoute('balance_setup');
         }
         $settings = $this->settings->read($companyId);
+        $date = $request->query->getString('through');
+        $report = '' !== $date && $book['initialized'] ? $this->history->report($companyId, $date) : null;
+        $today = CashPostingSettings::today();
         $choices = $this->settings->choices($companyId);
         $accounts = array_column($this->cash->listMoneyAccounts($companyId, false, $book['currency']), null, 'id');
         $categories = array_column($this->cash->getCashflowCategoryTree($companyId), 'name', 'id');
@@ -97,6 +109,6 @@ final class BalanceCashController extends AbstractController
             $rows[] = $source + ['lines' => $lines, 'keys' => CashPostingSettings::keys($source), 'status' => $status, 'document' => $state['document_id'] ?? null];
         }
 
-        return $this->render('balance/cash.html.twig', compact('companyId', 'book', 'settings', 'choices', 'accounts', 'categories', 'parties', 'rows', 'page', 'more', 'sourceId') + ['permissions' => $this->access->permissions($companyId)]);
+        return $this->render('balance/cash.html.twig', compact('report', 'today', 'companyId', 'book', 'settings', 'choices', 'accounts', 'categories', 'parties', 'rows', 'page', 'more', 'sourceId') + ['permissions' => $this->access->permissions($companyId)]);
     }
 }
