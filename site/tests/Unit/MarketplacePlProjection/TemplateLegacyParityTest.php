@@ -43,7 +43,7 @@ final class TemplateLegacyParityTest extends TestCase
         }
         $rules = [];
         foreach (MappingTemplate::rules() as $rule) {
-            $rules[] = new Rule($rule->kind, $rule->channel, $rule->sourceType, $rule->plCode, RuleOrigin::PRESET, Rule::BASE_DATE);
+            $rules[] = new Rule($rule->kind, $rule->channel, $rule->sourceType, $rule->plCode, RuleOrigin::PRESET, $rule->validFrom);
         }
 
         $diff = [];
@@ -51,7 +51,7 @@ final class TemplateLegacyParityTest extends TestCase
         foreach (OzonAccrualTypeSeed::TYPES as $id => [, $kind]) {
             $legacyCode = $legacyCodeByName[$nameById[$id] ?? ''] ?? null;
             // Тип без вида в справочнике получает вид решением администратора: статью держит только исключение по коду.
-            $rule = RuleResolver::resolve($rules, $kind ?? OperationKind::SPP, 'ozon', 'ozon:service:'.$id, '2026-11-16');
+            $rule = RuleResolver::resolve($rules, $kind ?? OperationKind::SPP, 'ozon', 'ozon:service:'.$id, '2027-01-01');
             if (null === $legacyCode || !\array_key_exists($legacyCode, $legacyArticle) || (null === $kind && null === $rule?->sourceType)) {
                 continue;
             }

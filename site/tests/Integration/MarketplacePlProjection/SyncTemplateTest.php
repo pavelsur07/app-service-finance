@@ -61,6 +61,7 @@ final class SyncTemplateTest extends IntegrationTestCase
         self::assertCount($plan->created, $rules);
         self::assertSame($this->categories['COGS_MP_COMMISSION'], $this->resolve($rules, OperationKind::COMMISSION, 'ozon')?->plCategoryId);
         self::assertSame($this->categories['OPEX_WH_MP_DEDUCTIONS'], $this->resolve($rules, OperationKind::FINE, 'ozon')?->plCategoryId);
+        self::assertSame($this->categories['OPEX_WH_PENALTIES'], RuleResolver::resolve($rules, OperationKind::FINE, 'ozon', 'ozon:service:93', '2027-01-01')?->plCategoryId);
         self::assertSame($this->categories['OPEX_WH_PENALTIES'], $this->resolve($rules, OperationKind::FINE, 'wildberries')?->plCategoryId);
         self::assertNull($this->resolve($rules, OperationKind::LOGISTICS_TO, 'ozon'), 'статьи нет — правила нет, сумма будет «не сопоставлено»');
         $spp = $this->resolve($rules, OperationKind::SPP, 'ozon');

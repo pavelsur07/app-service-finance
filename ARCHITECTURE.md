@@ -4404,6 +4404,8 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 | Консоль | `app:marketplace:cost-pl-mapping:apply-default` (без `--execute` — предпросмотр); ночной `app:marketplace:cost-pl-mapping:sync-default` (частичный режим, все активные SELLER-подключения) | `app:marketplace:sale-mapping:apply-default` (`--company-id` или `--all`; без `--execute` — предпросмотр) |
 | Гейт | `app:marketplace:cost-pl-mapping:unmapped-check` (`UnmappedCostsQuery`, условие `PreflightCostsQuery::WITHOUT_PL_DECISION`) | — |
 
+Все 14 штрафных категорий Ozon (`ozon_fines_*`, `ozon_defect_rate_*`, `ozon_penalty_undeliverable`) относятся к `OPEX_WH_PENALTIES`. Сторно уменьшает ту же статью. Сбор за увеличенное время отгрузки остаётся в прочих удержаниях.
+
 Общие правила:
 
 - `OzonPlMappingWarningsQuery::fetch(companyId)` обнаруживает активные `sale_revenue` / `return_refund`
@@ -6688,6 +6690,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Шаблон платформы — `Domain\MappingTemplate` (`VERSION`, `rules(): list<TemplateRule>`): код статьи
   стандартного дерева на каждый `OperationKind` (справочные виды — «исключено») и исключения по каналу и
   коду. Новый вид канона без строки шаблона роняет `MappingTemplateTest`. Правка шаблона — поднять `VERSION`.
+  Правило шаблона действует с `TemplateRule::validFrom` (обычно `Rule::BASE_DATE`). Для Ozon `fine` → `OPEX_WH_PENALTIES` с 01.01.2027, для согласованных кабинетов c 01.11.2026 по отдельному датированному правилу. Синхронизация управляет только датой шаблона и сохраняет исторические версии.
   Шаблон повторяет базовый маппинг легаси (`default_cost_mapping.yaml`): услуга Ozon, которую легаси ведёт
   не в статью своего вида, — исключение по коду источника; паритет держит `TemplateLegacyParityTest`.
 - `Application\Action\SyncTemplateAction(companyId, execute): TemplateSyncPlan` — приводит базовые `preset`

@@ -56,7 +56,7 @@ final readonly class RuleStore
              WHERE mpp_rule.origin = 'preset'",
             $this->keyParams($companyId, $key) + [
                 'id' => Uuid::uuid7()->toString(),
-                'valid_from' => Rule::BASE_DATE,
+                'valid_from' => $key->validFrom,
                 'category' => $plCategoryId,
                 'version' => $templateVersion,
                 'now' => $this->clock->now()->format('Y-m-d H:i:s'),
@@ -67,8 +67,8 @@ final readonly class RuleStore
     public function deletePreset(string $companyId, TemplateRule $key): void
     {
         $this->connection->executeStatement(
-            'DELETE FROM mpp_rule WHERE '.self::KEY_MATCH." AND origin = 'preset'",
-            $this->keyParams($companyId, $key),
+            'DELETE FROM mpp_rule WHERE '.self::KEY_MATCH." AND origin = 'preset' AND valid_from = :valid_from",
+            $this->keyParams($companyId, $key) + ['valid_from' => $key->validFrom],
         );
     }
 

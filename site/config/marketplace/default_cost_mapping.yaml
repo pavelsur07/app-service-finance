@@ -272,53 +272,53 @@ marketplaces:
         pl_code: OPEX_WH_MP_DEDUCTIONS
         include_in_pl: true
       - cost_code: ozon_fines_shipment_delay_rated
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
       - cost_code: ozon_fines_cancellation
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
       - cost_code: ozon_fines_shipment_delay_rated_cancelled
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с ozon_fines_shipment_delay_rated"
       - cost_code: ozon_fines_incomplete
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_fines_wrong_item
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_fines_customer_complaint
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с ozon_fines_wrong_item"
       - cost_code: ozon_defect_rate_shipment_delay
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_defect_rate_incomplete
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_defect_rate_wrong_item
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_defect_rate_cancellation
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "По аналогии с индексами ошибок Ozon"
       - cost_code: ozon_defect_rate_fine
-        pl_code: OPEX_WH_MP_DEDUCTIONS
+        pl_code: OPEX_WH_PENALTIES
         include_in_pl: true
         confidence: medium
         note: "By-day DefectFineErrors без разбивки по причине; по аналогии с индексами ошибок Ozon"

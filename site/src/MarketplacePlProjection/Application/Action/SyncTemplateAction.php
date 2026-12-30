@@ -44,17 +44,22 @@ final readonly class SyncTemplateAction
             /** @var array<string, Rule> $preset базовые preset-правила по ключу */
             $preset = [];
             $customKeys = [];
+            $templates = MappingTemplate::rules();
+            $dates = [];
+            foreach ($templates as $template) {
+                $dates[$template->key()] = $template->validFrom;
+            }
             foreach ($this->store->rules($companyId) as $rule) {
                 if (RuleOrigin::CUSTOM === $rule->origin) {
                     $customKeys[$rule->key()] = true;
-                } elseif (Rule::BASE_DATE === $rule->validFrom) {
+                } elseif (($dates[$rule->key()] ?? Rule::BASE_DATE) === $rule->validFrom) {
                     $preset[$rule->key()] = $rule;
                 }
             }
 
             $created = $updated = $deleted = $unchanged = $custom = 0;
             $missing = [];
-            foreach (MappingTemplate::rules() as $template) {
+            foreach ($templates as $template) {
                 $key = $template->key();
                 $existing = $preset[$key] ?? null;
                 unset($preset[$key]);

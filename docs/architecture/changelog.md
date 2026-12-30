@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.467 | 2026-12-30 | Marketplace и MarketplacePlProjection — штрафы Ozon в отдельной статье ОПиУ, синхронизация с датой начала правила. |
 | 2.466 | 2026-12-30 | Cash — переводы между счетами на React (`cash-transfer-pages`) и JSON API `/api/cash/transfers`; повтор создания с другими данными — 409. Удалены HTML POST перевода, `CashTransferDeleteController`, `CashTransferRestoreController`, Twig-страницы и `assets/pages/cash_transfer.js`. |
 | 2.465 | 2026-12-29 | Finance — документ ОПиУ на React (`finance-document`): JSON API вариантов, чтения, копии, создания и правки; правка по устаревшей версии — 409. Удалены `DocumentController` с HTML POST, `PLCategoryTreeType`, `PLCategoryTreeBuilder`, `pnl_document.js`. |
 | 2.464 | 2026-12-29 | Cash — создание, просмотр, правка, разбивка операции и возврат в ОПиУ на React (`cash-operation-pages`); удалены HTML POST создания, правки, разбивки, удаления, восстановления, связи возврата и документа ОПиУ, `CreatePnlDocumentFromTransactionAction`: документ создаёт только `create-from`. |
