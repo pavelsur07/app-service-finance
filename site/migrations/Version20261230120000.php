@@ -104,8 +104,8 @@ final class Version20261230120000 extends AbstractMigration
                         END IF;
                         INSERT INTO pl_daily_totals (id, company_id, pl_category_id, date, project_direction_id,
                             responsibility_center_id, amount_income, amount_expense, created_at, updated_at)
-                        VALUES (gen_random_uuid(), tenant.cid, tenant.new_id, line.day, line.project,
-                            line.center, 0, line.delta, now(), now())
+                        SELECT gen_random_uuid(), tenant.cid, tenant.new_id, line.day, line.project,
+                            line.center, 0, line.delta, now(), now()
                         ON CONFLICT (company_id, pl_category_id, date, project_direction_id,
                             (coalesce(responsibility_center_id, '00000000-0000-0000-0000-000000000000'::uuid)))
                         WHERE pl_category_id IS NOT NULL DO UPDATE
@@ -117,7 +117,7 @@ final class Version20261230120000 extends AbstractMigration
                         WHERE company_id = tenant.cid AND period = period_key AND pl_category_id = tenant.old_id;
                         IF FOUND THEN
                             INSERT INTO pl_monthly_snapshots (id, company_id, pl_category_id, period, amount_income, amount_expense, updated_at)
-                            VALUES (gen_random_uuid(), tenant.cid, tenant.new_id, period_key, 0, line.delta, now())
+                            SELECT gen_random_uuid(), tenant.cid, tenant.new_id, period_key, 0, line.delta, now()
                             ON CONFLICT (company_id, pl_category_id, period) DO UPDATE
                             SET amount_expense = pl_monthly_snapshots.amount_expense + excluded.amount_expense, updated_at = now();
                         END IF;

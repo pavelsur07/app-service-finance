@@ -63,6 +63,10 @@ final class PlPreviewRowsXlsxControllerTest extends WebTestCaseBase
     {
         $client = static::createClient();
         $fixture = new PlPreviewFixture($this->em(), 521);
+        // Сравниваем порядок двух выгрузок. При равном sortOrder порядок строк в БД не задан.
+        foreach ([$fixture->revenue, $fixture->returns, $fixture->costs, $fixture->realization] as $order => $category) {
+            $category->setSortOrder($order);
+        }
         $tag = MarketplaceListingTagBuilder::aTag()->forCompanyId((string) $fixture->company->getId())->withName('Зима')->build();
         $this->em()->persist($tag);
         $this->em()->flush();
