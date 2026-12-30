@@ -9,11 +9,13 @@ use App\Cash\Application\PaymentPlan\PreviewTimelineAction;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Infrastructure\Query\PaymentTimelineQuery;
 use App\Tests\Integration\Cash\Application\CashTransferFixtures;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final class PaymentTimelineTest extends PostgresResetTestCase
 {
@@ -138,10 +140,10 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $change = self::getContainer()->get(ChangeTimelineAction::class);
         $actor = (string) $company->getUser()?->getId();
         $ids = ['ids' => [$plan->getId()]];
-        foreach (['move', 'pay', 'cancel'] as $action) {
+        foreach (['move', 'approve', 'pay', 'cancel'] as $action) {
             $res = $change($company, $actor, $ids + ['action' => $action, 'date' => $today->modify('+3 days')->format('Y-m-d')], $today);
             self::assertSame(match ($action) {
-                'move' => 'DRAFT', 'pay' => 'PAID', default => 'CANCELED',
+                'move' => 'DRAFT', 'approve' => 'APPROVED', 'pay' => 'PAID', default => 'CANCELED',
             }, $plan->getStatus()->value);
             $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
             self::assertSame('DRAFT', $plan->getStatus()->value);
@@ -164,6 +166,46 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $this->em->flush();
         $this->expectException(\DomainException::class);
         $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
+    }
+
+    public function testCanceledPlansAndTransfersAreListedOutsideForecast(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Прочее');
+        $this->em->persist($category);
+        $plan = function (string $date, string $amount) use ($company, $category): PaymentPlan {
+            $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, new \DateTimeImmutable($date), $amount);
+            $this->em->persist($plan);
+
+            return $plan;
+        };
+        $transfer = $plan('2026-10-22', '100.00')->setType(PaymentPlanType::TRANSFER)->setStatus(PaymentPlanStatus::PLANNED);
+        $canceled = $plan('2026-10-23', '50.00')->setStatus(PaymentPlanStatus::CANCELED);
+        $plan('2027-01-23', '1.00')->setStatus(PaymentPlanStatus::CANCELED);
+        $this->em->flush();
+        $query = self::getContainer()->get(PaymentTimelineQuery::class);
+        $companyId = (string) $company->getId();
+        $to = $today->modify('+13 days');
+        $outside = static fn (array $accounts = []): array => array_column($query->outside($companyId, $today, $to, $accounts), 'status', 'id');
+        self::assertSame([$transfer->getId() => 'PLANNED', $canceled->getId() => 'CANCELED'], $outside());
+        self::assertSame([], $outside([Uuid::uuid7()->toString()]));
+        self::assertSame([], $query->outside(Uuid::uuid7()->toString(), $today, $to, []));
+        $before = $query($company, $today, $to, $today);
+        self::assertSame([], array_intersect([$transfer->getId(), $canceled->getId()], array_column($before['plans'], 'id')));
+
+        // План-перевод можно только отменить и вернуть отмену.
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $actor = (string) $company->getUser()?->getId();
+        $ids = ['ids' => [$transfer->getId()], 'versions' => [$transfer->getId() => $transfer->getVersion()]];
+        $token = $change($company, $actor, $ids + ['action' => 'cancel'], $today)['undo'];
+        self::assertSame('CANCELED', $outside()[$transfer->getId()]);
+        self::assertSame($before['closing'], $query($company, $today, $to, $today)['closing']);
+        $change($company, $actor, ['action' => 'undo', 'token' => $token], $today);
+        self::assertSame(['PLANNED', 'TRANSFER'], [$transfer->getStatus()->value, $transfer->getType()->value]);
+        $this->expectException(NotFoundHttpException::class);
+        $change($company, $actor, ['ids' => $ids['ids'], 'action' => 'pay'], $today);
     }
 
     public function testPreviewFollowingWhenFirstOccurrenceMovedOutsideHorizon(): void

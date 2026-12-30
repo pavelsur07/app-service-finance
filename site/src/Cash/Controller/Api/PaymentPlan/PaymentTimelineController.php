@@ -23,7 +23,7 @@ final class PaymentTimelineController extends AbstractController
     #[OA\Parameter(name: 'to', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date'))]
     #[OA\Parameter(name: 'currency', in: 'query', description: 'ALL — оценка в RUB, либо код валюты', schema: new OA\Schema(type: 'string'))]
     #[OA\Parameter(name: 'accounts[]', in: 'query', schema: new OA\Schema(type: 'array', items: new OA\Items(type: 'string', format: 'uuid')))]
-    #[OA\Response(response: 200, description: 'Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
+    #[OA\Response(response: 200, description: 'Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней; outside — отменённые планы и переводы периода вне прогноза', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     #[OA\Response(response: 404, description: 'Счёт недоступен')]
     #[OA\Response(response: 422, description: 'Неверный период или недоступная валюта')]
     public function __invoke(Request $request, ActiveCompanyService $active, MaterializeRecurringPaymentPlansAction $materialize, PaymentTimelineQuery $query): JsonResponse
@@ -44,6 +44,9 @@ final class PaymentTimelineController extends AbstractController
         }
         $materialize($company, min($from, $today), max($today->modify('+60 days'), $to));
 
-        return $this->json($query($company, $from, $to, $today, array_values(array_unique($accounts)), $request->query->getString('currency', 'ALL')));
+        $accounts = array_values(array_unique($accounts));
+        $data = $query($company, $from, $to, $today, $accounts, $request->query->getString('currency', 'ALL'));
+
+        return $this->json($data + ['outside' => $query->outside((string) $company->getId(), $from, $to, $accounts)]);
     }
 }
