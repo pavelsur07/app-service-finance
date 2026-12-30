@@ -233,6 +233,8 @@ final class SaveCashflowCategoryActionTest extends TestCase
             $connection = $this->createStub(Connection::class);
             $connection->method('transactional')->willReturnCallback(static fn (callable $func): mixed => $func($connection));
             $entityManager->method('getConnection')->willReturn($connection);
+            // Статьи этих тестов уже записаны: их размещение вернёт lockTreePlacements().
+            $entityManager->method('contains')->willReturn(true);
         }
 
         // Сохранённое дерево совпадает с объектами теста: перепроверка под блокировкой ничего не меняет.

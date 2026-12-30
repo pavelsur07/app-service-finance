@@ -1,15 +1,16 @@
 import '@/styles/components/category-tree.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CashflowCategoriesWidget } from '@/react/modules/cash/features/cashflow-categories/CashflowCategoriesWidget';
+import { CategoryPages } from '@/react/modules/cash/features/cashflow-categories/CategoryPages';
 import type { CashflowCategoriesPageProps } from '@/react/modules/cash/features/cashflow-categories/cashflowCategories.types';
 import { ErrorBoundary } from '@/react/shared/ui/ErrorBoundary';
 
-/** Остров `cashflow-categories` на странице «Категории ДДС» (templates/cashflow_category/index.html.twig). Только монтирование. */
+/** Остров `cashflow-categories` — раздел «Категории ДДС» (templates/cashflow_category/page.html.twig): страница — `data-page`. Только монтирование. */
 function mount(): void {
     const element = document.querySelector<HTMLElement>('[data-island="cashflow-categories"]');
     const raw = element?.dataset.props;
-    if (!element || raw === undefined || element.dataset.mounted === '1') {
+    const page = element?.dataset.page;
+    if (!element || raw === undefined || page === undefined || element.dataset.mounted === '1') {
         return;
     }
     element.dataset.mounted = '1';
@@ -18,7 +19,7 @@ function mount(): void {
     createRoot(element).render(
         <StrictMode>
             <ErrorBoundary widgetName="Категории ДДС">
-                <CashflowCategoriesWidget {...props} />
+                <CategoryPages page={page} props={props} />
             </ErrorBoundary>
         </StrictMode>,
     );

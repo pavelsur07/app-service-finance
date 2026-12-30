@@ -64,9 +64,6 @@ class CashflowCategoryType extends AbstractType
                 ],
                 'choice_value' => static fn (?CashflowFlowKind $flowKind) => $flowKind?->value,
                 'help' => 'Для root-категории. Дочерняя категория наследует вид деятельности от root.',
-                'attr' => [
-                    'data-cashflow-category-flow-kind-target' => 'flowKind',
-                ],
             ]);
             $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event): void {
                 $data = $event->getData();
@@ -97,10 +94,6 @@ class CashflowCategoryType extends AbstractType
                     'placeholder' => 'Корневая статья',
                     'label' => 'Родитель',
                     'picker' => ['pick' => 'any', 'placeholder' => 'Корневая статья', 'empty_note' => '', 'flow_labels' => ['in' => '', 'out' => '']],
-                    'attr' => [
-                        'data-cashflow-category-flow-kind-target' => 'parent',
-                        'data-action' => 'change->cashflow-category-flow-kind#toggle',
-                    ],
                 ]);
         }
 

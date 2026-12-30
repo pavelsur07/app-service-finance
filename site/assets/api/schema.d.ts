@@ -863,8 +863,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
+        /** Карточка статьи ДДС */
+        get: operations["get_api_cash_cashflow_categories_card"];
+        /** Изменить статью ДДС */
+        put: operations["put_api_cash_cashflow_categories_update"];
         post?: never;
         /** Удалить статью ДДС */
         delete: operations["delete_api_cash_cashflow_categories_delete"];
@@ -883,7 +885,59 @@ export interface paths {
         /** Статьи ДДС активной компании */
         get: operations["get_api_cash_cashflow_categories"];
         put?: never;
+        /** Создать статью ДДС */
+        post: operations["post_api_cash_cashflow_categories_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Варианты формы статьи ДДС */
+        get: operations["get_api_cash_cashflow_categories_form"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories/import/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить загрузку дерева статей ДДС */
+        post: operations["post_api_cash_cashflow_categories_import_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Предпросмотр загрузки дерева статей ДДС */
+        post: operations["post_api_cash_cashflow_categories_import_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -901,6 +955,57 @@ export interface paths {
         put?: never;
         /** Поднять или опустить статью ДДС среди соседних */
         post: operations["post_api_cash_cashflow_categories_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-group-chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План синхронизации статей ДДС с эталоном группы */
+        get: operations["get_api_cash_cashflow_group_chart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-group-chart/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить план синхронизации с эталоном группы */
+        post: operations["post_api_cash_cashflow_group_chart_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories/{id}/group-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Привязать статью ДДС к эталону группы */
+        post: operations["post_api_cash_cashflow_categories_group_code"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4167,10 +4272,32 @@ export interface components {
              */
             transaction: string | null;
         };
+        CashflowCategoryFormRequest: {
+            id: string | null;
+            name: string | null;
+            code: string | null;
+            description: string | null;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            /** @enum {string|null} */
+            flowKind: "OPERATING" | "INVESTING" | "FINANCING" | null;
+            sort: number | null;
+            parentId: string | null;
+            allowPlDocument: boolean;
+            plCategoryId: string | null;
+        };
+        CashflowCategoryImportApplyRequest: {
+            payload: string;
+            newIds: string[];
+            fingerprint: string;
+        };
         /** @enum {string} */
         CashflowCategoryMoveDirection: "up" | "down";
         MoveCashflowCategoryRequest: {
             direction: components["schemas"]["CashflowCategoryMoveDirection"];
+        };
+        CashflowGroupCodeRequest: {
+            code: string;
         };
         CashBank1CImportCommitRequest: {
             /** @description Предпросмотр с экрана */
@@ -6533,6 +6660,41 @@ export interface components {
         };
         /** @enum {string} */
         CashflowFlowKind: "OPERATING" | "INVESTING" | "FINANCING" | "TECHNICAL";
+        CashflowCategoryFormOptions: {
+            parents: {
+                id: string;
+                name: string;
+                /** @enum {string} */
+                flow: "in" | "out" | "both";
+                level: number;
+                parentId: string | null;
+            }[];
+            plCategories: {
+                id: string;
+                name: string;
+                level: number;
+            }[];
+            parentId: string | null;
+        };
+        CashflowCategoryCard: {
+            id: string;
+            name: string;
+            code: string | null;
+            description: string | null;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            flowKind: components["schemas"]["CashflowFlowKind"];
+            sort: number;
+            parentId: string | null;
+            parentName: string | null;
+            allowPlDocument: boolean;
+            plCategoryId: string | null;
+            system: boolean;
+            parentLocked: boolean;
+            blockedReason: string | null;
+            transactions: number;
+            form: components["schemas"]["CashflowCategoryFormOptions"];
+        };
         CashflowCategoryListItem: {
             id: string;
             parentId: string | null;
@@ -6555,6 +6717,44 @@ export interface components {
         };
         CashflowCategoryList: {
             items: components["schemas"]["CashflowCategoryListItem"][];
+        };
+        CashflowCategoryImportPreview: {
+            fileName: string;
+            errors: string[];
+            created: {
+                path: string;
+                code: string | null;
+            }[];
+            updated: {
+                path: string;
+                changes: {
+                    label: string;
+                    from: string;
+                    to: string;
+                }[];
+            }[];
+            unchanged: number;
+            payload: string;
+            newIds: string[];
+            fingerprint: string;
+        };
+        CashflowGroupChartPlan: {
+            /** @enum {string} */
+            source: "core" | "head";
+            headName: string | null;
+            empty: boolean;
+            headCodes: number;
+            bind: string[];
+            create: string[];
+            conflicts: string[];
+            unmatched: {
+                id: string;
+                path: string;
+            }[];
+            freeCodes: {
+                code: string;
+                path: string;
+            }[];
         };
         CashBank1CImportResultResponse: {
             /** Format: uuid */
@@ -11226,6 +11426,92 @@ export interface operations {
             };
         };
     };
+    get_api_cash_cashflow_categories_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Статья и варианты формы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowCategoryCard"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой статьи у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_cashflow_categories_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashflowCategoryFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой статьи у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields (name, code, description, status, flowKind, sort, parent, plCategory); domain_rule_violated — глубина, изменившееся дерево, ключ повтора */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     delete_api_cash_cashflow_categories_delete: {
         parameters: {
             query?: never;
@@ -11294,6 +11580,165 @@ export interface operations {
             };
         };
     };
+    post_api_cash_cashflow_categories_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashflowCategoryFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создана (или уже была создана этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cashflow_category_already_saved — статья с этим ключом записана с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields (name, code, description, status, flowKind, sort, parent, plCategory); domain_rule_violated — глубина, изменившееся дерево, ключ повтора */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_cashflow_categories_form: {
+        parameters: {
+            query?: {
+                parent?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Родители и статьи ОПиУ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowCategoryFormOptions"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_cashflow_categories_import_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashflowCategoryImportApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Сколько статей записано; нули — дерево уже соответствует файлу */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        updated: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — дерево изменилось после предпросмотра или файл не прошёл проверку; cash_import_file_invalid — данные файла повреждены */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_cashflow_categories_import_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    import_file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description План загрузки или список ошибок файла */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowCategoryImportPreview"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_file_invalid — файл не выбран, больше 1 МБ или не JSON */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_cashflow_categories_move: {
         parameters: {
             query?: never;
@@ -11331,6 +11776,109 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья системная, крайняя, рядом системная или неверное направление */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_cashflow_group_chart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description План и статьи без кода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowGroupChartPlan"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_cashflow_group_chart_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Что сделано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        bound: number;
+                        created: number;
+                        conflicts: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_cashflow_categories_group_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashflowGroupCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Код назначен */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой статьи у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cashflow_group_code_refused — код занят, неизвестен или у статьи уже есть код */
             422: {
                 headers: {
                     [name: string]: unknown;
