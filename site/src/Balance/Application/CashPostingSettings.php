@@ -118,6 +118,9 @@ final readonly class CashPostingSettings
                 $settings['owner'] = $enable ? $actor : null;
             }
             ++$settings['revision'];
+            if ([] !== $changes) {
+                $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
+            }
             $this->db->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
             $this->db->insert('balance_audit_events', [
                 'id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'object_type' => 'book', 'object_id' => $book['id'],

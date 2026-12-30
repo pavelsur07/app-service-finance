@@ -832,6 +832,8 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 
 ## Модуль Balance
 
+`balance_cash_sources` — связь и транзакционная очередь ДДС. Триггеры cash_transaction, cash_transaction_split и cash_transfer помечают изменённый источник. Новые источники регистрируются только после включения. DispatchCashPostings на WorkerRunningEvent (async_pipeline) арендует до 50 записей на 5 минут каждые 10 секунд, PostCashMessage маршрутизируется в async_pipeline. ProcessCashPostingAction проверяет владельца, блокирует книгу и источник, сравнивает дату и строки, через BalanceLedgerService::replaceCashPosting атомарно сторнирует и заменяет документ. Ошибка правила сохраняется для разбора, отказ в доступе выключает обработку.
+
 `BalanceBook.cashSettings` — настройки компании, ревизия и владелец, разрешивший проведение (по умолчанию выключено). CashPostingSettings проверяет manage, разрешает только денежные счета и явные назначения по типовым статьям расчётов, займов и взносов. Приоритет в пределах направления — операция, контрагент со статьёй, статья. CashPostingLines объединяет одинаковые счета, расчёт без записи. Отчёт по-прежнему читает только журнал.
 
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)

@@ -140,4 +140,56 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         }
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
     }
+
+    public function testOutboxFollowsCommitAndProcessingIsIdempotent(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $id = (string) $tx->getId();
+        $row = fn () => $this->connection->fetchAssociative('SELECT * FROM balance_cash_sources WHERE company_id=? AND source_id=?', [$this->id, $id]) ?: throw new \LogicException('Отсутствует задание ДДС.');
+        self::assertNotNull($row()['due']);
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['failure']);
+        $source = $this->cash->balanceSources($this->id, '2024-01-01', '2024-12-31', $id)[0];
+        $this->settings->save($this->id, $this->actor, 1, [
+            'money:'.$source['accountId'] => $this->accounts['ACC_MAIN_BANK'],
+            CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_SHORT_LOANS'],
+        ], null, $id);
+        $processor($this->id, $id);
+        $first = $row()['document_id'];
+        self::assertNotNull($first);
+        $processor($this->id, $id);
+        self::assertSame($first, $row()['document_id']);
+        $this->connection->beginTransaction();
+        $this->connection->update('cash_transaction', ['amount' => '101.00'], ['company_id' => $this->id, 'id' => $id]);
+        self::assertNotNull($row()['due']);
+        $this->connection->rollBack();
+        self::assertNull($row()['due']);
+        $this->connection->update('cash_transaction', ['amount' => '201.00'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNotSame($first, $row()['document_id']);
+        self::assertNotNull($row()['document_id']);
+        $this->connection->update('cash_transaction', ['deleted_at' => '2024-01-20'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        self::assertSame(5, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+    }
+
+    public function testLossOfOwnershipStopsAutomation(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        $newOwner = UserBuilder::aUser()->withIndex(61503)->build();
+        $this->em->persist($newOwner);
+        $this->company->setUser($newOwner);
+        $this->em->flush();
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $this->actor);
+        self::assertNull($this->settings->read($this->id)['owner']);
+    }
 }

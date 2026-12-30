@@ -66,6 +66,9 @@ final readonly class BalanceLedgerService
         return $this->connection->transactional(function () use ($companyId, $actorId, $id, $date, $reason, $requestKey): string {
             $book = $this->lockBook($companyId, $actorId, 'post');
             $original = $this->operation($companyId, $id);
+            if (str_starts_with((string) $original['request_key'], 'cash:')) {
+                throw new BalanceLedgerException('Измените исходную операцию ДДС вместо ручного сторно.');
+            }
             if ('posted' !== $original['status'] || 'opening' === $original['kind']) {
                 throw new BalanceLedgerException('Сторно возможно только для проведенной операции, кроме начальных остатков.');
             }
@@ -81,15 +84,85 @@ final readonly class BalanceLedgerService
             if ($date < $original['operation_date']) {
                 throw new BalanceLedgerException('Дата сторно не может предшествовать исходной операции.');
             }
-            $lines = [];
-            foreach ($this->lines($companyId, $id) as $line) {
-                $lines[] = ['accountId' => (string) $line['account_id'], 'direction' => 'increase' === $line['direction'] ? 'decrease' : 'increase', 'amount' => Money::fromMinor((int) $line['amount'], (string) $book['currency'])->toDecimalString()];
-            }
+            $lines = $this->reversalLines($companyId, $id, (string) $book['currency']);
             $reversalId = $this->writeDraft($companyId, $actorId, $book, $requestKey, 'reversal', $date, $reason, $lines, originalId: $id);
             $this->postLocked($companyId, $actorId, $reversalId, $book, 1);
 
             return $reversalId;
         });
+    }
+
+    /**
+     * Источник и проводка меняются в одной транзакции. Пустой набор строк отменяет проводку.
+     *
+     * @param list<array{accountId: string, direction: string, amount: string}> $lines
+     */
+    public function replaceCashPosting(string $companyId, string $actorId, ?string $previousId, string $date, string $reason, string $requestKey, array $lines): ?string
+    {
+        if (!$this->connection->isTransactionActive()) {
+            throw new \LogicException('Проводка ДДС требует транзакции источника.');
+        }
+        if ('' === trim($requestKey) || strlen($requestKey) > 115) {
+            throw new BalanceLedgerException('Некорректный ключ проводки ДДС.');
+        }
+
+        return $this->connection->transactional(function () use ($companyId, $actorId, $previousId, $date, $reason, $requestKey, $lines): ?string {
+            $this->lockCashOwner($companyId, $actorId);
+            $book = $this->bookForUpdate($companyId);
+            $this->lockCashOwner($companyId, $actorId);
+
+            $postKey = 'cash:'.$requestKey.':post';
+            $reverseKey = 'cash:'.$requestKey.':reverse';
+            $hash = hash('sha256', json_encode([$previousId, $date, $reason, $lines], \JSON_THROW_ON_ERROR));
+            $existing = $this->connection->fetchAllAssociativeIndexed('SELECT request_key, id, status, request_hash FROM balance_operations WHERE company_id = ? AND request_key IN (?, ?)', [$companyId, $postKey, $reverseKey]);
+            if ([] !== $existing) {
+                foreach ($existing as $document) {
+                    if ('posted' !== $document['status'] || $hash !== $document['request_hash']) {
+                        throw new BalanceLedgerException('Ключ проводки ДДС уже занят другим документом.', 409);
+                    }
+                }
+
+                return isset($existing[$postKey]) ? (string) $existing[$postKey]['id'] : null;
+            }
+            if (null !== $previousId) {
+                $original = $this->operation($companyId, $previousId);
+                if ('posted' !== $original['status'] || 'operation' !== $original['kind'] || !str_starts_with((string) $original['request_key'], 'cash:')) {
+                    throw new BalanceLedgerException('Не найдена проведённая операция ДДС.');
+                }
+                if ($this->connection->fetchOne('SELECT 1 FROM balance_operations WHERE company_id = ? AND original_operation_id = ?', [$companyId, $previousId])) {
+                    throw new BalanceLedgerException('Проводка ДДС уже сторнирована.', 409);
+                }
+                $reversed = $this->reversalLines($companyId, $previousId, (string) $book['currency']);
+                $reversalId = $this->writeDraft($companyId, $actorId, $book, $reverseKey, 'reversal', (string) $original['operation_date'], $reason, $reversed, originalId: $previousId, requestHash: $hash, cash: true);
+                $this->postLocked($companyId, $actorId, $reversalId, $book, 1);
+                $book = $this->bookForUpdate($companyId);
+            }
+            if ([] === $lines) {
+                return null;
+            }
+            $id = $this->writeDraft($companyId, $actorId, $book, $postKey, 'operation', $date, $reason, $lines, requestHash: $hash, cash: true);
+            $this->postLocked($companyId, $actorId, $id, $book, 1);
+
+            return $id;
+        });
+    }
+
+    private function lockCashOwner(string $companyId, string $actorId): void
+    {
+        foreach (['manage', 'prepare', 'post'] as $permission) {
+            $this->access->lockForDelegatedMutation($companyId, $actorId, $permission);
+        }
+    }
+
+    /** @return list<array{accountId: string, direction: string, amount: string}> */
+    private function reversalLines(string $companyId, string $id, string $currency): array
+    {
+        $lines = [];
+        foreach ($this->lines($companyId, $id) as $line) {
+            $lines[] = ['accountId' => (string) $line['account_id'], 'direction' => 'increase' === $line['direction'] ? 'decrease' : 'increase', 'amount' => Money::fromMinor((int) $line['amount'], $currency)->toDecimalString()];
+        }
+
+        return $lines;
     }
 
     public function deleteDraft(string $companyId, string $actorId, string $id, int $version): void
@@ -213,10 +286,7 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
         return $this->connection->transactional(function () use ($companyId, $actorId, $accountId, $counterAccountId, $date, $targetMinor, $currency, $reason, $requestKey): ?string {
             $this->access->lockForDelegatedMutation($companyId, $actorId, 'post');
             $this->access->lockForDelegatedMutation($companyId, $actorId, 'prepare');
-            $book = $this->connection->fetchAssociative('SELECT id, currency, start_date, initialized, version, next_document_number, next_posting_sequence FROM balance_books WHERE company_id = :company FOR UPDATE', ['company' => $companyId]);
-            if (false === $book) {
-                throw new BalanceLedgerException('Сначала настройте учет баланса.');
-            }
+            $book = $this->bookForUpdate($companyId);
             if (!$book['initialized']) {
                 throw new BalanceLedgerException('Сначала проведите начальные остатки.');
             }
@@ -317,11 +387,19 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
     {
         // Company membership/financial rights serialize before the book lock.
         $this->access->lockForMutation($companyId, $actorId, $permission);
+        $book = $this->bookForUpdate($companyId);
+        $this->access->require($companyId, $actorId, $permission);
+
+        return $book;
+    }
+
+    /** @return array<string, mixed> */
+    private function bookForUpdate(string $companyId): array
+    {
         $book = $this->connection->fetchAssociative('SELECT id, currency, start_date, initialized, version, next_document_number, next_posting_sequence FROM balance_books WHERE company_id = :company FOR UPDATE', ['company' => $companyId]);
         if (false === $book) {
             throw new BalanceLedgerException('Сначала настройте учет баланса.');
         }
-        $this->access->require($companyId, $actorId, $permission);
 
         return $book;
     }
@@ -330,8 +408,11 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
      * @param array<string, mixed> $book
      * @param list<array{accountId: string, direction: string, amount: string}> $lines
      */
-    private function writeDraft(string $companyId, string $actorId, array $book, string $requestKey, string $kind, string $date, string $reason, array $lines, ?string $id = null, ?int $version = null, ?string $originalId = null, ?string $requestHash = null): string
+    private function writeDraft(string $companyId, string $actorId, array $book, string $requestKey, string $kind, string $date, string $reason, array $lines, ?string $id = null, ?int $version = null, ?string $originalId = null, ?string $requestHash = null, bool $cash = false): string
     {
+        if (!$cash && str_starts_with($requestKey, 'cash:')) {
+            throw new BalanceLedgerException('Ключ зарезервирован для операций ДДС.');
+        }
         LedgerAmount::date($date);
         if (null === $book['currency'] || null === $book['start_date']) {
             throw new BalanceLedgerException('Сначала задайте валюту и дату начала учета.');
