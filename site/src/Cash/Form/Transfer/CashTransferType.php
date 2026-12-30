@@ -18,6 +18,7 @@ use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
+/** Проверка полей перевода для JSON API; форма не рендерится. */
 final class CashTransferType extends AbstractType
 {
     public function __construct(private readonly MoneyAccountRepository $accountRepository)
@@ -41,35 +42,20 @@ final class CashTransferType extends AbstractType
         ));
         $accountOptions = [
             'choices' => $accounts,
-            'choice_label' => static fn (MoneyAccount $account): string => sprintf('%s — %s', $account->getName(), $account->getCurrency()),
             'choice_value' => 'id',
-            'choice_attr' => static fn (MoneyAccount $account): array => ['data-currency' => $account->getCurrency()],
-            'placeholder' => 'Выберите счёт',
             'invalid_message' => 'Счёт недоступен для перевода: выберите другой.',
-        ];
-        $amountOptions = [
-            'attr' => [
-                'inputmode' => 'decimal',
-                'pattern' => '\d+(?:[\.,]\d{1,2})?',
-                'placeholder' => '0.00',
-                'autocomplete' => 'off',
-            ],
         ];
 
         $builder
             ->add('occurredAt', DateType::class, [
                 'widget' => 'single_text',
-                'label' => 'Дата перевода',
                 'invalid_message' => 'Укажите дату.',
             ])
-            ->add('sourceAccount', ChoiceType::class, $accountOptions + ['label' => 'Счёт списания'])
-            ->add('sourceAmount', TextType::class, $amountOptions + ['label' => 'Сумма списания'])
-            ->add('targetAccount', ChoiceType::class, $accountOptions + ['label' => 'Счёт поступления'])
-            ->add('targetAmount', TextType::class, $amountOptions + ['label' => 'Сумма поступления'])
-            ->add('description', TextareaType::class, [
-                'required' => false,
-                'label' => 'Примечание',
-            ]);
+            ->add('sourceAccount', ChoiceType::class, $accountOptions)
+            ->add('sourceAmount', TextType::class)
+            ->add('targetAccount', ChoiceType::class, $accountOptions)
+            ->add('targetAmount', TextType::class)
+            ->add('description', TextareaType::class, ['required' => false]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

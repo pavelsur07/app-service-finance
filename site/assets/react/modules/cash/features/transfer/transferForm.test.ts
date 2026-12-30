@@ -46,9 +46,10 @@ describe('transferForm', () => {
     });
 
     it('tells a refusal from a lost answer', () => {
-        const conflict = new ApiError(409, 'code', 'занято');
-        expect(saveFailure(conflict, true).conflict).toBe('saved');
-        expect(saveFailure(conflict, false).conflict).toBe('changed');
+        expect(saveFailure(new ApiError(409, 'cash_transfer_already_saved', 'x'), true).conflict).toBe('saved');
+        expect(saveFailure(new ApiError(409, 'cash_transfer_changed', 'x'), false).conflict).toBe('changed');
+        // Компанию сменили в соседней вкладке: перечитывать перевод нельзя.
+        expect(saveFailure(new ApiError(409, 'company_changed', 'x'), false)).toEqual({ message: 'x', fields: {}, conflict: null });
         expect(saveFailure(new ApiError(500, 'code', 'x'), true).message).toContain('второй раз перевод не запишется');
         expect(saveFailure(new ApiError(0, 'code', 'x'), false).message).toContain('Проверьте связь');
     });
@@ -58,6 +59,9 @@ describe('transferForm', () => {
         expect(fieldLines(failure.fields)).toEqual([{ name: 'occurredAt', text: 'Дата перевода: А' }, { name: 'targetAmount', text: 'Сумма поступления: Б' }, { name: null, text: 'В' }]);
         expect(withoutErrors(failure, { occurredAt: '2026-01-01' }).fields).toEqual({ targetAmount: 'Б', other: 'В' });
         expect(withoutErrors(failure, { description: '' })).toBe(failure);
+        expect(withoutErrors({ ...NO_FAILURE, fields: { targetAccount: 'тот же' } }, { sourceAccount: 'rub2' }).fields).toEqual({});
+        // Счета стали в одной валюте: сумма поступления больше не вводится.
+        expect(withoutErrors(failure, { targetAccount: 'rub2' }, true).fields).toEqual({ occurredAt: 'А', other: 'В' });
     });
 
     it('shows the rate without padding zeros', () => {

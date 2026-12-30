@@ -111,6 +111,9 @@ export interface SaveFailure {
     conflict: 'changed' | 'saved' | null;
 }
 
+/** 409 бывает и не о переводе: в соседней вкладке сменили компанию. */
+const CONFLICTS: Readonly<Record<string, SaveFailure['conflict']>> = { cash_transfer_changed: 'changed', cash_transfer_already_saved: 'saved' };
+
 export const NO_FAILURE: SaveFailure = { message: null, fields: {}, conflict: null };
 
 /** Сбой сети и 5xx не говорят, записан ли перевод: повтор с тем же ключом безопасен. */
@@ -118,7 +121,7 @@ export function saveFailure(error: unknown, creating: boolean): SaveFailure {
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
         const fields = error.fields ?? {};
 
-        return { message: Object.keys(fields).length > 0 ? null : error.message, fields, conflict: error.status !== 409 ? null : creating ? 'saved' : 'changed' };
+        return { message: Object.keys(fields).length > 0 ? null : error.message, fields, conflict: CONFLICTS[error.code] ?? null };
     }
 
     return {
@@ -129,9 +132,10 @@ export function saveFailure(error: unknown, creating: boolean): SaveFailure {
     };
 }
 
-/** Исправленное поле больше не ошибка. */
-export function withoutErrors(failure: SaveFailure, patch: Partial<TransferState>): SaveFailure {
-    const fields = Object.fromEntries(Object.entries(failure.fields).filter(([name]) => !(name in patch)));
+/** Исправленное поле больше не ошибка. «Выберите другой счёт» снимает смена любого из двух; сумму поступления в одной валюте не вводят — её ошибку не исправить. */
+export function withoutErrors(failure: SaveFailure, patch: Partial<TransferState>, mirrored = false): SaveFailure {
+    const fixed = [...Object.keys(patch), ...('sourceAccount' in patch ? ['targetAccount'] : []), ...(mirrored ? ['targetAmount'] : [])];
+    const fields = Object.fromEntries(Object.entries(failure.fields).filter(([name]) => !fixed.includes(name)));
 
     return Object.keys(fields).length === Object.keys(failure.fields).length ? failure : { ...failure, fields };
 }

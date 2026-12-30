@@ -76,6 +76,9 @@ final class CashTransferApiTest extends WebTestCaseBase
         self::assertSame(['account' => $this->rub->getName(), 'amount' => '9500.25', 'currency' => 'RUB'], $deleted['items'][0]['source']);
         self::assertSame(['edit' => false, 'delete' => false, 'restore' => true], $this->send('GET', '/'.$id)['actions']);
         self::assertSame([$id, $id], array_column($this->request('GET', '/api/cash/transactions/deleted')['items'], 'transfer_id'));
+        $this->client->request('GET', self::PAGES.'/'.$id.'/edit');
+        self::assertResponseRedirects(self::PAGES.'/'.$id);
+        self::assertSame('Удалённый перевод редактировать нельзя.', $this->send('PUT', '/'.$id, $this->body(['version' => $card['version']]), 422)['error']['message']);
         self::assertSame('Перевод уже удалён.', $this->send('DELETE', '/'.$id, status: 422)['error']['message']);
 
         $this->send('POST', '/'.$id.'/restore', status: 204);
@@ -87,16 +90,26 @@ final class CashTransferApiTest extends WebTestCaseBase
 
     public function testRepeatReturnsSameTransferAndOtherDataConflicts(): void
     {
+        $otherRub = $this->account('RUB');
+        $otherUsd = $this->account('USD');
         $body = $this->body();
         $id = $this->send('POST', '', $body, 201)['id'];
         self::assertSame($id, $this->send('POST', '', ['idempotency_key' => strtoupper((string) $body['idempotency_key']), 'source_amount' => '9500'] + $body, 201)['id']);
-        foreach ([['source_amount' => '9500.01'], ['description' => 'другое'], ['occurred_at' => '2026-08-10']] as $change) {
+        foreach ([['source_amount' => '9500.01'], ['description' => 'другое'], ['occurred_at' => '2026-08-10'], ['target_amount' => '100.01'], ['source_account_id' => $otherRub], ['target_account_id' => $otherUsd]] as $change) {
             self::assertSame('cash_transfer_already_saved', $this->send('POST', '', $change + $body, 409)['error']['code']);
         }
         self::assertSame(1, $this->em()->getRepository(CashTransfer::class)->count(['company' => $this->company->getId()]));
 
         $this->send('DELETE', '/'.$id, status: 204);
         self::assertStringContainsString('затем удалён', $this->send('POST', '', $body, 409)['error']['message']);
+    }
+
+    public function testSameCurrencyTransferHasNoRate(): void
+    {
+        $id = $this->send('POST', '', $this->body(['target_account_id' => $this->account('RUB'), 'target_amount' => '9500']), 201)['id'];
+
+        $card = $this->send('GET', '/'.$id);
+        self::assertSame(['9500.00', '9500.00', null], [$card['source']['amount'], $card['target']['amount'], $card['rate']]);
     }
 
     /**
@@ -301,6 +314,17 @@ final class CashTransferApiTest extends WebTestCaseBase
         self::assertInstanceOf(CashTransfer::class, $transfer);
 
         return $transfer;
+    }
+
+    private function account(string $currency): string
+    {
+        $company = $this->em()->find(Company::class, $this->company->getId());
+        self::assertInstanceOf(Company::class, $company);
+        $id = Uuid::uuid4()->toString();
+        $this->em()->persist(MoneyAccountBuilder::aMoneyAccount()->withId($id)->forCompany($company)->withName('Второй '.$currency)->withCurrency($currency)->build()->setOpeningBalanceDate(new \DateTimeImmutable('2026-01-01')));
+        $this->em()->flush();
+
+        return $id;
     }
 
     private function login(User $user): void

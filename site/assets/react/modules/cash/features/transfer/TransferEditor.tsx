@@ -10,7 +10,7 @@ import { ROUTES } from '../transactions-list/transactions.api';
 import { transferApi } from './transfer.api';
 import type { Card, FormOptions } from './transfer.api';
 import { fieldId, TransferFields } from './TransferFields';
-import { cardState, fieldLines, isDirty, newState, NO_FAILURE, saveFailure, toRequest, validate, withoutErrors } from './transferForm';
+import { cardState, fieldLines, isDirty, newState, NO_FAILURE, sameCurrency, saveFailure, toRequest, validate, withoutErrors } from './transferForm';
 import type { SaveFailure, TransferState } from './transferForm';
 
 export interface TransferEditorProps extends PageProps {
@@ -94,6 +94,7 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
                 </div>
             </div>
             <FailureSummary failure={failure} onReload={() => { allowLeave(); onReload(); }} />
+            {canWrite && card !== null && card.edit_blocked_reason !== null && <div className="dds-op__banner dds-op__banner--info" role="note">{card.edit_blocked_reason}</div>}
             <div className="dds-op__grid">
                 <div className="dds-op__main">
                     <form id="cash-transfer-form" className="dds-op__form" noValidate onSubmit={submit}>
@@ -104,7 +105,7 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
                             disabled={!editable || saving}
                             onField={(patch) => {
                                 setState((current) => ({ ...current, ...patch }));
-                                setFailure((current) => withoutErrors(current, patch));
+                                setFailure((current) => withoutErrors(current, patch, sameCurrency({ ...state, ...patch }, accounts)));
                             }}
                         />
                     </form>

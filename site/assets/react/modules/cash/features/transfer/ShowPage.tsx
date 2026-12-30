@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { leaveNotice, useNextNotice } from '@/react/shared/lib/nextNotice';
 import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
@@ -38,6 +38,7 @@ function TransferCard({ card, csrfToken, canWrite, onReload }: TransferCardProps
     const arrived = useNextNotice();
     const [notice, setNotice] = useState<Notice | null>(arrived === null ? null : { variant: 'success', text: arrived });
     const [deleting, setDeleting] = useState(false);
+    const refused = useRef(false);
     const [restoring, setRestoring] = useState(false);
     const { actions } = card;
     const restore = (): void => {
@@ -99,8 +100,18 @@ function TransferCard({ card, csrfToken, canWrite, onReload }: TransferCardProps
                     onConfirm={() => api.remove(card.id).then(() => {
                         leaveNotice('Перевод и обе связанные операции удалены.');
                         window.location.assign(ROUTES.deletedTransfers);
+                    }, (error: unknown) => {
+                        refused.current = true;
+                        throw error;
                     })}
-                    onClose={() => setDeleting(false)}
+                    onClose={() => {
+                        setDeleting(false);
+                        // После отказа: перевод могли удалить в другой вкладке.
+                        if (refused.current) {
+                            refused.current = false;
+                            onReload();
+                        }
+                    }}
                 />
             )}
         </div>

@@ -27,8 +27,8 @@ export function EditPage({ id, ...props }: OperationPageProps): JSX.Element {
         <LoadState resource={card} resetHref={editHref(id)} notFound={LIST} skeleton={skeleton}>
             {(transfer) => (
                 <LoadState resource={options} resetHref={editHref(id)} notFound={LIST} skeleton={skeleton}>
-                    {/* Перечитанный после чужой правки перевод — новая форма. */}
-                    {(data) => <TransferEditor key={transfer.version} {...props} card={transfer} options={data} onReload={card.reload} />}
+                    {/* Счета перечитываются вместе с переводом: его могли перенести на новый счёт. Перечитанный после чужой правки перевод — новая форма. */}
+                    {(data) => <TransferEditor key={transfer.version} {...props} card={transfer} options={data} onReload={() => { options.reload(); card.reload(); }} />}
                 </LoadState>
             )}
         </LoadState>

@@ -2,5 +2,5 @@
 
 - Добавлено: `/api/cash/transfers` (варианты, удалённые, карточка, создание, правка, удаление, восстановление), 409 на занятый ключ и на устаревшую версию.
 - Правка, удаление и восстановление идут через `CashFacade`, финансовая логика не менялась.
-- Тесты: `CashTransferApiTest` заменяет `CashTransferControllerTest` (13 тестов, 177 проверок); `CashTransferTypeTest` сохранён.
+- Тесты: `CashTransferApiTest` заменяет `CashTransferControllerTest` (14 тестов, 194 проверки); `CashTransferTypeTest` сохранён.
 - Baseline PHPStan сокращён на 6 записей удалённого теста.

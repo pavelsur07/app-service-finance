@@ -1,8 +1,8 @@
 ## Current checkpoint
 
 **Phase:** Handoff
-**Status:** in progress
+**Status:** done
 **Task base commit:** 2aeabcc23
 
 ### Exact next action
-- Полные гейты, внутреннее и внешнее ревью, `handoff.md`, Ready
+- Ждать «merge and deploy #3387»
