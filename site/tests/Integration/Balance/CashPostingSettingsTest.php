@@ -182,10 +182,18 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $processor($this->id, $id);
         self::assertNotNull($row()['document_id']);
         self::assertNotNull($row()['fingerprint']);
+        $account = ['company_id' => $this->id, 'id' => $source['accountId']];
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-01-10'], $account);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2024-01-05'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-01-01'], $account);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['document_id']);
         $this->connection->update('cash_transaction', ['deleted_at' => '2024-01-20'], ['company_id' => $this->id, 'id' => $id]);
         $processor($this->id, $id);
         self::assertNull($row()['document_id']);
-        self::assertSame(7, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+        self::assertSame(9, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
     }
 
     public function testLossOfOwnershipStopsAutomation(): void
@@ -308,6 +316,18 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertSame(1, $report['total']);
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
         self::assertEqualsCanonicalizing(['74.88', '25.12'], array_column($report['accounts'], 'actual'));
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-02-01'], ['company_id' => $this->id, 'id' => $in->getMoneyAccount()->getId()]);
+        $where = ['company_id' => $this->id, 'source_id' => $transfer->getId()];
+        self::assertNotNull($this->connection->fetchOne('SELECT due FROM balance_cash_sources WHERE company_id=? AND source_id=?', array_values($where)));
+        $this->connection->update('balance_cash_sources', ['failure' => 'Период закрыт', 'due' => null], $where);
+        $retry = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertSame([$transfer->getId()], $retry['ready']);
+        $this->connection->update('balance_cash_sources', ['due' => '2024-01-31'], $where);
+        $handler(new \App\Balance\Message\PostCashMessage($this->id, (string) $transfer->getId()));
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertSame('100.00', $report['accounts'][0]['actual']);
+        self::assertFalse($report['matched']);
+        self::assertStringContainsString('Перевод ДДС', $report['issues'][$transfer->getId()]);
     }
 
     public function testUnmappedBalanceMoneyCannotPassReconciliation(): void

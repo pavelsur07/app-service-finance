@@ -39,7 +39,7 @@ final readonly class ProcessCashPostingAction
                 $today = CashPostingSettings::today();
                 $source = $this->cash->balanceSources($companyId, $book['start_date'], '9999-12-31', $sourceId)[0] ?? null;
                 $future = null !== $source && $source['date'] > $today ? $source['date'] : null;
-                if (null !== $future) {
+                if (null !== $future || ($source['beforeOpening'] ?? false) || ($source['targetBeforeOpening'] ?? false)) {
                     $source = null;
                 }
                 try {

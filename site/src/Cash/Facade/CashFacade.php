@@ -67,7 +67,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * @phpstan-import-type ExternalCashTransaction from ExternalCashReadQuery
  *
- * @phpstan-type BalanceSource array{id:string,date:string,currency:string,amount:string,inflow:bool,accountId:string,targetId:?string,counterpartyId:?string,parts:list<array{categoryId:?string,amount:string}>,issue:?string,transactionId:string,targetTransactionId:?string,targetCurrency?:?string,targetAmount?:?string,beforeOpening?:bool}
+ * @phpstan-type BalanceSource array{id:string,date:string,currency:string,amount:string,inflow:bool,accountId:string,targetId:?string,counterpartyId:?string,parts:list<array{categoryId:?string,amount:string}>,issue:?string,transactionId:string,targetTransactionId:?string,targetCurrency?:?string,targetAmount?:?string,beforeOpening?:bool,targetBeforeOpening?:bool}
  */
 final readonly class CashFacade
 {

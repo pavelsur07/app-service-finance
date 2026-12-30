@@ -114,15 +114,21 @@ final readonly class CashReconciliation
             foreach ($batch as $source) {
                 $id = $source['id'];
                 $targetCurrency = $source['targetCurrency'] ?? null;
-                if (($source['currency'] !== $currency && $targetCurrency !== $currency) || (($source['beforeOpening'] ?? false) && null === $source['targetId'])) {
+                $sourceInBook = $source['currency'] === $currency && !($source['beforeOpening'] ?? false);
+                $targetInBook = $targetCurrency === $currency && !($source['targetBeforeOpening'] ?? false);
+                if (!$sourceInBook && !$targetInBook) {
                     ++$outside;
                     continue;
                 }
+                if (isset($unresolved[$id]) && (($source['beforeOpening'] ?? false) || ($source['targetBeforeOpening'] ?? false))) {
+                    // Прежний перевод требует сторно до проверки оставшейся стороны.
+                    continue;
+                }
                 ++$total;
-                if (isset($source['targetAmount'], $source['targetId']) && null !== $targetCurrency && $targetCurrency !== $source['currency'] && !isset($states[$id]['document_id'])) {
-                    $incoming = $targetCurrency === $currency;
+                if (isset($source['targetAmount'], $source['targetId']) && $sourceInBook !== $targetInBook && !isset($states[$id]['document_id'])) {
+                    $incoming = $targetInBook;
                     $cashId = $incoming ? $source['targetId'] : $source['accountId'];
-                    $ref = 'Обмен ДДС '.$id;
+                    $ref = ($targetCurrency === $source['currency'] ? 'Перевод ДДС ' : 'Обмен ДДС ').$id;
                     $references[$ref] = [$settings['rules']['money:'.$cashId] ?? '', $source['date'], $incoming ? $source['targetAmount'] : '-'.$source['amount']];
                     $exchange[$ref] = $id;
                     hash_update($hash, json_encode([$source, $states[$id] ?? null], \JSON_THROW_ON_ERROR));

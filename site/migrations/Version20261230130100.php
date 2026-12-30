@@ -32,6 +32,18 @@ final class Version20261230130100 extends AbstractMigration
                 src uuid;
                 pair_id uuid;
             BEGIN
+                IF TG_TABLE_NAME = 'money_account' THEN
+                    UPDATE balance_cash_sources s SET due=clock_timestamp()
+                    WHERE s.company_id=tenant AND s.source_id IN (
+                        SELECT COALESCE(tr.id,t.id) FROM cash_transaction t
+                        LEFT JOIN cash_transfer tr ON tr.company_id=t.company_id AND tr.deleted_at IS NULL
+                            AND (tr.source_transaction_id=t.id OR tr.target_transaction_id=t.id)
+                        WHERE t.company_id=tenant AND t.money_account_id=NEW.id AND t.deleted_at IS NULL
+                            AND t.occurred_at >= LEAST(OLD.opening_balance_date,NEW.opening_balance_date)
+                            AND t.occurred_at < GREATEST(OLD.opening_balance_date,NEW.opening_balance_date)
+                    );
+                    RETURN NULL;
+                END IF;
                 IF TG_TABLE_NAME = 'cash_transaction_split' THEN
                     src := COALESCE(NEW.cash_transaction_id, OLD.cash_transaction_id);
                 ELSE
@@ -56,6 +68,7 @@ final class Version20261230130100 extends AbstractMigration
                 RETURN NULL;
             END $$;
             SQL);
+        $this->addSql('CREATE TRIGGER balance_cash_changed AFTER UPDATE OF opening_balance_date ON money_account FOR EACH ROW WHEN (OLD.opening_balance_date IS DISTINCT FROM NEW.opening_balance_date) EXECUTE FUNCTION balance_cash_changed()');
         foreach (['cash_transaction' => 'occurred_at,direction,amount,currency,money_account_id,counterparty_id,cashflow_category_id,is_transfer,deleted_at', 'cash_transaction_split' => 'amount,cashflow_category_id,cash_transaction_id', 'cash_transfer' => 'source_transaction_id,target_transaction_id,deleted_at'] as $table => $columns) {
             $this->addSql("CREATE TRIGGER balance_cash_changed AFTER INSERT OR DELETE OR UPDATE OF $columns ON $table FOR EACH ROW EXECUTE FUNCTION balance_cash_changed()");
         }
@@ -64,7 +77,7 @@ final class Version20261230130100 extends AbstractMigration
     public function down(Schema $schema): void
     {
         $this->abortIf((bool) $this->connection->fetchOne('SELECT 1 FROM balance_cash_sources LIMIT 1'), 'Уже есть источники ДДС.');
-        foreach (['cash_transaction', 'cash_transaction_split', 'cash_transfer'] as $table) {
+        foreach (['money_account', 'cash_transaction', 'cash_transaction_split', 'cash_transfer'] as $table) {
             $this->addSql("DROP TRIGGER balance_cash_changed ON $table");
         }
         $this->addSql('DROP FUNCTION balance_cash_changed()');
