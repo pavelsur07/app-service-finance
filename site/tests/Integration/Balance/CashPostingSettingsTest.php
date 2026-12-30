@@ -65,6 +65,31 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
     }
 
+    public function testPresetUsesCodesBeforeNamesAndDoesNotTouchManualRules(): void
+    {
+        $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $typed->setName('Вклад')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('FIN_IN_OWNER_CONTRIBUTION');
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Взнос собственника')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW);
+        $money = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        foreach ([$typed, $custom, $money] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection));
+        $plan = $catalog->build($this->id);
+        $key = 'category:in:'.$typed->getId();
+        $other = 'category:in:'.$custom->getId();
+        self::assertSame($this->accounts['ACC_CONTRIBUTED'], $plan['suggestions'][$key]);
+        self::assertArrayNotHasKey($other, $plan['suggestions']);
+        self::assertSame([$this->accounts['ACC_CONTRIBUTED']], $plan['rows'][$other]['options']);
+        self::assertArrayHasKey('money:'.$money->getId(), $plan['suggestions']);
+        self::assertSame(0, $this->settings->read($this->id)['revision']);
+        $this->settings->save($this->id, $this->actor, 0, ['money:'.$money->getId() => $this->accounts['ACC_ACQUIRING']]);
+        self::assertArrayNotHasKey('money:'.$money->getId(), $catalog->build($this->id)['suggestions']);
+        self::assertNull($custom->getGroupCode());
+    }
+
     public function testOwnerAndRevisionProtectSettingsAndAudit(): void
     {
         $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();

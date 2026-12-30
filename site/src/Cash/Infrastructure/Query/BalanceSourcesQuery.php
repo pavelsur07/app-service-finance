@@ -12,8 +12,40 @@ use Webmozart\Assert\Assert;
 /** @phpstan-import-type BalanceSource from CashFacade */
 final readonly class BalanceSourcesQuery
 {
-    public function __construct(private Connection $connection)
+    public function __construct(private Connection $connection, private \App\Cash\Application\Category\CashflowCoreTemplateReader $core)
     {
+    }
+
+    /** @return list<array{id:string,name:string,direction:?string,code:?string,hint:?string}> */
+    public function categories(string $companyId): array
+    {
+        Assert::uuid($companyId);
+        $names = [];
+        foreach ($this->core->read() as $group) {
+            $stack = $group;
+            while ($node = array_pop($stack)) {
+                if ([] !== $node->children) {
+                    array_push($stack, ...$node->children);
+                } else {
+                    $names[$node->direction->value][mb_strtolower($node->name)] = $node->code;
+                }
+            }
+        }
+        $rows = $this->connection->fetchAllAssociative(<<<'SQL'
+            SELECT c.id,c.name,c.operation_type AS direction,c.group_code AS code
+            FROM cashflow_categories c
+            WHERE c.company_id=? AND c.status='active' AND NOT c.is_system AND c.flow_kind<>'TECHNICAL'
+                AND (c.operation_type IS NULL OR c.operation_type IN ('INFLOW','OUTFLOW'))
+                AND NOT EXISTS (SELECT 1 FROM cashflow_categories sub WHERE sub.company_id=c.company_id AND sub.parent_id=c.id)
+            ORDER BY c.name,c.id
+            SQL, [$companyId]);
+        $result = [];
+        foreach ($rows as $row) {
+            $result[] = ['id' => $row['id'], 'name' => $row['name'], 'direction' => $row['direction'], 'code' => $row['code'],
+                'hint' => $names[$row['direction']][mb_strtolower(trim($row['name']))] ?? null];
+        }
+
+        return $result;
     }
 
     /** @return list<BalanceSource> */
