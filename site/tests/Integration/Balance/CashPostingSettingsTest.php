@@ -237,4 +237,56 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertSame(0, $history->apply($this->id, $this->actor, '2024-01-31', $after['digest']));
         $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
     }
+
+    public function testPilotTransferProducesOneDocumentAndReconcilesBothAccounts(): void
+    {
+        $bank = $this->accounts['ACC_MAIN_BANK'];
+        $cash = $this->accounts['ACC_MAIN_REGISTER'];
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('25.12')->asTransfer();
+        $out = $builder->build();
+        $in = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('25.12')->asTransfer()->withDirection(CashDirection::INFLOW)->build();
+        $out->getMoneyAccount()->setOpeningBalance('100.00');
+        $in->getMoneyAccount()->setName('Вторая касса');
+        $this->em->persist($out->getMoneyAccount());
+        $this->em->persist($in->getMoneyAccount());
+        $this->em->flush();
+        $initial = $this->ledger->saveDraft($this->id, $this->actor, 'initial', 'opening', '2024-01-01', 'Открытие', [
+            ['accountId' => $bank, 'direction' => 'increase', 'amount' => '100'],
+            ['accountId' => $this->accounts['ACC_CONTRIBUTED'], 'direction' => 'increase', 'amount' => '100'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $initial, 1);
+        $this->settings->save($this->id, $this->actor, 0, [
+            'money:'.$out->getMoneyAccount()->getId() => $bank,
+            'money:'.$in->getMoneyAccount()->getId() => $cash,
+        ], true);
+        $transfer = new \App\Cash\Entity\Transfer\CashTransfer(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company, $out, $in, 'pilot');
+        foreach ([$out, $in, $transfer] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $this->connection->executeStatement("UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP - interval '1 second' WHERE company_id=?", [$this->id]);
+        $bus = $this->createMock(\Symfony\Component\Messenger\MessageBusInterface::class);
+        $jobs = [];
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$jobs): \Symfony\Component\Messenger\Envelope {
+            $jobs[] = $message;
+
+            return new \Symfony\Component\Messenger\Envelope($message);
+        });
+        $worker = new \Symfony\Component\Messenger\Worker(['async_pipeline' => $this->createMock(\Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface::class)], $bus);
+        self::assertFalse($this->connection->isTransactionActive());
+        $dispatch = new \App\Balance\EventListener\DispatchCashPostings($this->connection, $bus, new \Psr\Log\NullLogger());
+        $dispatch(new \Symfony\Component\Messenger\Event\WorkerRunningEvent($worker, true));
+        self::assertNotEmpty($jobs);
+        $handler = self::getContainer()->get(\App\Balance\MessageHandler\PostCashMessageHandler::class);
+        foreach ($jobs as $job) {
+            self::assertInstanceOf(\App\Balance\Message\PostCashMessage::class, $job);
+            $handler($job);
+            $handler($job);
+        }
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertTrue($report['matched']);
+        self::assertSame(1, $report['total']);
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+        self::assertEqualsCanonicalizing(['74.88', '25.12'], array_column($report['accounts'], 'actual'));
+    }
 }
