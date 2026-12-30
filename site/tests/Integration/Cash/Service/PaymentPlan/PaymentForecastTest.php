@@ -120,11 +120,13 @@ final class PaymentForecastTest extends PostgresResetTestCase
         [$company, $rub] = $this->fixture('RUB', 'RUB', withCategories: false);
         $day = new \DateTimeImmutable('today');
         $rub->setOpeningBalance('800.00')->setOpeningBalanceDate($day);
-        $plan = $this->plan($this->article($company), $day, '500.00')->setStatus(PaymentPlanStatus::APPROVED);
+        $category = $this->article($company);
+        $plan = $this->plan($category, $day, '500.00')->setStatus(PaymentPlanStatus::APPROVED);
+        $canceled = $this->plan($category, $day, '1.00')->setStatus(PaymentPlanStatus::PLANNED);
         $this->em->flush();
         self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $day, $day);
 
-        // Другое соединение оплачивает план между чтением остатков и чтением планов.
+        // Другое соединение оплачивает один план и отменяет другой между чтением остатков и чтением планов.
         $writer = DriverManager::getConnection($this->connection->getParams());
         $reader = new class($this->connection->getParams(), $this->connection->getDriver(), $this->connection->getConfiguration()) extends Connection {
             public ?\Closure $afterBalances = null;
@@ -140,9 +142,10 @@ final class PaymentForecastTest extends PostgresResetTestCase
                 return $rows;
             }
         };
-        $reader->afterBalances = static function () use ($writer, $plan, $rub): void {
-            $writer->transactional(static function () use ($writer, $plan, $rub): void {
+        $reader->afterBalances = static function () use ($writer, $plan, $canceled, $rub): void {
+            $writer->transactional(static function () use ($writer, $plan, $canceled, $rub): void {
                 $writer->executeStatement("UPDATE payment_plan SET status = 'PAID' WHERE id = ?", [$plan->getId()]);
+                $writer->executeStatement("UPDATE payment_plan SET status = 'CANCELED' WHERE id = ?", [$canceled->getId()]);
                 $writer->executeStatement('UPDATE money_account_daily_balance SET closing_balance = 300.00 WHERE money_account_id = ?', [$rub->getId()]);
             });
         };
@@ -161,8 +164,10 @@ final class PaymentForecastTest extends PostgresResetTestCase
             $reader->close();
             $writer->close();
         }
-        self::assertSame(['800.00', '300.00'], [$during['current'], $during['closing']]);
-        self::assertSame(['300.00', '300.00'], [$after['current'], $after['closing']]);
+        self::assertSame(['800.00', '299.00', []], [$during['current'], $during['closing'], $during['outside']]);
+        self::assertContains($canceled->getId(), array_column($during['plans'], 'id'));
+        self::assertSame(['300.00', '300.00', [$canceled->getId()]], [$after['current'], $after['closing'], array_column($after['outside'], 'id')]);
+        self::assertNotContains($canceled->getId(), array_column($after['plans'], 'id'));
     }
 
     private function article(Company $company): CashflowCategory

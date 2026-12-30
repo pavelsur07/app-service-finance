@@ -26,9 +26,13 @@ final readonly class PaymentTimelineQuery
      */
     public function __invoke(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $accounts = [], string $view = 'ALL'): array
     {
-        $snapshot = $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts, $view);
+        // Одним снимком: иначе план, отменённый между чтениями, попал бы и в прогноз, и в «вне прогноза».
+        [$snapshot, $outside] = $this->forecast->snapshot(fn (): array => [
+            $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts, $view),
+            $this->outside((string) $company->getId(), $from, $to, $accounts, $view),
+        ]);
 
-        return $this->calculate($snapshot, $from, $to, $today);
+        return $this->calculate($snapshot, $from, $to, $today) + ['outside' => $outside];
     }
 
     /**

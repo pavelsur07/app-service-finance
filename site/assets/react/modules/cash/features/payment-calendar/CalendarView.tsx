@@ -101,6 +101,7 @@ function Filters({
                                 type="checkbox"
                                 className="form-check-input"
                                 checked={draft[k]}
+                                disabled={k === 'hidePaid' && draft.status === 'PAID'}
                                 onChange={() => set({ ...draft, [k]: !draft[k] })}
                             />
                             {k === 'hidePaid' ? 'Скрыть оплаченные' : 'Только перенесённые'}

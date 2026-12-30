@@ -151,7 +151,7 @@ export function settings(search: string, today: string): View {
         rows: q.get('rows') === 'accounts' ? 'accounts' : 'articles',
         accounts: account ? [account] : q.getAll('accounts[]'),
         type: type === 'INFLOW' || type === 'OUTFLOW' ? type : 'all',
-        hidePaid: q.get('hidePaid') === '1',
+        hidePaid: q.get('hidePaid') === '1' && status !== 'PAID',
         onlyMoved: q.get('onlyMoved') === '1',
         status: isStatus(status) ? status : 'all',
         text: q.get('text') ?? '',

@@ -20,6 +20,7 @@ describe('Платёжный календарь', () => {
         });
         expect(settings(serialize(view), '2027-01-01')).toEqual(view);
         expect(settings('?status=CANCELED', '2026-10-21').status).toBe('all');
+        expect(settings('?status=PAID&hidePaid=1', '2026-10-21').hidePaid).toBe(false);
     });
     it('ищет по контрагенту, статье и комментарию и отбирает по статусу', () => {
         const plan = {
