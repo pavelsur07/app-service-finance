@@ -992,6 +992,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/category-review/ai-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перепроверить статьи месяца с ИИ */
+        post: operations["post_api_cash_category_review_ai_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/category-review/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Закрыть проверку месяца */
+        post: operations["post_api_cash_category_review_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/category-review/materiality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порог существенности проверки */
+        put: operations["put_api_cash_category_review_materiality"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/category-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Проверка статей ДДС за месяц */
+        get: operations["get_api_cash_category_review_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/category-review/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отменить решение по операции */
+        post: operations["post_api_cash_category_review_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/category-review/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Решение по операциям проверки */
+        post: operations["post_api_cash_category_review_verdict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/assignment-batches/{id}/confirm": {
         parameters: {
             query?: never;
@@ -3862,6 +3964,62 @@ export interface components {
         MoveCashflowCategoryRequest: {
             direction: components["schemas"]["CashflowCategoryMoveDirection"];
         };
+        CashCategoryReviewAiCheckRequest: {
+            /** @example 2026-11 */
+            month: string;
+        };
+        CashCategoryReviewCloseRequest: {
+            /** @example 2026-11 */
+            month: string;
+            /**
+             * Format: uuid
+             * @description UUID закрытия с экрана — ключ повтора
+             */
+            review_id: string;
+        };
+        CashCategoryReviewMaterialityRequest: {
+            /**
+             * @description Рубли, decimal-строка; null — считать от оборота
+             * @example 150000.50
+             */
+            threshold: string | null;
+        };
+        CashCategoryReviewQueryRequest: {
+            /** @default null */
+            month: string | null;
+            /** @default 1 */
+            page: number;
+            /** @default null */
+            show: string | null;
+            /**
+             * Только эта операция — перечитать строку после отказа.
+             * @default null
+             */
+            operation: string | null;
+        };
+        CashCategoryReviewUndoRequest: {
+            /** @example 2026-11 */
+            month: string;
+            /** Format: uuid */
+            id: string;
+            /** @description undo_version строки */
+            version: string;
+        };
+        CashCategoryReviewVerdictRequest: {
+            /** @example 2026-11 */
+            month: string;
+            operations: {
+                /** Format: uuid */
+                id: string;
+                /** @description Версия с экрана */
+                version: string;
+            }[];
+            /**
+             * Format: uuid
+             * @description null — «Верно», статья — «Исправить»
+             */
+            category_id: string | null;
+        };
         CashAssignmentConfirmRequest: {
             /**
              * Format: uuid
@@ -6124,6 +6282,151 @@ export interface components {
         };
         CashflowCategoryList: {
             items: components["schemas"]["CashflowCategoryListItem"][];
+        };
+        CashCategoryReviewRowResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @description Вернуть с вердиктом */
+            version: string;
+            /** @description Вернуть с отменой решения */
+            undo_version: string;
+            /** @enum {string} */
+            kind: "queue" | "sample";
+            /** Format: date */
+            occurred_at: string;
+            /** @description Без знака, decimal-строка */
+            amount: string;
+            currency: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
+            description: string | null;
+            counterparty: string | null;
+            /** @description null — без статьи */
+            category: string | null;
+            /** @description Кто поставил статью */
+            source: string;
+            multi_split: boolean;
+            /** @description Статью последним ставил текущий пользователь */
+            own: boolean;
+            ai_category: string | null;
+            ai_agrees: boolean;
+            reasons: {
+                code: string;
+                label: string;
+            }[];
+            suggestions: {
+                /** Format: uuid */
+                category_id: string;
+                name: string;
+                /** @example ИИ 92% · обычно */
+                label: string;
+                from_ai: boolean;
+            }[];
+            /** @enum {string|null} */
+            verdict: "confirmed" | "corrected" | null;
+        };
+        CashCategoryReviewGroupResponse: {
+            counterparty: string | null;
+            /** @description null — без статьи */
+            category: string | null;
+            /** @description Сумма всех операций группы */
+            amount: string;
+            currency: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
+            /** @description Всего операций; за раз решаются operations */
+            count: number;
+            operations: {
+                /** Format: uuid */
+                id: string;
+                version: string;
+                /** Format: date */
+                occurred_at: string;
+                amount: string;
+                description: string | null;
+                ai_category: string | null;
+            }[];
+            reasons: {
+                code: string;
+                label: string;
+            }[];
+            suggestions: {
+                /** Format: uuid */
+                category_id: string;
+                name: string;
+                label: string;
+                from_ai: boolean;
+            }[];
+        };
+        CashCategoryReviewResponse: {
+            /** @example 2026-11 */
+            month: string;
+            /** @description Доступные месяцы, последний завершённый — первым */
+            months: {
+                key: string;
+                /** @example ноябрь 2026 */
+                label: string;
+            }[];
+            closed: boolean;
+            /** @description Страница списка; в ответе на решение — только затронутые операции, оставшиеся в проверке */
+            items: components["schemas"]["CashCategoryReviewRowResponse"][];
+            /** @description Строк во всех страницах items */
+            total: number;
+            page: number;
+            limit: number;
+            /** @description По всему месяцу */
+            counts: {
+                queue: {
+                    total: number;
+                    pending: number;
+                };
+                sample: {
+                    total: number;
+                    pending: number;
+                };
+            };
+            groups: components["schemas"]["CashCategoryReviewGroupResponse"][];
+            materiality: {
+                threshold: string | null;
+                /** @enum {string} */
+                source: "manual" | "auto" | "top";
+                auto_threshold: string | null;
+                top_size: number;
+            };
+            ai_check: {
+                /** @description Почему сейчас нельзя; null — можно */
+                refusal: string | null;
+                checked: number;
+                disagreed: number;
+            };
+            totals: {
+                category: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                amount: string;
+                average: string;
+            }[];
+            accuracy: {
+                source: string;
+                checked: number;
+                confirmed: number;
+                percent: number;
+            }[];
+            accuracy_days: number;
+            history: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                period_from: string;
+                /** Format: date */
+                period_to: string;
+                /** Format: date-time */
+                closed_at: string;
+                checked: number;
+                corrected: number;
+                corrected_amount: string | null;
+                self_checked: number;
+            }[];
         };
         CashAssignmentBatchResponse: {
             /** Format: uuid */
@@ -10763,6 +11066,241 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверный период или недоступная валюта */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_review_ai_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashCategoryReviewAiCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Запрос принят */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — поля запроса; domain_rule_violated — нет в тарифе, ИИ не подключён, лимит, прошлый запрос ещё идёт */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_review_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashCategoryReviewCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Закрыта */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checked: number;
+                        corrected: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — поля запроса; domain_rule_violated — есть нерешённые операции, месяц уже закрыт, ИИ ещё отвечает */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_category_review_materiality: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashCategoryReviewMaterialityRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — fields.threshold */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_category_review_show: {
+        parameters: {
+            query?: {
+                month?: string | null;
+                page?: number;
+                show?: string | null;
+                operation?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description По 50 строк; operation — только эта операция */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashCategoryReviewResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_review_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashCategoryReviewUndoRequest"];
+            };
+        };
+        responses: {
+            /** @description Новое состояние операции и сводок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashCategoryReviewResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_category_review_operation_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — поля запроса; domain_rule_violated — решение изменилось, месяц закрыт */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_review_verdict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashCategoryReviewVerdictRequest"];
+            };
+        };
+        responses: {
+            /** @description Новое состояние решённых операций и сводок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashCategoryReviewResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_category_review_operation_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — поля запроса; domain_rule_violated — статья изменилась, месяц закрыт, статью выбрать нельзя */
             422: {
                 headers: {
                     [name: string]: unknown;
