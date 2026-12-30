@@ -173,7 +173,7 @@ final class CashCategoryReviewApiTest extends WebTestCaseBase
 
     public function testBadRequestsAreRefused(): void
     {
-        [$client, , , , $mismatchId] = $this->prepare(8407);
+        [$client, , , , $mismatchId, $uncategorizedId] = $this->prepare(8407);
         $row = ['id' => $mismatchId, 'version' => 'x'];
         $many = [];
         for ($i = 0; $i < 51; ++$i) {
@@ -182,6 +182,22 @@ final class CashCategoryReviewApiTest extends WebTestCaseBase
 
         foreach ([$many, [], [['id' => 'нет', 'version' => '']], [['id' => $mismatchId]], [['id' => $mismatchId, 'version' => 1]], ['нет']] as $operations) {
             $this->send($client, 'POST', '/verdicts', ['month' => $this->month(), 'operations' => $operations, 'category_id' => null], 422);
+        }
+        // Группа — всё или ничего: операция без версии не выпадает молча.
+        $rows = $this->send($client, 'GET', '?operation='.$mismatchId)['items'];
+        foreach ([['id' => $uncategorizedId, 'version' => null], null] as $broken) {
+            $this->send($client, 'POST', '/verdicts', ['month' => $this->month(), 'operations' => [['id' => $mismatchId, 'version' => $rows[0]['version']], $broken], 'category_id' => null], 422);
+        }
+        // UUID без дефисов и пустая строка — отказ, а не 500.
+        $bare = str_replace('-', '', $mismatchId);
+        foreach (['', $bare] as $bad) {
+            $this->decide($client, [['id' => $bad, 'version' => 'x']], null, 422);
+            $this->decide($client, [$row], $bad, 422);
+            $this->send($client, 'POST', '/undo', ['month' => $this->month(), 'id' => $bad, 'version' => 'x'], 422);
+            $this->close($client, 422, $bad);
+        }
+        foreach (['', $bare] as $bad) {
+            $this->send($client, 'GET', '?operation='.$bad, status: 422);
         }
         // Пропущенная статья — не «Верно».
         $this->send($client, 'POST', '/verdicts', ['month' => $this->month(), 'operations' => [$row]], 422);
@@ -222,7 +238,7 @@ final class CashCategoryReviewApiTest extends WebTestCaseBase
         self::assertNull($this->send($client, 'GET')['ai_check']['refusal']);
         $this->send($client, 'POST', '/ai-check', ['month' => '2001-01'], 422);
         self::assertSame([], $this->aiCheckMessages($bus));
-        $this->send($client, 'POST', '/ai-check', $body, 202);
+        $this->send($client, 'POST', '/ai-check', $body, 204);
         $messages = $this->aiCheckMessages($bus);
         self::assertCount(1, $messages);
         self::assertSame([(string) $company->getId(), $this->month()], [$messages[0]->companyId, $messages[0]->month]);

@@ -20,6 +20,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 ])]
 final readonly class CashCategoryReviewVerdictRequest
 {
+    /** Только запись с дефисами: `Assert\Uuid` пропускает и другие, а они дальше дают 500. Пустую строку `Regex` не проверяет. */
+    public const string UUID = '/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD';
     /** Пропущенная статья — ошибка, а не «Верно». */
     public const REQUIRE_ALL = [AbstractNormalizer::REQUIRE_ALL_PROPERTIES => true];
 
@@ -27,9 +29,10 @@ final readonly class CashCategoryReviewVerdictRequest
     public function __construct(
         public string $month,
         #[Assert\Count(min: 1, max: CashCategoryReviewGroup::MAX_OPERATIONS)]
-        #[Assert\All([new Assert\Collection(['id' => [new Assert\NotBlank(), new Assert\Uuid(strict: false)], 'version' => new Assert\Type('string')])])]
+        #[Assert\All([new Assert\NotNull(), new Assert\Collection(['id' => [new Assert\NotBlank(), new Assert\Type('string'), new Assert\Regex(self::UUID)], 'version' => [new Assert\NotNull(), new Assert\Type('string')]])])]
         public array $operations,
-        #[Assert\Uuid(message: 'Выберите статью из списка.', strict: false)]
+        #[Assert\NotBlank(message: 'Выберите статью из списка.', allowNull: true)]
+        #[Assert\Regex(self::UUID, message: 'Выберите статью из списка.')]
         #[SerializedName('category_id')]
         public ?string $categoryId,
     ) {

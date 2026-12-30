@@ -33,6 +33,7 @@ final class CashCategoryReviewShowApiController extends AbstractController
     #[OA\Get(summary: 'Проверка статей ДДС за месяц', tags: ['Cash'])]
     #[OA\Response(response: 200, description: 'По 50 строк; operation — только эта операция', content: new OA\JsonContent(ref: new Model(type: CashCategoryReviewResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Финансы»')]
+    #[OA\Response(response: 422, description: 'validation_failed — параметры адреса')]
     public function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] CashCategoryReviewQueryRequest $request = new CashCategoryReviewQueryRequest()): JsonResponse
     {
         $company = $this->companyService->getActiveCompany();

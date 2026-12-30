@@ -17,7 +17,7 @@ final readonly class CashCategoryReviewCloseRequest
     public function __construct(
         public string $month,
         #[Assert\NotBlank]
-        #[Assert\Uuid(strict: false)]
+        #[Assert\Regex(CashCategoryReviewVerdictRequest::UUID)]
         #[SerializedName('review_id')]
         public string $reviewId,
     ) {

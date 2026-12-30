@@ -41,8 +41,8 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
     /** Строка, от которой фокус идёт к следующей нерешённой; '' — к первой в карточке (группа). */
     const focusFrom = useRef<string | null>(null);
     const outdated = useRef(false);
-    const now = useRef({ data, url });
-    now.current = { data, url };
+    const now = useRef({ data, url, loading });
+    now.current = { data, url, loading };
     const applied = patched !== null && patched.base === data;
     const view = applied ? patched.view : data;
     const idle = busy.size === 0;
@@ -61,6 +61,12 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
             focusNext(from);
         }
     }, [patched]);
+
+    // Решение записалось, а ответ потерялся: свежая страница это показала, ошибка больше не верна.
+    useEffect(() => {
+        const settled = new Set(data?.items.filter((row) => row.verdict !== null).map((row) => row.id));
+        setErrors((current) => without(current, (key) => settled.has(key)));
+    }, [data]);
 
     // Уйти со страницы раньше — потерять решения, которые ещё не отправлены.
     useEffect(() => {
@@ -86,14 +92,16 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
             return;
         }
         const single = key === ids[0];
-        const sentFrom = now.current.url;
+        const from = now.current;
         ids.forEach((id) => sent.current.add(id));
         setBusy(new Set(sent.current));
-        setErrors((current) => Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)));
+        setErrors((current) => without(current, (name) => name === key));
         queue.current = queue.current.then(async () => {
             try {
                 const response = await request();
-                focusFrom.current = hasFocus(key) ? (single ? key : '') : null;
+                focusFrom.current = hasFocus(single ? `tx-${key}` : key) ? (single ? key : '') : null;
+                // Группу решили после сбоя у одной из её строк: ошибка строки тоже снята.
+                setErrors((current) => without(current, (name) => ids.includes(name)));
                 merge(response, ids);
             } catch (error) {
                 const text = decisionError(error);
@@ -104,6 +112,8 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
                     onLost(text);
                 } else {
                     await apiFetch<Review>(operationUrl(month, key)).then((fresh) => {
+                        // Месяц закрыли в другом окне: решать больше нечего на всей странице.
+                        outdated.current ||= fresh.closed;
                         merge(fresh, ids);
                         if (fresh.items.length === 0) {
                             onLost(text);
@@ -112,8 +122,8 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
                     setErrors((current) => ({ ...current, [key]: text }));
                 }
             } finally {
-                // Пока решение шло, открыли другую страницу: она могла прочитаться до него.
-                outdated.current ||= now.current.url !== sentFrom;
+                // Пока решение шло, страницу перечитали или открыли другую: она могла прочитаться до него.
+                outdated.current ||= now.current.url !== from.url || now.current.data !== from.data || now.current.loading;
                 ids.forEach((id) => sent.current.delete(id));
                 setBusy(new Set(sent.current));
             }
@@ -125,14 +135,18 @@ export function useReview(url: string, showAll: boolean, onLost: (text: string) 
 
 const ROOT = '.vf-category-review';
 
-function hasFocus(key: string): boolean {
+const without = (errors: Readonly<Record<string, string>>, drop: (key: string) => boolean): Readonly<Record<string, string>> => Object.fromEntries(Object.entries(errors).filter(([key]) => !drop(key)));
+
+/** Фокус в решённой строке или группе либо нигде: работу в другом месте экрана ответ не прерывает. */
+function hasFocus(id: string): boolean {
     const active = document.activeElement;
 
-    return active === null || active === document.body || document.getElementById(`tx-${key}`)?.contains(active) === true || active.closest(`${ROOT} .vf-review-groups`) !== null;
+    return active === null || active === document.body || document.getElementById(id)?.contains(active) === true;
 }
 
 function focusNext(from: string): void {
     const rows = [...document.querySelectorAll<HTMLElement>(`${ROOT} .vf-review-row`)];
-    const row = from === '' ? document.querySelector(ROOT) : rows.slice(rows.findIndex((node) => node.id === `tx-${from}`)).find((node) => !node.classList.contains('vf-review-row--decided'));
+    const at = rows.findIndex((node) => node.id === `tx-${from}`);
+    const row = from === '' ? document.querySelector(ROOT) : at < 0 ? undefined : rows.slice(at).find((node) => !node.classList.contains('vf-review-row--decided'));
     row?.querySelector<HTMLElement>('.vf-review-verdict button')?.focus({ preventScroll: from === '' });
 }

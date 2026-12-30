@@ -72,10 +72,20 @@ const API = '/api/cash/category-review';
   let closes = [];
   let onVerdict = null;
   let onClose = null;
+  /** Подмена состояния, которого на стенде нет: ИИ подключён; месяц закрыт другим человеком. */
+  let aiReady = false;
+  let closedElsewhere = false;
+  let openMonth = '';
+  const REVIEW = { month: '', months: [], items: [], total: 0, page: 1, limit: 50, counts: { queue: { total: 0, pending: 0 }, sample: { total: 0, pending: 0 } }, groups: [], materiality: { threshold: null, source: 'top', auto_threshold: null, top_size: 10 }, ai_check: { refusal: null, checked: 0, disagreed: 0 }, totals: [], accuracy: [], accuracy_days: 100, history: [] };
+  const reply = (r, status, body) => r.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await p.setRequestInterception(true);
   p.on('request', (r) => {
     const url = r.url();
-    if (url.endsWith(`${API}/verdicts`)) {
+    if (closedElsewhere && url.includes(API)) {
+      if (r.method() === 'GET') reply(r, 200, { ...REVIEW, month: openMonth, months: [{ key: openMonth, label: 'месяц' }], closed: true });
+      else reply(r, 422, { error: { code: 'domain_rule_violated', message: 'Месяц уже закрыт.' } });
+    } else if (aiReady && r.method() === 'GET' && url.includes(API)) reply(r, 200, { ...REVIEW, month: openMonth, months: [{ key: openMonth, label: 'месяц' }], closed: false });
+    else if (url.endsWith(`${API}/verdicts`)) {
       const body = JSON.parse(r.postData());
       verdicts.push(body);
       const plan = onVerdict === null ? null : onVerdict(body);
@@ -94,7 +104,9 @@ const API = '/api/cash/category-review';
   await Promise.all([p.waitForNavigation(), p.click('button[type=submit]')]);
 
   await open();
-  const { month } = await api('GET', API);
+  const { month, materiality } = await api('GET', API);
+  openMonth = month;
+  const threshold = materiality.source === 'manual' ? materiality.threshold : null;
   const options = await api('GET', '/api/cash/transactions/form');
   const categories = await p.$eval('[data-island="cash-operations-pages"]', (n) => JSON.parse(n.dataset.props).categories);
   const parents = new Set(categories.map((c) => c.parentId));
@@ -103,6 +115,18 @@ const API = '/api/cash/category-review';
   const account = options.accounts.find((a) => a.currency === 'RUB');
   const [alpha, beta] = COUNTERPARTIES.split(',').map((id) => ({ id }));
   const created = [];
+  const others = new Map();
+  /** Убирает следы сценария и после сбоя: порог, свои операции, свои решения по чужим (по версии своего решения). */
+  const cleanUp = async () => {
+    onVerdict = null;
+    aiReady = false;
+    closedElsewhere = false;
+    await api('PUT', `${API}/materiality`, { threshold });
+    for (const [id, version] of others) await api('POST', `${API}/undo`, { month, id, version });
+    others.clear();
+    const { deleted } = await api('POST', '/api/cash/transactions/bulk-delete', { ids: created });
+    return deleted === created.length || deleted;
+  };
   const create = async (n, patch) => {
     const { id } = await api('POST', '/api/cash/transactions', {
       occurred_at: `${month}-15`, money_account_id: account.id, direction: 'OUTFLOW', amount: `${100 + n}.00`, cashflow_category_id: null, project_direction_id: null,
@@ -194,7 +218,7 @@ const API = '/api/cash/category-review';
     await p.keyboard.press('Enter');
     await p.waitForFunction(() => document.querySelector('.vf-review-threshold').textContent.includes('(вручную)'));
     const text = await $text('.vf-review-threshold');
-    await api('PUT', `${API}/materiality`, { threshold: null });
+    await api('PUT', `${API}/materiality`, { threshold });
     return text.replace(/\s/g, '').includes('150000,50') || text;
   });
 
@@ -214,18 +238,17 @@ const API = '/api/cash/category-review';
   await t('390 px: страница не шире экрана', () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth || String(document.documentElement.scrollWidth)));
   await p.setViewport({ width: 1440, height: 1000 });
 
-  const others = [];
   await t('решена вся страница — список перечитан, месяц можно закрыть', async () => {
     await open();
     for (let i = 0; i < 5; i += 1) {
       const rows = (await api('GET', API)).items;
       if (rows.length === 0) break;
       for (const r of rows) {
-        if (!created.includes(r.id)) others.push(r.id);
         if (r.category === null) await pick(row(r.id), first.name);
         else await press(row(r.id), 'Верно');
       }
       await p.waitForFunction((id) => document.getElementById(`tx-${id}`) === null, {}, rows[rows.length - 1].id);
+      for (const r of rows.filter(({ id }) => !created.includes(id))) others.set(r.id, (await api('GET', `${API}?month=${month}&operation=${r.id}`)).items[0].undo_version);
     }
     await p.waitForSelector('.vf-review-empty');
     await shot('r05-done.png');
@@ -243,14 +266,44 @@ const API = '/api/cash/category-review';
     return same([(await $text('.alert-success')).includes('проверено 8, исправлено 7'), closes.length, closes[0].review_id === closes[1].review_id], [true, 2, true]);
   });
 
-  await t('уборка: чужие решения отменены, операции удалены', async () => {
-    for (const id of others) {
-      const [r] = (await api('GET', `${API}?month=${month}&operation=${id}`)).items;
-      if (r?.verdict) await api('POST', `${API}/undo`, { month, id, version: r.undo_version });
-    }
-    const { deleted } = await api('POST', '/api/cash/transactions/bulk-delete', { ids: created });
-    return deleted === created.length || deleted;
+  await t('ответ не уводит фокус из группы, где уже выбирают статью', async () => {
+    const id = await create(9, { cashflow_category_id: first.id });
+    for (let n = 10; n <= 11; n += 1) await create(n, { counterparty_id: alpha.id });
+    await open();
+    onVerdict = () => 500;
+    await press(row(id), 'Верно');
+    await p.click('.vf-review-groups__row .vf-review-pick');
+    await p.waitForSelector('.vf-review-groups__row .vf-ops-pop input');
+    await decided(id);
+    onVerdict = null;
+    return p.evaluate(() => document.activeElement.matches('.vf-review-groups__row input') || document.activeElement.outerHTML.slice(0, 200));
   });
+
+  await t('ИИ-перепроверка: пустой успешный ответ — «Запрос принят»', async () => {
+    aiReady = true;
+    await open();
+    // Ответ 204 подменяется в странице: перехваченный запрос с пустым ответом Chrome не завершает.
+    await p.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = (url, init) => (String(url).endsWith('/ai-check') ? Promise.resolve(new Response(null, { status: 204 })) : send(url, init));
+    });
+    await press('.vf-review-ai', 'Перепроверить с ИИ');
+    await p.waitForSelector('.alert');
+    aiReady = false;
+    return (await $text('.alert')).includes('Запрос принят') || (await $text('.alert'));
+  });
+
+  await t('месяц закрыли в другом окне: после отказа список перечитан', async () => {
+    await open('?show=all');
+    closedElsewhere = true;
+    await press('.vf-review-row:not(.vf-review-row--decided)', 'В');
+    if (await p.$('.vf-ops-pop input')) await p.keyboard.type(first.name).then(() => p.keyboard.press('Enter'));
+    await p.waitForSelector('.vf-review-empty');
+    closedElsewhere = false;
+    return (await $text('.vf-review-empty')).includes('проверен') || (await $text('.vf-review-empty'));
+  });
+
+  await t('уборка: порог и чужие решения возвращены, операции удалены', cleanUp);
   await t('ошибок на странице нет', async () => errs.length === 0 || errs.join('; '));
 
   await browser.close();

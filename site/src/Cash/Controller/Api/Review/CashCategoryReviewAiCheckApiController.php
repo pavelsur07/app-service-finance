@@ -38,7 +38,7 @@ final class CashCategoryReviewAiCheckApiController extends AbstractController
 
     #[OA\Post(summary: 'Перепроверить статьи месяца с ИИ', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CashCategoryReviewAiCheckRequest::class)))]
-    #[OA\Response(response: 202, description: 'Запрос принят')]
+    #[OA\Response(response: 204, description: 'Запрос принят')]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
     #[OA\Response(response: 422, description: 'validation_failed — поля запроса; domain_rule_violated — нет в тарифе, ИИ не подключён, лимит, прошлый запрос ещё идёт')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] CashCategoryReviewAiCheckRequest $request): Response
@@ -52,6 +52,6 @@ final class CashCategoryReviewAiCheckApiController extends AbstractController
         }
         $this->bus->dispatch(new RequestCashCategoryAiCheckMessage($companyId, $month->key(), $userId));
 
-        return new Response(null, Response::HTTP_ACCEPTED);
+        return new Response(null, Response::HTTP_NO_CONTENT);
     }
 }

@@ -11088,7 +11088,7 @@ export interface operations {
         };
         responses: {
             /** @description Запрос принят */
-            202: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11212,6 +11212,13 @@ export interface operations {
             };
             /** @description Нет доступа к модулю «Финансы» */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — параметры адреса */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

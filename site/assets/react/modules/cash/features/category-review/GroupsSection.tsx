@@ -33,7 +33,7 @@ export function GroupsSection({ groups, tree, busy, errors, onDecide }: GroupsSe
                             const atOnce = group.operations.length;
 
                             return (
-                                <tr key={key} className="vf-review-groups__row" aria-busy={group.operations.some(({ id }) => busy.has(id))}>
+                                <tr key={key} id={key} className="vf-review-groups__row" aria-busy={group.operations.some(({ id }) => busy.has(id))}>
                                     <td className="vf-review-cell-main">
                                         <div className="vf-ops-strong vf-review-clip" title={group.counterparty ?? undefined}>{group.counterparty}</div>
                                         <details className="vf-ops-sub">
