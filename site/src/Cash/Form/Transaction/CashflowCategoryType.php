@@ -19,6 +19,8 @@ use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
 use Symfony\Component\Form\FormEvents;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\NotNull;
 
 class CashflowCategoryType extends AbstractType
 {
@@ -28,6 +30,9 @@ class CashflowCategoryType extends AbstractType
             $builder
                 ->add('name', TextType::class, [
                     'label' => 'Наименование',
+                    'constraints' => [new NotBlank(message: 'Введите наименование.')],
+                    // Пустое значение отклоняет проверка выше: в сущность null не записать.
+                    'setter' => static fn (CashflowCategory $category, ?string $name) => null === $name ? $category : $category->setName($name),
                 ])
                 ->add('code', TextType::class, [
                     'label' => 'Код',
@@ -78,6 +83,8 @@ class CashflowCategoryType extends AbstractType
         if (!$options['protected_system_fields']) {
             $builder->add('sort', IntegerType::class, [
                 'label' => 'Сортировка',
+                'constraints' => [new NotNull(message: 'Введите число.')],
+                'setter' => static fn (CashflowCategory $category, ?int $sort) => null === $sort ? $category : $category->setSort($sort),
             ]);
         }
 
