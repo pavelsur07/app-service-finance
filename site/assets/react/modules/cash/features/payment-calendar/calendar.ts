@@ -183,6 +183,8 @@ export const title = (p: Plan): string => p.party || p.comment || p.article;
 export function status(p: Plan): string {
     return p.status === 'PAID' && p.type === 'INFLOW' ? 'Получено' : statusNames[p.status];
 }
+/** Статус с пометкой о просрочке: согласованный платёж остаётся согласованным. */
+export const state = (p: Plan, today: string): string => (overdue(p, today) ? 'Просрочено · ' : '') + status(p);
 export function lowest(series: Series, c: Period): string {
     return Object.keys(series)
         .filter((d) => d >= c.from && d <= c.to)

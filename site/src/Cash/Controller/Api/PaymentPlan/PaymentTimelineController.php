@@ -45,8 +45,9 @@ final class PaymentTimelineController extends AbstractController
         $materialize($company, min($from, $today), max($today->modify('+60 days'), $to));
 
         $accounts = array_values(array_unique($accounts));
-        $data = $query($company, $from, $to, $today, $accounts, $request->query->getString('currency', 'ALL'));
+        $view = $request->query->getString('currency', 'ALL');
+        $data = $query($company, $from, $to, $today, $accounts, $view);
 
-        return $this->json($data + ['outside' => $query->outside((string) $company->getId(), $from, $to, $accounts)]);
+        return $this->json($data + ['outside' => $query->outside((string) $company->getId(), $from, $to, $accounts, $view)]);
     }
 }

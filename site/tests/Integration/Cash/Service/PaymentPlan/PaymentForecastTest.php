@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Cash\Service\PaymentPlan;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\PaymentPlan\ForecastBalanceService;
+use App\Cash\Application\Service\PaymentPlan\TimelineRubValuation;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
@@ -13,10 +14,13 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Infrastructure\Query\CashReportQuery;
+use App\Cash\Infrastructure\Query\FxRateStore;
 use App\Cash\Infrastructure\Query\PaymentTimelineQuery;
 use App\Company\Entity\Company;
 use App\Tests\Integration\Cash\Application\CashTransferFixtures;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -111,25 +115,54 @@ final class PaymentForecastTest extends PostgresResetTestCase
         $this->forecast($company, $day, $tomorrow, $day, $otherAccount);
     }
 
-    public function testForecastReadsEverythingFromOneSnapshot(): void
+    public function testForecastReadsPlansAndBalancesFromOneSnapshot(): void
     {
-        [, $rub] = $this->fixture('RUB', 'RUB', withCategories: false);
-        $rub->setName('До');
+        [$company, $rub] = $this->fixture('RUB', 'RUB', withCategories: false);
+        $day = new \DateTimeImmutable('today');
+        $rub->setOpeningBalance('800.00')->setOpeningBalanceDate($day);
+        $plan = $this->plan($this->article($company), $day, '500.00')->setStatus(PaymentPlanStatus::APPROVED);
         $this->em->flush();
-        $writer = DriverManager::getConnection($this->connection->getParams());
-        $name = fn (): mixed => $this->connection->fetchOne('SELECT name FROM money_account WHERE id = ?', [$rub->getId()]);
-        try {
-            $read = self::getContainer()->get(ForecastBalanceService::class)->snapshot(static function () use ($name, $writer, $rub): array {
-                $before = $name();
-                $writer->executeStatement('UPDATE money_account SET name = ? WHERE id = ?', ['После', $rub->getId()]);
+        self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $day, $day);
 
-                return [$before, $name()];
+        // Другое соединение оплачивает план между чтением остатков и чтением планов.
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        $reader = new class($this->connection->getParams(), $this->connection->getDriver(), $this->connection->getConfiguration()) extends Connection {
+            public ?\Closure $afterBalances = null;
+
+            public function fetchAllAssociative(string $query, array $params = [], array $types = []): array
+            {
+                $rows = parent::fetchAllAssociative($query, $params, $types);
+                if (null !== $this->afterBalances && str_contains($query, 'money_account_daily_balance')) {
+                    ($this->afterBalances)();
+                    $this->afterBalances = null;
+                }
+
+                return $rows;
+            }
+        };
+        $reader->afterBalances = static function () use ($writer, $plan, $rub): void {
+            $writer->transactional(static function () use ($writer, $plan, $rub): void {
+                $writer->executeStatement("UPDATE payment_plan SET status = 'PAID' WHERE id = ?", [$plan->getId()]);
+                $writer->executeStatement('UPDATE money_account_daily_balance SET closing_balance = 300.00 WHERE money_account_id = ?', [$rub->getId()]);
             });
+        };
+        $query = new PaymentTimelineQuery(
+            $reader,
+            new ForecastBalanceService($reader),
+            new FxRateStore($reader),
+            self::getContainer()->get(TimelineRubValuation::class),
+            self::getContainer()->get(CashReportQuery::class),
+        );
+        try {
+            $during = $query($company, $day, $day, $day, [], 'RUB');
+            self::assertNull($reader->afterBalances, 'Оплата прошла во время чтения.');
+            $after = $query($company, $day, $day, $day, [], 'RUB');
         } finally {
+            $reader->close();
             $writer->close();
         }
-        self::assertSame(['До', 'До'], $read);
-        self::assertSame('После', $name());
+        self::assertSame(['800.00', '300.00'], [$during['current'], $during['closing']]);
+        self::assertSame(['300.00', '300.00'], [$after['current'], $after['closing']]);
     }
 
     private function article(Company $company): CashflowCategory

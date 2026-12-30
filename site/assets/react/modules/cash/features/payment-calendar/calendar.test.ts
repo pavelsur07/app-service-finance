@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, settings, serialize, mark, sum, visible } from './calendar';
+import { columns, settings, serialize, mark, state, sum, visible } from './calendar';
 
 describe('Платёжный календарь', () => {
     it('восстанавливает фильтры и переход месяца из URL без параметров списка', () => {
@@ -42,6 +42,11 @@ describe('Платёжный календарь', () => {
         expect(found('?text=полет+аренда')).toEqual(['a']);
         expect(found('?status=APPROVED')).toEqual(['b']);
         expect(found('?text=налог')).toEqual([]);
+    });
+    it('не прячет согласование за просрочкой', () => {
+        const plan = { date: '2026-10-20', type: 'OUTFLOW', status: 'APPROVED' } as Plan;
+        expect(state(plan, '2026-10-21')).toBe('Просрочено · Согласовано');
+        expect(state(plan, '2026-10-20')).toBe('Согласовано');
     });
     it('начинает восемь недель с понедельника', () => {
         const weeks = columns(settings('?scale=week&start=2026-10-21', '2026-10-21'));

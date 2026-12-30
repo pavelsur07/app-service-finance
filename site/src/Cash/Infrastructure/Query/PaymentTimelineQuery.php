@@ -116,7 +116,7 @@ final readonly class PaymentTimelineQuery
      *
      * @return list<array<string,mixed>>
      */
-    public function outside(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, array $accounts): array
+    public function outside(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, array $accounts, string $view = 'ALL'): array
     {
         return $this->db->fetchAllAssociative(<<<'SQL'
             SELECT p.id, p.version, p.expected_at AS date, p.amount, p.type, p.status, COALESCE(a.currency,p.currency,'RUB') AS currency,
@@ -127,10 +127,11 @@ final readonly class PaymentTimelineQuery
             LEFT JOIN money_account a ON a.id=p.money_account_id AND a.company_id=:company
             WHERE p.company_id=:company AND p.expected_at BETWEEN :start AND :finish
               AND (p.type='TRANSFER' OR p.status='CANCELED') AND (:every OR a.id IN (:accounts))
+              AND (:view = 'ALL' OR COALESCE(a.currency,p.currency,'RUB') = :view)
             ORDER BY p.expected_at,p.id
             SQL, [
             'company' => $companyId, 'start' => $from->format('Y-m-d'), 'finish' => $to->format('Y-m-d'),
-            'every' => [] === $accounts, 'accounts' => $accounts,
+            'every' => [] === $accounts, 'accounts' => $accounts, 'view' => $view,
         ], ['every' => ParameterType::BOOLEAN, 'accounts' => ArrayParameterType::STRING]);
     }
 

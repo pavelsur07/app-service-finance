@@ -2,7 +2,7 @@ import type { DragBindings } from './usePlanDrag';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { gapCandidates, label, lowest, money, overdue, shift, status, statusNames, sum, title } from './calendar';
+import { gapCandidates, label, lowest, money, overdue, shift, state, status, statusNames, sum, title } from './calendar';
 import type { CalendarProps, Panel, Plan, Timeline } from './calendar';
 import { batch } from './changes';
 import type { Command } from './changes';
@@ -77,7 +77,7 @@ export function PlanList({ items, data, select, bind }: ListProps): JSX.Element 
                                 {label(p.day)} · {p.article} · {data.accounts[p.account ?? ''] ?? 'Без счёта'}
                             </small>
                             <small>
-                                {overdue(p, data.today) ? 'Просрочено' : status(p)}
+                                {state(p, data.today)}
                                 {p.moves?.length ? ' · Переносили' : ''}
                             </small>
                         </span>
@@ -112,7 +112,7 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                     </button>
                 )}
                 <span className={'vf-cal-badge is-' + (late ? 'over' : paid ? 'paid' : 'plan')}>
-                    {late ? 'Просрочено' : status(p)}
+                    {state(p, data.today)}
                 </span>
                 <h2 className="vf-cal-con">{title(p)}</h2>
                 <div className={'vf-cal-sum ' + (incoming ? 'is-in' : '')}>

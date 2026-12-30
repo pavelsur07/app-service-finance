@@ -45,7 +45,7 @@ final class PaymentPlanDTO
 
     public ?string $externalId = null;
 
-    /** Ключ повтора формы создания = ID плана (UUIDv7 из скрытого поля). */
+    /** Ключ повтора создания = ID плана (UUIDv7). */
     public ?string $idempotencyKey = null;
 
     public function __construct()

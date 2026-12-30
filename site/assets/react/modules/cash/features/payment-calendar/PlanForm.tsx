@@ -41,6 +41,8 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
     const [party, setParty] = useState({ id: plan?.counterparty ?? '', label: plan?.party ?? '' });
     const [comment, setComment] = useState(plan?.comment ?? '');
     const [frozen, setFrozen] = useState(plan?.frozen ?? false);
+    // У поступления фиксацию не ставят, но поставленную раньше можно снять.
+    const freezable = type === 'OUTFLOW' || !!plan?.frozen;
     const [following, setFollowing] = useState(false);
     const [repeat, setRepeat] = useState('');
     const [until, setUntil] = useState('');
@@ -65,7 +67,7 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
         category,
         counterparty: party.id || null,
         comment,
-        ...(type === 'OUTFLOW' ? { frozen } : {}),
+        ...(freezable ? { frozen } : {}),
         following,
         ...(repeat ? { repeat, until } : {}),
     };
@@ -282,7 +284,7 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                         placeholder="Необязательно"
                     />
                 </label>
-                {type === 'OUTFLOW' && (
+                {freezable && (
                     <label className="form-check">
                         <input
                             className="form-check-input"

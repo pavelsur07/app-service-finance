@@ -140,7 +140,8 @@ const API = '/api/cash/payment-calendar';
       await receipt('Операция отменена');
       await p.waitForSelector('.vf-cal-outside');
       await p.click('.vf-cal-outside');
-      await p.waitForSelector('.vf-cal-panel .vf-cal-list');
+      // Панель показывает свежие данные, когда лента перечитается.
+      await p.waitForFunction((note) => document.querySelector('.vf-cal-panel')?.textContent.includes(note), {}, `${NOTE} Связь`);
       await shot('calendar-outside-1440.png');
       const row = await p.$$eval('.vf-cal-panel li', (all, note) => all.find((n) => n.textContent.includes(note))?.textContent ?? '', `${NOTE} Связь`);
       return (row.includes('Отменено') && !row.includes('Перевод')) || row;
