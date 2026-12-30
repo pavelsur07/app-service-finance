@@ -907,6 +907,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/import/bank1c/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Импортировать выписку 1С */
+        post: operations["post_api_cash_import_bank1c_commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/bank1c/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Предпросмотр выписки 1С */
+        get: operations["get_api_cash_import_bank1c_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/bank1c": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Загрузить выписку 1С */
+        post: operations["post_api_cash_import_bank1c_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Запустить импорт файла */
+        post: operations["post_api_cash_import_file_commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Результат импорта файла */
+        get: operations["get_api_cash_import_file_job"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Колонки файла импорта */
+        get: operations["get_api_cash_import_file_mapping"];
+        /** Сохранить колонки файла импорта */
+        put: operations["put_api_cash_import_file_mapping_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** План импорта файла */
+        get: operations["get_api_cash_import_file_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили импорта */
+        get: operations["get_api_cash_import_profile_list"];
+        put?: never;
+        /** Создать профиль импорта */
+        post: operations["post_api_cash_import_profile_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профиль импорта */
+        get: operations["get_api_cash_import_profile_show"];
+        /** Изменить профиль импорта */
+        put: operations["put_api_cash_import_profile_update"];
+        post?: never;
+        /** Удалить профиль импорта */
+        delete: operations["delete_api_cash_import_profile_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file/preview/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Выбрать обновления описаний */
+        post: operations["post_api_cash_import_file_selection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Загрузить файл операций */
+        post: operations["post_api_cash_import_file_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/import/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал импортов */
+        get: operations["get_api_cash_import_log_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/payment-calendar/preview": {
         parameters: {
             query?: never;
@@ -3964,6 +4172,71 @@ export interface components {
         MoveCashflowCategoryRequest: {
             direction: components["schemas"]["CashflowCategoryMoveDirection"];
         };
+        CashBank1CImportCommitRequest: {
+            /** @description Предпросмотр с экрана */
+            preview_id: string;
+            overwrite_duplicates: boolean;
+        };
+        CashFileImportCommitRequest: {
+            /** @description План с экрана */
+            plan_id: string;
+            /** @description Строки с флажками на экране */
+            visible: string[];
+            /** @description Из них отмеченные */
+            selected: string[];
+        };
+        CashFileImportMapping: {
+            date: string | null;
+            /** @description Сумма со знаком; не используется вместе с приходом или расходом */
+            amount: string | null;
+            inflow: string | null;
+            outflow: string | null;
+            counterparty: string | null;
+            description: string | null;
+            currency: string | null;
+            doc_number: string | null;
+        };
+        CashFileImportMappingRequest: {
+            /** @description Ключ файла с экрана */
+            import_key: string;
+            mapping: components["schemas"]["CashFileImportMapping"];
+        };
+        CashFileImportPreviewRequest: {
+            /**
+             * @default
+             * @enum {string}
+             */
+            filter: "" | "create" | "unchanged" | "update_description" | "conflict" | "invalid";
+            /** @default 1 */
+            page: number;
+        };
+        CashFileImportProfileRequest: {
+            name: string;
+            mapping: components["schemas"]["CashFileImportMapping"];
+        };
+        CashFileImportSelectionRequest: {
+            /** @description План с экрана */
+            plan_id: string;
+            /** @description Строки с флажками на экране */
+            visible: string[];
+            /** @description Из них отмеченные */
+            selected: string[];
+            /**
+             * @description page — отметки экрана, all — все доступные обновления файла, none — снять всё
+             * @enum {string}
+             */
+            operation: "page" | "all" | "none";
+        };
+        CashImportLogListRequest: {
+            /** @default  */
+            source: string;
+            /** @default  */
+            date_from: string;
+            /** @default  */
+            date_to: string;
+            /** @default 1 */
+            page: number;
+        };
         CashCategoryReviewAiCheckRequest: {
             /** @example 2026-11 */
             month: string;
@@ -6282,6 +6555,172 @@ export interface components {
         };
         CashflowCategoryList: {
             items: components["schemas"]["CashflowCategoryListItem"][];
+        };
+        CashBank1CImportResultResponse: {
+            /** Format: uuid */
+            import_log_id: string;
+            file_name: string | null;
+            account_name: string;
+            created: number;
+            duplicates: number;
+            errors: number;
+            /** Format: date */
+            min_date: string | null;
+            /** Format: date */
+            max_date: string | null;
+        };
+        CashBank1CImportPreviewResponse: {
+            preview_id: string;
+            file_name: string | null;
+            account_name: string;
+            account_number: string | null;
+            items: {
+                /** @description Как в выписке */
+                date: string | null;
+                doc_type: string | null;
+                doc_number: string | null;
+                /** @description inflow, outflow, self-transfer; иное — не определено */
+                direction: string | null;
+                /** @example 1500.00 */
+                amount: string | null;
+                purpose: string | null;
+                payer: {
+                    name: string | null;
+                    inn: string | null;
+                    account: string | null;
+                };
+                receiver: {
+                    name: string | null;
+                    inn: string | null;
+                    account: string | null;
+                };
+                /** @description FOUND, WILL_CREATE, CARD_PAYMENT */
+                counterparty_status: string | null;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashFileImportJobResponse: {
+            /** Format: uuid */
+            id: string;
+            file_name: string;
+            /** @enum {string} */
+            status: "queued" | "processing" | "done" | "failed";
+            /** Format: uuid */
+            import_log_id: string | null;
+            created: number;
+            /** @description Обновлено описаний */
+            updated: number;
+            update_conflicts: number;
+            /** @description Появились после предпросмотра */
+            already_present: number;
+            creation_conflicts: number;
+            /** @description null — подробный план недоступен */
+            plan: {
+                unchanged: number;
+                /** @description Обновления, которые не выбрали */
+                not_selected: number;
+                conflict: number;
+                invalid: number;
+            } | null;
+        };
+        CashFileImportMappingResponse: {
+            import_key: string;
+            file_name: string;
+            account_name: string;
+            /** @description Заголовки файла; пустой — «Колонка N» */
+            columns: string[];
+            /** @description Первые строки файла */
+            rows: (string | null)[][];
+            mapping: components["schemas"]["CashFileImportMapping"];
+            profiles: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description null — колонки профиля повреждены, применить нельзя */
+                mapping: components["schemas"]["CashFileImportMapping"] | null;
+            }[];
+        };
+        CashFileImportPreviewResponse: {
+            plan_id: string;
+            file_name: string;
+            /** @description Строк файла по действиям */
+            summary: {
+                create: number;
+                unchanged: number;
+                update_description: number;
+                conflict: number;
+                invalid: number;
+            };
+            /** @description Выбрано обновлений во всём файле */
+            selected_count: number;
+            items: {
+                row_id: string;
+                /** @enum {string} */
+                action: "create" | "unchanged" | "update_description" | "conflict" | "invalid";
+                reason: string;
+                selected: boolean;
+                date: string | null;
+                amount: string | null;
+                currency: string;
+                /** @enum {string|null} */
+                direction: "INFLOW" | "OUTFLOW" | null;
+                doc_number: string | null;
+                counterparty: string | null;
+                description: string | null;
+                errors: string[];
+                /** @description Найденная операция ДДС */
+                operation: {
+                    doc_number: string | null;
+                    counterparty: string | null;
+                    description: string | null;
+                    import_source: string | null;
+                } | null;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashFileImportProfileResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            mapping: components["schemas"]["CashFileImportMapping"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CashFileImportProfileListResponse: {
+            items: components["schemas"]["CashFileImportProfileResponse"][];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashImportLogListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                finished_at: string | null;
+                /** @example bank1c */
+                source: string;
+                file_name: string | null;
+                created: number;
+                /** @description Уже были */
+                matched: number;
+                /** @description Пропущено дублей */
+                duplicates: number;
+                /** @description Пропущено строк */
+                skipped: number;
+                errors: number;
+                /** @description Предпросмотр: операции не записаны */
+                preview: boolean;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
         };
         CashCategoryReviewRowResponse: {
             /** Format: uuid */
@@ -10892,6 +11331,666 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья системная, крайняя, рядом системная или неверное направление */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_bank1c_commit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashBank1CImportCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description Итог импорта */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashBank1CImportResultResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost; cash_import_changed — в сессии другая выписка */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — в счёт уже идёт импорт, закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_bank1c_preview: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница выписки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashBank1CImportPreviewResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost — загрузить файл заново */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный номер страницы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_bank1c_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    import_file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Предпросмотр готов */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_file_invalid — файл не прочитан, в выписке нет счёта или у компании нет такого активного счёта */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_file_commit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashFileImportCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description Задание поставлено или уже было */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        job_id: string;
+                        /** @description false — задание сохранено, но очередь недоступна: доставку повторит восстановитель */
+                        delivered: boolean;
+                    };
+                };
+            };
+            /** @description Нет права записи, неверный X-CSRF-Token или план не от этого файла */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost, cash_import_mapping_required, cash_import_started, cash_import_changed — на какой шаг вернуться */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_file_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние задания */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFileImportJobResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_file_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Колонки, первые строки и профили */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFileImportMappingResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost — загрузить файл заново */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_import_file_mapping_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashFileImportMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Можно открывать предпросмотр */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost; cash_import_changed — в сессии другой файл */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_mapping_invalid — нет даты или суммы, неизвестное поле */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_file_preview: {
+        parameters: {
+            query?: {
+                filter?: "" | "create" | "unchanged" | "update_description" | "conflict" | "invalid";
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница плана */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFileImportPreviewResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost, cash_import_mapping_required, cash_import_started, cash_import_changed — на какой шаг вернуться */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный отбор или номер страницы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_profile_list: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница по 50 профилей */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFileImportProfileListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный номер страницы */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_profile_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashFileImportProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — name; cash_import_mapping_invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_profile_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Профиль */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashFileImportProfileResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_import_profile_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashFileImportProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — name; cash_import_mapping_invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_cash_import_profile_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_file_selection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashFileImportSelectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Выбрано во всём файле */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        selected_count: number;
+                    };
+                };
+            };
+            /** @description Нет права записи, неверный X-CSRF-Token или строка, которую нельзя обновить */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_lost, cash_import_mapping_required, cash_import_started, cash_import_changed — на какой шаг вернуться */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_import_file_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    money_account_id: string;
+                    /** Format: binary */
+                    import_file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Файл принят, дальше — колонки */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_file_invalid — касса не найдена или файл не подходит */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description cash_import_storage_failed — файл не сохранён, можно повторить */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_import_log_list: {
+        parameters: {
+            query?: {
+                source?: string;
+                date_from?: string;
+                date_to?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница по 50 записей, новые — первыми */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashImportLogListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — неверные даты или страница */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Import;
 
+use App\Cash\Http\Bank1CImportPage;
+use App\Cash\Http\CashImportSession;
 use App\Cash\Service\Accounts\AccountMasker;
 use App\Shared\Infrastructure\Export\SpreadsheetText;
 use App\Shared\Service\ActiveCompanyService;
@@ -19,10 +21,10 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class Bank1CImportPreviewCsvController extends AbstractController
 {
     public function __construct(
-        private readonly \App\Cash\Http\CashImportSession $importSession,
+        private readonly CashImportSession $importSession,
         private readonly ActiveCompanyService $activeCompanyService,
         private readonly AccountMasker $accountMasker,
-        private readonly \App\Cash\Http\Bank1CImportPage $page,
+        private readonly Bank1CImportPage $page,
     ) {
     }
 
@@ -30,7 +32,7 @@ final class Bank1CImportPreviewCsvController extends AbstractController
     public function __invoke(Request $request): Response
     {
         $session = $request->getSession();
-        $importState = $this->importSession->read($session, $this->activeCompanyService->getActiveCompany(), 'bank1c_import');
+        $importState = $this->importSession->read($session, $this->activeCompanyService->getActiveCompany(), Bank1CImportPage::SESSION_KEY);
         if (null === $importState) {
             $this->addFlash('danger', 'Сессия предпросмотра не найдена. Пожалуйста, загрузите файл заново.');
 

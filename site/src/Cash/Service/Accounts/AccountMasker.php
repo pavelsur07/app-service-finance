@@ -31,7 +31,7 @@ class AccountMasker
         }
 
         if ($length <= 10) {
-            return trim(chunk_split($normalized, 4, ' '));
+            return implode(' ', mb_str_split($normalized, 4));
         }
 
         $prefixLength = min(6, $length);
@@ -39,13 +39,13 @@ class AccountMasker
         $maskedLength = $length - $prefixLength - $suffixLength;
 
         if ($maskedLength <= 0) {
-            return trim(chunk_split($normalized, 4, ' '));
+            return implode(' ', mb_str_split($normalized, 4));
         }
 
         $prefix = mb_substr($normalized, 0, $prefixLength);
         $suffix = $suffixLength > 0 ? mb_substr($normalized, -$suffixLength) : '';
         $masked = $prefix.str_repeat('•', $maskedLength).$suffix;
 
-        return trim(chunk_split($masked, 4, ' '));
+        return implode(' ', mb_str_split($masked, 4));
     }
 }

@@ -11,6 +11,7 @@ use App\Shared\Service\Storage\StoredObject;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
@@ -19,6 +20,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 final class CashFileImportValidationTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
     #[DataProvider('incompatibleStates')]
     public function testIncompatibleSessionIsResetBeforeAnyStorageAccess(string $endpoint, string $mode): void
     {
@@ -36,8 +39,12 @@ final class CashFileImportValidationTest extends WebTestCaseBase
             $payload['committed_job_id'] = Uuid::uuid7()->toString();
         }
         $this->setClientSessionValue($client, 'cash_file_import', $payload);
-        $client->request('commit' === $endpoint ? 'POST' : 'GET', '/cash/import/file/'.$endpoint, 'commit' === $endpoint ? ['_token' => $this->csrfToken($client, 'cash_file_import_commit')] : []);
-        self::assertSame('/cash/import/file', $client->getResponse()->headers->get('Location'));
+        match ($endpoint) {
+            'commit' => $this->fails($client, 409, 'cash_import_lost', 'POST', '/api/cash/import/file/commit', ['plan_id' => 'any', 'visible' => [], 'selected' => []]),
+            'selection' => $this->fails($client, 409, 'cash_import_lost', 'POST', '/api/cash/import/file/preview/selection', ['plan_id' => 'any', 'visible' => [], 'selected' => [], 'operation' => 'all']),
+            'mapping-save' => $this->fails($client, 409, 'cash_import_lost', 'PUT', '/api/cash/import/file/mapping', ['import_key' => 'any', 'mapping' => ['date' => 'date', 'amount' => 'amount']]),
+            default => $this->fails($client, 409, 'cash_import_lost', 'GET', '/api/cash/import/file/'.$endpoint),
+        };
         self::assertSame([], $storage->calls);
         self::assertFalse($client->getRequest()->getSession()->has('cash_file_import'));
     }
@@ -45,7 +52,7 @@ final class CashFileImportValidationTest extends WebTestCaseBase
     /** @return iterable<array{string, string}> */
     public static function incompatibleStates(): iterable
     {
-        foreach (['mapping', 'preview', 'commit'] as $endpoint) {
+        foreach (['mapping', 'mapping-save', 'preview', 'selection', 'commit'] as $endpoint) {
             foreach (['switch', 'legacy', 'foreign-account', 'committed'] as $mode) {
                 yield $endpoint.' '.$mode => [$endpoint, $mode];
             }
@@ -61,8 +68,8 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         self::assertIsString($path);
         file_put_contents($path, $contents);
         try {
-            $client->request('POST', '/cash/import/file/preview/upload', ['_token' => $this->csrfToken($client, 'cash_file_import_upload'), 'money_account_id' => $account->getId()], ['import_file' => new UploadedFile($path, $filename, null, $error, true)]);
-            self::assertSame('/cash/import/file', $client->getResponse()->headers->get('Location'));
+            $failure = $this->uploadImport($client, '/api/cash/import/file', new UploadedFile($path, $filename, null, $error, true), ['money_account_id' => (string) $account->getId()]);
+            self::assertSame([422, 'cash_import_file_invalid'], [$client->getResponse()->getStatusCode(), $failure['code'] ?? null]);
             self::assertSame([], $storage->calls);
             self::assertFalse($client->getRequest()->getSession()->has('cash_file_import'));
         } finally {
@@ -81,42 +88,66 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         yield 'failed upload' => ['statement.csv', 'partial', \UPLOAD_ERR_PARTIAL];
     }
 
+    /** @param array<string, mixed> $mapping */
     #[DataProvider('invalidMappings')]
-    public function testMalformedProfileMappingIsRejected(string $mapping): void
+    public function testMalformedProfileMappingIsRejected(array $mapping): void
     {
         [$client, $account] = $this->context();
-        $client->request('POST', '/cash/import/file/profiles/new', ['_token' => $this->csrfToken($client, 'cash_file_import_profile_form'), 'name' => 'Draft', 'mapping' => $mapping, 'options' => '{}']);
-        self::assertSame(422, $client->getResponse()->getStatusCode());
+        $this->fails($client, 422, 'cash_import_mapping_invalid', 'POST', '/api/cash/import/profiles', ['name' => 'Draft', 'mapping' => $mapping]);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_file_import_profile WHERE company_id = :id', ['id' => $account->getCompany()->getId()]));
     }
 
-    /** @return iterable<array{string}> */
+    /** @return iterable<array{array<string, mixed>}> */
     public static function invalidMappings(): iterable
     {
-        yield 'nested array' => ['{"date":[]}'];
-        yield 'nested object' => ['{"date":{"column":"A"}}'];
-        yield 'integer' => ['{"amount":12}'];
-        yield 'unknown key' => ['{"unknown":"A"}'];
+        yield 'nested array' => [['date' => []]];
+        yield 'nested object' => [['date' => ['column' => 'A']]];
+        yield 'integer' => [['amount' => 12]];
+        yield 'unknown key' => [['unknown' => 'A']];
     }
 
-    public function testIncompleteMappingDraftCanBeSaved(): void
+    public function testIncompleteMappingDraftIsAProfileButNotAnImport(): void
     {
         [$client, $account] = $this->context();
-        $this->setClientSessionValue($client, 'cash_file_import', ['company_id' => $account->getCompany()->getId(), 'account_id' => $account->getId(), 'file_hash' => str_repeat('a', 64)]);
-        $client->request('POST', '/cash/import/file/mapping/profile/save', ['_token' => $this->csrfToken($client, 'cash_file_import_mapping'), 'profile_name' => 'Partial', 'description_column' => 'Purpose']);
-        self::assertSame('/cash/import/file/mapping', $client->getResponse()->headers->get('Location'));
-        $profile = $this->em()->getRepository(CashFileImportProfile::class)->findOneBy(['company' => $account->getCompany(), 'name' => 'Partial']);
+        $id = $this->ok($client, 'POST', '/api/cash/import/profiles', ['name' => ' Partial ', 'mapping' => ['description' => 'Purpose']])['id'];
+        $saved = $this->ok($client, 'GET', '/api/cash/import/profiles/'.$id);
+        self::assertSame('Partial', $saved['name']);
+        self::assertSame('Purpose', $saved['mapping']['description']);
+        self::assertNull($saved['mapping']['date']);
+
+        $payload = ['company_id' => $account->getCompany()->getId(), 'account_id' => $account->getId(), 'file_hash' => str_repeat('a', 64)];
+        $this->setClientSessionValue($client, 'cash_file_import', $payload);
+        $key = hash('sha256', $account->getId().'|'.$payload['file_hash']);
+        foreach ([['description' => 'Purpose'], ['date' => 'Date'], ['amount' => 'Amount']] as $mapping) {
+            $this->fails($client, 422, 'cash_import_mapping_invalid', 'PUT', '/api/cash/import/file/mapping', ['import_key' => $key, 'mapping' => $mapping]);
+        }
+        self::assertSame($payload, $client->getRequest()->getSession()->get('cash_file_import'));
+    }
+
+    public function testProfileKeepsUnusedOptionsAndIsDeleted(): void
+    {
+        [$client, $account] = $this->context();
+        $profile = new CashFileImportProfile(Uuid::uuid7()->toString(), $account->getCompany(), 'Old', ['date' => 'A'], ['legacy' => true]);
+        $this->em()->persist($profile);
+        $this->em()->flush();
+        $url = '/api/cash/import/profiles/'.$profile->getId();
+        $error = $this->fails($client, 422, 'validation_failed', 'PUT', $url, ['name' => '  ', 'mapping' => []]);
+        self::assertSame(['name' => 'Укажите название профиля.'], $error['fields']);
+        $this->ok($client, 'PUT', $url, ['name' => 'New', 'mapping' => ['date' => 'B', 'amount' => 'C', 'inflow' => 'D']]);
+        $this->em()->clear();
+        $profile = $this->em()->getRepository(CashFileImportProfile::class)->findOneBy(['id' => $profile->getId(), 'company' => $account->getCompany()->getId()]);
         self::assertInstanceOf(CashFileImportProfile::class, $profile);
-        self::assertSame('Purpose', $profile->getMapping()['description']);
-        self::assertNull($profile->getMapping()['date']);
+        self::assertSame(['New', ['legacy' => true]], [$profile->getName(), $profile->getOptions()]);
+        self::assertNull($profile->getMapping()['amount'], 'При колонке прихода «Сумма» не используется.');
+        $this->ok($client, 'DELETE', $url);
+        $this->fails($client, 404, 'cash_import_not_found', 'GET', $url);
     }
 
     #[DataProvider('invalidDates')]
     public function testBadJournalDatesReturnFilterError(string $from, string $to): void
     {
         [$client] = $this->context();
-        $client->request('GET', '/import-logs', ['date_from' => $from, 'date_to' => $to]);
-        self::assertSame(422, $client->getResponse()->getStatusCode());
+        $this->fails($client, 422, 'validation_failed', 'GET', '/api/cash/import/logs?'.http_build_query(['date_from' => $from, 'date_to' => $to]));
     }
 
     /** @return iterable<array{string, string}> */
@@ -126,24 +157,30 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         yield 'impossible' => ['2026-02-30', ''];
         yield 'year zero' => ['0000-01-01', ''];
         yield 'zero byte' => ["2026-11-01\0", ''];
+        yield 'trailing line break' => ["2026-11-01\n", ''];
         yield 'reversed' => ['2026-11-10', '2026-11-01'];
     }
 
-    public function testApplyingMalformedStoredProfileDoesNotReplaceMapping(): void
+    public function testMalformedStoredProfileIsOfferedAsUnusable(): void
     {
         [$client, $account] = $this->context();
-        $profile = new CashFileImportProfile(Uuid::uuid7()->toString(), $account->getCompany(), 'Legacy malformed', ['date' => []]);
-        $this->em()->persist($profile);
+        foreach (['Broken' => ['date' => []], 'Good' => ['date' => 'date']] as $name => $mapping) {
+            $this->em()->persist(new CashFileImportProfile(Uuid::uuid7()->toString(), $account->getCompany(), $name, $mapping));
+        }
         $this->em()->flush();
-        $this->setClientSessionValue($client, 'cash_file_import', ['company_id' => $account->getCompany()->getId(), 'account_id' => $account->getId(), 'mapping' => ['date' => 'Date']]);
-        $client->request('POST', '/cash/import/file/mapping/profile/apply', ['_token' => $this->csrfToken($client, 'cash_file_import_profile_apply'), 'profile_id' => $profile->getId()]);
-        self::assertSame('/cash/import/file/mapping', $client->getResponse()->headers->get('Location'));
-        $payload = $client->getRequest()->getSession()->get('cash_file_import');
-        self::assertSame(['date' => 'Date'], $payload['mapping']);
+        $csv = "date;;amount\n2026-11-01;\xCF\xEB;100\n";
+        $hash = hash('sha256', $csv);
+        static::getContainer()->get(ObjectStorageInterface::class)->write('cash-file-imports/'.$hash.'.csv', $csv);
+        $this->setClientSessionValue($client, 'cash_file_import', ['company_id' => $account->getCompany()->getId(), 'account_id' => $account->getId(), 'file_hash' => $hash, 'stored_ext' => 'csv', 'file_name' => 'a.csv']);
+        $page = $this->ok($client, 'GET', '/api/cash/import/file/mapping');
+        self::assertSame(['date', 'Колонка 2', 'amount'], $page['columns']);
+        self::assertSame('2026-11-01', $page['rows'][0][0], 'Чужая кодировка ячейки не роняет страницу.');
+        self::assertSame(['Broken' => null, 'Good' => 'date'], array_map(static fn (?array $mapping): ?string => $mapping['date'] ?? null, array_column($page['profiles'], 'mapping', 'name')));
+        self::assertNull(array_column($page['profiles'], 'mapping', 'name')['Broken']);
     }
 
     #[DataProvider('formats')]
-    public function testSupportedUploadKeepsCompanyAndRendersMapping(string $extension): void
+    public function testSupportedUploadKeepsCompanyAndListsColumns(string $extension): void
     {
         [$client, $account] = $this->context();
         $path = tempnam(sys_get_temp_dir(), 'cash-format-');
@@ -158,13 +195,12 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         }
         $payload = null;
         try {
-            $client->request('POST', '/cash/import/file/preview/upload', ['_token' => $this->csrfToken($client, 'cash_file_import_upload'), 'money_account_id' => $account->getId()], ['import_file' => new UploadedFile($path, 'statement.'.$extension, null, \UPLOAD_ERR_OK, true)]);
-            self::assertSame('/cash/import/file/mapping', $client->getResponse()->headers->get('Location'));
+            self::assertNull($this->uploadImport($client, '/api/cash/import/file', new UploadedFile($path, 'statement.'.$extension, null, \UPLOAD_ERR_OK, true), ['money_account_id' => (string) $account->getId()]));
             $payload = $client->getRequest()->getSession()->get('cash_file_import');
             self::assertSame($account->getCompany()->getId(), $payload['company_id']);
-            $client->followRedirect();
-            self::assertSame(200, $client->getResponse()->getStatusCode());
-            self::assertSelectorExists('select[name="date_column"]');
+            $page = $this->ok($client, 'GET', '/api/cash/import/file/mapping');
+            self::assertSame(['date', 'amount'], $page['columns']);
+            self::assertSame(['2026-11-01', '100'], $page['rows'][0]);
         } finally {
             if (is_file($path)) {
                 unlink($path);
@@ -181,6 +217,27 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         yield ['csv'];
         yield ['xls'];
         yield ['xlsx'];
+    }
+
+    public function testUploadToForeignAccountOrWithoutFileIsRejected(): void
+    {
+        [$client, , $other] = $this->context();
+        $storage = $this->storage($client);
+        $path = tempnam(sys_get_temp_dir(), 'cash-foreign-');
+        self::assertIsString($path);
+        file_put_contents($path, "date;amount\n2026-11-01;10\n");
+        try {
+            $failure = $this->uploadImport($client, '/api/cash/import/file', new UploadedFile($path, 'a.csv', null, \UPLOAD_ERR_OK, true), ['money_account_id' => (string) $other->getId()]);
+            self::assertSame('Выбранная касса не найдена.', $failure['message'] ?? null);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+        foreach (['/api/cash/import/file', '/api/cash/import/bank1c'] as $url) {
+            $this->fails($client, 422, 'cash_import_file_invalid', 'POST', $url);
+        }
+        self::assertSame([], $storage->calls);
     }
 
     public function testUploadOver32MiBIsRejected(): void

@@ -4,18 +4,38 @@ declare(strict_types=1);
 
 namespace App\Cash\Http;
 
+use App\Cash\Application\Import\File\PrepareCashFileImportAction;
+use App\Cash\Application\Service\Import\File\CashFileDescriptionPlan;
+use App\Cash\Exception\CashImportStateException;
+use App\Cash\Exception\InvalidCashFileMappingException;
+use App\Cash\Infrastructure\Import\File\CashFileStorage;
 use App\Cash\Service\Import\File\CashFileMappingValidator;
+use App\Company\Entity\Company;
 use App\Company\Entity\User;
+use App\Shared\Service\Storage\ObjectStorageException;
+use App\Shared\Service\Storage\ObjectStorageInterface;
 use Ramsey\Uuid\Uuid;
-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
-final class CashFileImportPage extends AbstractController
+/**
+ * Шаги файлового импорта поверх состояния `cash_file_import` в сессии.
+ *
+ * @phpstan-import-type Plan from CashFileDescriptionPlan
+ */
+final readonly class CashFileImportPage
 {
-    public function __construct(private readonly CashFileMappingValidator $mappingValidator)
-    {
+    public const string SESSION_KEY = 'cash_file_import';
+    /** Ячейки и имя файла приходят в кодировке файла: неверный UTF-8 заменяется, как в прежнем HTML, а не роняет ответ. */
+    public const array JSON = ['json_encode_options' => JsonResponse::DEFAULT_ENCODING_OPTIONS | \JSON_INVALID_UTF8_SUBSTITUTE];
+
+    public function __construct(
+        private CashFileMappingValidator $mappingValidator,
+        private CashImportSession $importSession,
+        private ObjectStorageInterface $storage,
+        private PrepareCashFileImportAction $prepareImport,
+    ) {
     }
 
     public function actorId(?UserInterface $user): ?string
@@ -28,29 +48,47 @@ final class CashFileImportPage extends AbstractController
         return null !== $id && Uuid::isValid($id) ? $id : null;
     }
 
-    /** @param array<string, mixed> $payload */
-    public function invalidateDescriptionPlan(SessionInterface $session, array $payload): void
+    public function state(SessionInterface $session, Company $company): CashImportSessionState
     {
-        unset($payload['description_plan'], $payload['description_context'], $payload['selected_descriptions'], $payload['description_filter']);
-        $session->set('cash_file_import', $payload);
+        return $this->importSession->read($session, $company, self::SESSION_KEY) ?? throw CashImportStateException::lost();
     }
 
-    /** @return array<string, string|null>|null */
-    public function buildMappingFromRequest(Request $request): ?array
+    /** Ключ загруженного файла в его счёте: браузер возвращает его, чтобы колонки не ушли к файлу из другой вкладки. */
+    public function importKey(CashImportSessionState $state): string
     {
-        $input = $request->request->all();
+        return hash('sha256', $state->account->getId().'|'.$this->fileHash($state->payload));
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function fileHash(array $payload): string
+    {
+        $hash = $payload['file_hash'] ?? null;
+
+        return is_string($hash) && '' !== $hash ? $hash : throw CashImportStateException::lost('Не удалось определить файл импорта. Загрузите файл заново.');
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function storageKey(array $payload): string
+    {
+        $extension = $payload['stored_ext'] ?? null;
+        $key = CashFileStorage::storageKey($this->fileHash($payload), is_string($extension) ? $extension : '');
+
+        return $this->storage->exists($key) ? $key : throw CashImportStateException::lost('Файл импорта не найден. Загрузите файл заново.');
+    }
+
+    /**
+     * Колонки с формы: пустое — null, при колонке прихода или расхода «Сумма» не используется.
+     *
+     * @param array<array-key, mixed> $input
+     *
+     * @return array<string, string|null>
+     */
+    public function mapping(array $input): array
+    {
+        $this->mappingValidator->validate($input);
         $mapping = [];
         foreach (CashFileMappingValidator::FIELDS as $field) {
-            $mapping[$field] = $input[$field.'_column'] ?? null;
-        }
-        try {
-            $this->mappingValidator->validate($mapping);
-        } catch (\App\Cash\Exception\InvalidCashFileMappingException $exception) {
-            $this->addFlash('error', $exception->getMessage());
-
-            return null;
-        }
-        foreach ($mapping as $field => $value) {
+            $value = $input[$field] ?? null;
             $mapping[$field] = is_string($value) && '' !== trim($value) ? trim($value) : null;
         }
         if (null !== $mapping['inflow'] || null !== $mapping['outflow']) {
@@ -61,37 +99,69 @@ final class CashFileImportPage extends AbstractController
     }
 
     /**
-     * @return array{name: string, mapping: string, options: string}
+     * Новые колонки снимают план и согласие на обновления, даже если совпали с прежними.
+     *
+     * @param array<string, string|null> $mapping
      */
-    public function extractFormData(Request $request): array
+    public function saveMapping(SessionInterface $session, CashImportSessionState $state, array $mapping): void
     {
-        return ['name' => trim((string) $request->request->get('name')), 'mapping' => (string) $request->request->get('mapping'), 'options' => (string) $request->request->get('options')];
+        $payload = ['mapping' => $mapping] + $state->payload;
+        unset($payload['committed_job_id']);
+        $this->invalidatePlan($session, $payload);
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function invalidatePlan(SessionInterface $session, array $payload): void
+    {
+        unset($payload['description_plan'], $payload['description_context'], $payload['selected_descriptions'], $payload['description_filter']);
+        $session->set(self::SESSION_KEY, $payload);
     }
 
     /**
-     * @return array<string, mixed>|null
+     * План текущего файла: готовый или новый. `$planId` — план с экрана: другой сейчас — отказ.
+     *
+     * @return array{payload: array<string, mixed>, plan: Plan}
      */
-    public function decodeJson(string $payload, string $label, bool $validateMapping = false): ?array
+    public function plan(SessionInterface $session, Company $company, ?UserInterface $user, ?string $planId = null): array
     {
-        if ('' === trim($payload)) {
-            return [];
+        $state = $this->state($session, $company);
+        $payload = $state->payload;
+        if (is_string($payload['committed_job_id'] ?? null)) {
+            throw CashImportStateException::started();
         }
-        $decoded = json_decode($payload, true);
-        if (\JSON_ERROR_NONE !== json_last_error() || !is_array($decoded)) {
-            $this->addFlash('error', sprintf('Некорректный JSON для %s.', $label));
-
-            return null;
+        $mapping = $payload['mapping'] ?? null;
+        if (!is_array($mapping) || [] === $mapping) {
+            throw CashImportStateException::mappingRequired();
         }
-        if ($validateMapping) {
-            try {
-                $this->mappingValidator->validate($decoded);
-            } catch (\App\Cash\Exception\InvalidCashFileMappingException $exception) {
-                $this->addFlash('error', $exception->getMessage());
-
-                return null;
+        $storedPlan = is_string($payload['description_plan'] ?? null) ? $payload['description_plan'] : null;
+        if (null !== $planId && $planId !== $storedPlan) {
+            throw CashImportStateException::changed();
+        }
+        $storageKey = $this->storageKey($payload);
+        try {
+            $prepared = ($this->prepareImport)($state->account, $this->fileHash($payload), $storageKey, $mapping, $this->actorId($user), is_string($payload['description_context'] ?? null) ? $payload['description_context'] : null, $storedPlan);
+        } catch (InvalidCashFileMappingException $exception) {
+            throw CashImportStateException::mappingRequired($exception->getMessage(), $exception);
+        } catch (\DomainException $exception) {
+            $this->invalidatePlan($session, $payload);
+            if ($exception->getPrevious() instanceof \JsonException) {
+                throw CashImportStateException::lost('Файл содержит некорректный текст. Проверьте кодировку UTF-8 и загрузите его заново.', $exception);
             }
+            throw CashImportStateException::changed('План импорта устарел или повреждён. Проверьте новый план и повторно выберите обновления.', $exception);
+        } catch (ObjectStorageException $exception) {
+            $this->invalidatePlan($session, $payload);
+            throw CashImportStateException::lost('Не удалось прочитать или сохранить план импорта. Загрузите файл заново.', $exception);
+        }
+        $payload['description_plan'] = $prepared['hash'];
+        $payload['description_context'] = $prepared['context'];
+        if ($prepared['changed'] || !is_array($payload['selected_descriptions'] ?? null)) {
+            $payload['selected_descriptions'] = [];
+        }
+        // Чтение того же плана сессию не переписывает: иначе затёрло бы выбор, записанный в это время.
+        if ($payload !== $state->payload) {
+            $session->set(self::SESSION_KEY, $payload);
         }
 
-        return $decoded;
+        return ['payload' => $payload, 'plan' => $prepared['plan']];
     }
 }

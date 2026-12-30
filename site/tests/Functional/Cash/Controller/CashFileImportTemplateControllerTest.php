@@ -69,25 +69,6 @@ final class CashFileImportTemplateControllerTest extends WebTestCaseBase
         ], $mapping);
     }
 
-    public function testUploadPageRendersTemplateLink(): void
-    {
-        $client = static::createClient();
-        $em = $this->em();
-
-        $owner = UserBuilder::aUser()->withEmail('cash-import-template-link@example.test')->build();
-        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
-        $em->persist($owner);
-        $em->persist($company);
-        $em->flush();
-
-        $client->loginUser($owner);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/cash/import/file');
-
-        self::assertResponseIsSuccessful();
-        self::assertSame(self::URL, $crawler->filter('[data-testid="btn-import-template"]')->attr('href'));
-    }
-
     /**
      * @return array<string, list<list<mixed>>> строки по имени листа
      */

@@ -15,36 +15,33 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
-use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
  * Сбой записи файла импорта в хранилище: ожидаемый сбой хранилища показывается
- * пользователю flash-сообщением, ошибка программы не глотается.
+ * пользователю сообщением, ошибка программы не глотается.
  */
 final class CashFileImportStorageFailureTest extends WebTestCaseBase
 {
-    public function testStorageFailureRedirectsBackWithFlash(): void
+    public function testStorageFailureIsExplained(): void
     {
         [$client, $account] = $this->createContext();
         $this->replaceStorage($client, new ObjectStorageException('Failed to write object.', path: 'x'));
 
         $this->upload($client, $account);
 
-        self::assertResponseRedirects('/cash/import/file');
-        $session = $client->getRequest()->getSession();
-        self::assertInstanceOf(FlashBagAwareSessionInterface::class, $session);
-        self::assertSame(['Не удалось сохранить файл импорта.'], $session->getFlashBag()->peek('error'));
+        self::assertResponseStatusCodeSame(503);
+        self::assertStringContainsString('Не удалось сохранить файл импорта.', (string) json_encode(json_decode((string) $client->getResponse()->getContent(), true), \JSON_UNESCAPED_UNICODE));
     }
 
-    public function testLocalDriverRuntimeFailureRedirectsBackWithFlash(): void
+    public function testLocalDriverRuntimeFailureIsExplained(): void
     {
         [$client, $account] = $this->createContext();
         $this->replaceStorage($client, new \RuntimeException('Failed to write storage file.'));
 
         $this->upload($client, $account);
 
-        self::assertResponseRedirects('/cash/import/file');
+        self::assertResponseStatusCodeSame(503);
     }
 
     public function testProgrammingErrorIsNotSwallowed(): void
@@ -126,11 +123,8 @@ final class CashFileImportStorageFailureTest extends WebTestCaseBase
         self::assertIsString($file);
         self::assertNotFalse(file_put_contents($file, "date;amount\n2026-01-01;100\n"));
 
-        $client->request('POST', '/cash/import/file/preview/upload', [
-            '_token' => $this->csrfToken($client, 'cash_file_import_upload'),
-            'money_account_id' => $account->getId(),
-        ], [
+        $client->request('POST', '/api/cash/import/file', ['money_account_id' => $account->getId()], [
             'import_file' => new UploadedFile($file, 'import.csv', 'text/csv', null, true),
-        ]);
+        ], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
     }
 }

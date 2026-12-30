@@ -12,12 +12,12 @@ use App\Company\Entity\User;
 use App\Tests\Builders\BankSync\BankConnectionBuilder;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
@@ -29,6 +29,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
  */
 final class CashCompanyIsolationTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
     private KernelBrowser $client;
 
     /** @var array<string, string> */
@@ -61,8 +63,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
      */
     public static function scopedRouteProvider(): iterable
     {
-        yield 'профиль импорта: edit' => ['GET', '/cash/import/file/profiles/%s/edit', 'profile'];
-        yield 'профиль импорта: delete' => ['POST', '/cash/import/file/profiles/%s/delete', 'profile'];
         yield 'подключение банка: edit' => ['GET', '/bank-connections/%s/edit', 'connection'];
         yield 'подключение банка: delete' => ['POST', '/bank-connections/%s/delete', 'connection'];
         yield 'подключение банка: enqueue' => ['POST', '/bank-connections/%s/enqueue-import', 'connection'];
@@ -96,7 +96,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
      */
     public static function ownPageProvider(): iterable
     {
-        yield 'профиль импорта' => ['/cash/import/file/profiles/%s/edit', 'profile'];
         yield 'подключение банка' => ['/bank-connections/%s/edit', 'connection'];
         yield 'транзакция' => ['/finance/cash-transactions/%s', 'transaction'];
         yield 'транзакция: edit' => ['/finance/cash-transactions/%s/edit', 'transaction'];
@@ -161,58 +160,23 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         );
     }
 
-    public function testForeignImportProfileCannotBeApplied(): void
+    public function testForeignImportProfileIsNotFound(): void
     {
-        $this->setClientSessionValue($this->client, 'cash_file_import', ['file_hash' => 'x']);
-
-        $this->client->request('POST', '/cash/import/file/mapping/profile/apply', [
-            '_token' => $this->csrfToken($this->client, 'cash_file_import_profile_apply'),
-            'profile_id' => $this->foreign['profile'],
-        ]);
-
-        self::assertResponseRedirects('/cash/import/file/mapping');
-        self::assertSame(['Профиль импорта не найден.'], $this->flashes('error'));
+        $body = ['name' => 'Взлом', 'mapping' => []];
+        foreach ([['GET', null], ['PUT', $body], ['DELETE', null]] as [$method, $input]) {
+            $this->fails($this->client, 404, 'cash_import_not_found', $method, '/api/cash/import/profiles/'.$this->foreign['profile'], $input);
+        }
+        $this->ok($this->client, 'GET', '/api/cash/import/profiles/'.$this->own['profile']);
+        $this->fails($this->client, 404, 'not_found', 'GET', '/api/cash/import/profiles/urn:uuid:'.$this->own['profile']);
     }
 
-    public function testImportProfileWithPrefixedUuidIsNotFound(): void
+    public function testBank1cRejectsForeignAccountFromSession(): void
     {
-        $this->setClientSessionValue($this->client, 'cash_file_import', ['file_hash' => 'x']);
-
-        $this->client->request('POST', '/cash/import/file/mapping/profile/apply', [
-            '_token' => $this->csrfToken($this->client, 'cash_file_import_profile_apply'),
-            'profile_id' => 'urn:uuid:'.$this->own['profile'],
-        ]);
-
-        self::assertResponseRedirects('/cash/import/file/mapping');
-        self::assertSame(['Профиль импорта не найден.'], $this->flashes('error'));
-    }
-
-    public function testBank1cCommitRejectsForeignAccountFromSession(): void
-    {
-        $this->setClientSessionValue($this->client, 'bank1c_import', [
-            'preview' => [],
-            'account_id' => $this->foreign['account'],
-        ]);
-
-        $this->client->request('POST', '/cash/import/bank1c/commit', [
-            '_token' => $this->csrfToken($this->client, 'bank1c_import_commit'),
-        ]);
-
-        self::assertResponseRedirects('/cash/import/bank1c', 303);
-        self::assertSame(['Сессия импорта не найдена. Пожалуйста, загрузите файл заново.'], $this->flashes('danger'));
-    }
-
-    public function testBank1cPreviewRejectsForeignAccountFromSession(): void
-    {
-        $this->setClientSessionValue($this->client, 'bank1c_import', [
-            'preview' => [],
-            'account_id' => $this->foreign['account'],
-        ]);
-
-        $this->client->request('GET', '/cash/import/bank1c/preview');
-
-        self::assertResponseRedirects('/cash/import/bank1c', 303);
-        self::assertSame(['Сессия предпросмотра не найдена. Пожалуйста, загрузите файл заново.'], $this->flashes('danger'));
+        foreach ([['GET', 'preview', null], ['POST', 'commit', ['preview_id' => 'any', 'overwrite_duplicates' => false]]] as [$method, $step, $input]) {
+            $this->setClientSessionValue($this->client, 'bank1c_import', ['company_id' => $this->foreign['company'] ?? null, 'preview' => [], 'account_id' => $this->foreign['account']]);
+            $this->fails($this->client, 409, 'cash_import_lost', $method, '/api/cash/import/bank1c/'.$step, $input);
+            self::assertFalse($this->client->getRequest()->getSession()->has('bank1c_import'));
+        }
     }
 
     /**
@@ -270,16 +234,5 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
             'profile' => $profile->getId(),
             'connection' => (string) $connection->getId(),
         ];
-    }
-
-    /**
-     * @return list<mixed>
-     */
-    private function flashes(string $type): array
-    {
-        $session = $this->client->getRequest()->getSession();
-        self::assertInstanceOf(FlashBagAwareSessionInterface::class, $session);
-
-        return array_values($session->getFlashBag()->peek($type));
     }
 }

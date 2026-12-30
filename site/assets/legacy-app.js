@@ -13,7 +13,6 @@ import './styles/pages/integrations.css';
 import './styles/pages/auto-rules.css';
 import './styles/pages/report-raw.css';
 import './styles/pages/marketplace-ads-debug.css';
-import './styles/pages/bank1c-import-preview.css';
 import './styles/pages/money-account-new.css';
 import './styles/pages/marketplace-ads.css';
 import './styles/pages/marketplace-inventory.css';
@@ -53,7 +52,6 @@ import { initCompanyMembers } from './pages/company_members.js';
 import { initCompanyEditTabs } from './pages/company_edit.js';
 import { initProductShow } from './pages/product_show.js';
 import { initBillingTariff } from './pages/billing_tariff.js';
-import { initCashImportPreview } from './pages/cash_import_preview.js';
 import { initIntegrationsMarketplace } from './pages/integrations_marketplace.js';
 
 // Period presets (partials/_period_presets.html.twig): dates come from the server.
@@ -100,7 +98,6 @@ const initDds = () => {
   initCompanyEditTabs();
   initProductShow();
   initBillingTariff();
-  initCashImportPreview();
   initIntegrationsMarketplace();
   showFlashToasts();
 };
