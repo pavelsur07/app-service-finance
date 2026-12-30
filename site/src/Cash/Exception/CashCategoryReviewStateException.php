@@ -48,4 +48,9 @@ final class CashCategoryReviewStateException extends \DomainException
     {
         return new self('Проверка за этот месяц уже закрыта. Обновите страницу.');
     }
+
+    public static function stale(): self
+    {
+        return new self('Форма устарела. Обновите страницу.');
+    }
 }

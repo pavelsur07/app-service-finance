@@ -4,8 +4,6 @@
      select     разметка select'а (form_widget поля; класс dds-picker__native) — он
                 остаётся в форме, отправляется и работает без JS
      tree       [{id, name, children: […]} | {id, name, flow: 'in'|'out'|'both'}], id листа == value option
-     tree_source  вместо tree: CSS-селектор <script type="application/json"> с деревом — одно
-                дерево на много экземпляров (строки коллекции)
      direction  null | {source: CSS-селектор поля направления, in: value притока, out: value оттока}
      placeholder  текст пустого значения (по умолчанию «Не распределено»)
      empty_note   подсказка под пустым полем (по умолчанию — про «Не распределено»; '' — без неё)
@@ -26,7 +24,7 @@
      {%- if all_label|default(null) %} data-all-label="{{ all_label }}"{% endif %}
      {%- if value_prefix|default(null) %} data-value-prefix="{{ value_prefix }}"{% endif %}
      {%- if pick|default(null) %} data-pick="{{ pick }}"{% endif %}
-     {%- if tree_source|default(null) %} data-tree-source="{{ tree_source }}"{% else %} data-tree="{{ tree|json_encode(constant('JSON_UNESCAPED_UNICODE'))|e('html_attr') }}"{% endif %}
+     data-tree="{{ tree|json_encode(constant('JSON_UNESCAPED_UNICODE'))|e('html_attr') }}"
      data-placeholder="{{ placeholder|default('Не распределено') }}"
      {%- if empty_note is defined %} data-empty-note="{{ empty_note }}"{% endif %}
      {%- if noun is defined %} data-noun="{{ noun }}"{% endif %}

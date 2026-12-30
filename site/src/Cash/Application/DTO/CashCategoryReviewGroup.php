@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Cash\Application\DTO;
 
 use App\Cash\Enum\Review\CashCategoryReviewReason;
-use App\Cash\Enum\Transaction\CashDirection;
 
 /**
  * Нерешённые строки проверки одного контрагента с одной статьёй: их решают одним вердиктом.
@@ -65,11 +64,6 @@ final readonly class CashCategoryReviewGroup
         }
 
         return array_values($reasons);
-    }
-
-    public function isInflow(): bool
-    {
-        return CashDirection::INFLOW === $this->first()->direction;
     }
 
     /**

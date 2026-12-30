@@ -1,0 +1,7 @@
+## Current checkpoint
+
+**Phase:** Handoff
+**Task base commit:** 3a6ed1285
+
+### Exact next action
+- Ждать «merge and deploy #3388»

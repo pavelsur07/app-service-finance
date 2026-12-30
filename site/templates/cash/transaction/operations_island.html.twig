@@ -12,8 +12,8 @@
 {% endblock %}
 
 {% block content %}
-{# Оболочка React-острова вкладок «История», «Удалённые» и «Авто-правило применено»: страница — data-page, данные — /api/cash/*
-   (assets/react/modules/cash/features/operations-pages). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
+{# Оболочка React-острова вкладок «История», «Удалённые», «Авто-правило применено» и «Проверка»: страница — data-page, данные — /api/cash/*
+   (assets/react/modules/cash/features/operations-pages, category-review). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
 {% set islandProps = props|merge({csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')}) %}
 <div data-island="cash-operations-pages" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
 {% endblock %}
