@@ -19,3 +19,9 @@ export interface AutoRuleApplyPageProps extends BasePageProps {
     /** С начала года по сегодня. */
     defaultPeriod: { from: string; to: string };
 }
+
+/** `review` — `/finance/cash-transactions/review`. */
+export interface ReviewPageProps extends BasePageProps {
+    /** Действующие несистемные статьи в порядке дерева: для `treeFromFlat`. */
+    categories: { id: string; name: string; flow: 'in' | 'out' | 'both'; level: number; parentId: string | null }[];
+}

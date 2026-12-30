@@ -10,7 +10,7 @@ const TABS = [
 
 export type OperationsTab = (typeof TABS)[number]['id'];
 
-/** Вкладки раздела «Операции ДДС» — как `transaction/_tabs.html.twig` на странице «Проверка». */
+/** Вкладки раздела «Операции ДДС». */
 export function OperationsTabs({ active }: { active: OperationsTab }): JSX.Element {
     return (
         <div className="card-header">

@@ -18,9 +18,7 @@
  * События: `change` на select; `dds-picker:reset` на корне ({id, name, reason}).
  * Тексты узлов — только через textContent.
  *
- * Несколько экземпляров (строки коллекции): дерево одно на страницу —
- * `data-tree-source` (селектор <script type="application/json">) вместо `data-tree`;
- * открыт один popover за раз; `observeDdsTreePickers()` подключает виджет к
+ * Несколько экземпляров (строки коллекции): открыт один popover за раз; `observeDdsTreePickers()` подключает виджет к
  * строкам, добавленным позже (data-prototype), и отключает у удалённых.
  * Подписи: `data-noun`, `data-not-found`, `data-flow-labels` ({in, out}),
  * `data-path-below` — путь листа строкой под полем.
@@ -73,23 +71,12 @@ function el(tag, attrs = {}, ...kids) {
 
 let uidSeq = 0;
 let openPicker = null;
-const treeSources = new Map();
-
-function readTree(root) {
-  const source = root.dataset.treeSource;
-  if (!source) return JSON.parse(root.dataset.tree || '[]');
-  if (!treeSources.has(source)) {
-    const node = document.querySelector(source);
-    treeSources.set(source, node ? JSON.parse(node.textContent || '[]') : []);
-  }
-  return treeSources.get(source);
-}
 
 export class DdsTreePicker {
   constructor(root) {
     this.root = root;
     this.select = root.querySelector('select');
-    this.tree = readTree(root);
+    this.tree = JSON.parse(root.dataset.tree || '[]');
     this.placeholder = root.dataset.placeholder || 'Не распределено';
     // Виджет годится и для плоских справочников (ЦФО): подписи — из data-noun / data-empty-note.
     this.noun = root.dataset.noun || 'статью';

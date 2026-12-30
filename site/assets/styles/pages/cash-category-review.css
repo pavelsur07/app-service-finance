@@ -1,4 +1,4 @@
-/* «Проверка статей ДДС» (templates/cash/category_review/index.html.twig): поверх стилей «Операций ДДС»
+/* «Проверка статей ДДС» (assets/react/modules/cash/features/category-review): поверх стилей «Операций ДДС»
    (vf-ops-*). Колонки фиксированы — длинное назначение и названия статей не растягивают таблицу. */
 .vf-review-table { table-layout: fixed; }
 
@@ -92,37 +92,16 @@
   font-weight: var(--vf-weight-regular);
 }
 
-/* «Другая статья» — виджет «Статья ДДС» высотой с кнопку; список прижат к правому краю: колонка последняя. */
-.vf-review-correct {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+/* Выбранная для группы статья не растягивает кнопку. */
+.vf-review-pick {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.vf-review-correct .dds-picker { width: 170px; }
-.vf-review-correct .dds-field { height: 32px; }
-.vf-review-correct .dds-field__main { font-size: var(--vf-size-sm); }
-.vf-review-correct .dds-field__path { display: none; }
-
-.vf-review-correct .dds-field__value {
-  flex: 1;
-  max-width: none;
-}
-
-.vf-review-correct .dds-field__value.is-empty { color: var(--vf-text); }
-
-
-/* Группа: кнопка замены — после выбора статьи. */
-.vf-review-correct:not(.is-picked):has(.dds-picker.is-ready) .vf-review-apply { display: none; }
-
-.vf-review-correct.is-picked,
-.vf-review-correct.is-picked .dds-picker { width: 100%; }
 
 .vf-review-decided > .vf-review-clip { flex: 0 1 auto; }
 .vf-review-decided > .dropdown { margin-left: auto; }
 .vf-review-decided .badge { flex: none; }
-.vf-review-undo .btn-link { padding-inline: 0; }
 
 /* Решённая строка сворачивается в одну строку, нерешённые — в фокусе. */
 .vf-review-row--decided > td:not(.vf-review-verdict) { opacity: .6; }
@@ -167,17 +146,11 @@
 
 }
 
-@media (max-width: 600px) {
-  .vf-review-correct,
-  .vf-review-correct .dds-picker { width: 100%; }
-
-}
-
 /* Полоса сводки: период и порог слева, прогресс и закрытие справа. */
 .vf-review-bar strong { color: var(--vf-text); }
 
 /* «Закрыть проверку» не переносится на вторую строку. */
-.vf-review-bar > form { flex: 0 0 auto; }
+.vf-review-bar > .vf-review-close { flex: 0 0 auto; }
 
 .vf-review-bar .btn-link.vf-review-bar__link {
   margin-left: 0;

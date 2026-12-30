@@ -1777,7 +1777,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 Контроль статей за месяц по исключениям (делает финансовый менеджер), экран «Операции ДДС» → «Проверка»
 (`/finance/cash-transactions/review`, просмотр `FINANCE_READ`, запись `FINANCE_WRITE` + CSRF
-`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`,
+`cash_api`): страница `review` острова `cash-operations-pages`, данные — `/api/cash/category-review`. План и решения — `docs/tasks/cash-category-review/plan.md`,
 `docs/tasks/cash-category-monthly-review/plan.md`.
 
 - **Месяц** — `CashCategoryReviewMonth`: завершённый календарный, не старше года (`choices()`,
@@ -1831,8 +1831,10 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   месяца: «исправлено» возвращает статью «было» (запись решения остаётся недействующей и хранит снимок первого
   решения, источник на экране — из него), «верно» удаляет запись; сверка версии решения (`decisionVersion()`),
   блокировки те же, коммитит сам. Статью после решения сменили вне проверки — следующее решение берёт снимок «было» заново.
-  Экран: по умолчанию нерешённые, `?show=all` — все; решения уходят без перезагрузки
-  (`assets/pages/cash_category_review.js`, `partial=1` → `?row=ID` — страница с одной строкой), без JS — обычный POST.
+  JSON API: GET `/api/cash/category-review` (`month`, `page`, `show=all` — и решённые, `operation=ID` — одна операция),
+  POST `/verdicts`, `/undo` — ответ той же схемы `CashCategoryReviewResponse`, но только с затронутыми строками,
+  POST `/close`, PUT `/materiality`, POST `/ai-check`. Чужая операция — 404 `cash_category_review_operation_not_found`,
+  отказ правил — 422. Экран (`modules/cash/features/category-review`) отправляет решения по одному и меняет строки на месте.
   Подсказки в один клик — `CashCategoryReviewRow::suggestions()` (ИИ и обычная статья контрагента).
   `CloseCashCategoryReviewAction(companyId, reviewId, month, userId)` — ключ повтора `reviewId` из формы
   (повтор возвращает закрытую); без вердикта у строки очереди или выборки →
@@ -1845,7 +1847,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   `correctedAmounts()` — сумма исправленных операций по закрытым проверкам.
   Баннер «Проверьте статьи ДДС за …» на списке операций — `overdueMonth()`: с 6-го числа, если прошлый
   месяц не закрыт и в нём есть операции.
-- **ИИ-перепроверка** (функция тарифа `cash_category_ai_check`): POST `/review/ai-check` (`FINANCE_WRITE` +
+- **ИИ-перепроверка** (функция тарифа `cash_category_ai_check`): POST `/api/cash/category-review/ai-check` (`FINANCE_WRITE` +
   CSRF) → `RequestCashCategoryAiCheckMessage` (`async_pipeline`) → `RequestCashCategoryAiCheckHandler`.
   `CashCategoryAiCheckGate::refusal()` — функция тарифа (`BillingFacadeInterface::hasFeature`), подключение
   ИИ, лимит расхода, нет запроса без ответа моложе суток; проверяется на экране, в контроллере и в

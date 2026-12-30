@@ -55,7 +55,6 @@ import { initCompanyMembers } from './pages/company_members.js';
 import { initCompanyEditTabs } from './pages/company_edit.js';
 import { initProductShow } from './pages/product_show.js';
 import { initBillingTariff } from './pages/billing_tariff.js';
-import { initCashCategoryReview } from './pages/cash_category_review.js';
 import { initCashImportPreview } from './pages/cash_import_preview.js';
 import { initIntegrationsMarketplace } from './pages/integrations_marketplace.js';
 
@@ -104,7 +103,6 @@ const initDds = () => {
   initCompanyEditTabs();
   initProductShow();
   initBillingTariff();
-  initCashCategoryReview();
   initCashImportPreview();
   initIntegrationsMarketplace();
   showFlashToasts();

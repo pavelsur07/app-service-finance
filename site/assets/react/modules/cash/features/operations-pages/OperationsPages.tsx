@@ -1,7 +1,8 @@
 import { AuditPage } from './AuditPage';
 import { AutoRuleApplyPage } from './AutoRuleApplyPage';
 import { DeletedPage } from './DeletedPage';
-import type { AutoRuleApplyPageProps, BasePageProps } from './types';
+import { ReviewPage } from '../category-review/ReviewPage';
+import type { AutoRuleApplyPageProps, BasePageProps, ReviewPageProps } from './types';
 
 export interface OperationsPagesProps {
     /** `data-page` оболочки. */
@@ -19,6 +20,8 @@ export function OperationsPages({ page, props }: OperationsPagesProps): JSX.Elem
             return <DeletedPage {...(props as BasePageProps)} />;
         case 'auto-rule-apply':
             return <AutoRuleApplyPage {...(props as AutoRuleApplyPageProps)} />;
+        case 'review':
+            return <ReviewPage {...(props as ReviewPageProps)} />;
         default:
             return null;
     }
