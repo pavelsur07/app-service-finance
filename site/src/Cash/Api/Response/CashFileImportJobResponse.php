@@ -17,7 +17,7 @@ use OpenApi\Attributes as OA;
     new OA\Property(property: 'update_conflicts', type: 'integer'),
     new OA\Property(property: 'already_present', description: 'Появились после предпросмотра', type: 'integer'),
     new OA\Property(property: 'creation_conflicts', type: 'integer'),
-    new OA\Property(property: 'plan', description: 'null — подробный план недоступен', required: ['unchanged', 'not_selected', 'conflict', 'invalid'], properties: [
+    new OA\Property(property: 'plan', description: 'null — задание ещё идёт или подробный план недоступен', required: ['unchanged', 'not_selected', 'conflict', 'invalid'], properties: [
         new OA\Property(property: 'unchanged', type: 'integer'),
         new OA\Property(property: 'not_selected', description: 'Обновления, которые не выбрали', type: 'integer'),
         new OA\Property(property: 'conflict', type: 'integer'),

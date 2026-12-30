@@ -18,11 +18,13 @@ final readonly class CashImportLogListRequest
         #[SerializedName('date_from')]
         #[Assert\Regex(self::DATE, message: 'Укажите существующую дату.')]
         #[Assert\Date(message: 'Укажите существующую дату.')]
+        #[Assert\Expression("value === '' or value >= '2000-01-01'", message: 'Укажите дату не раньше 2000 года.')]
         public string $dateFrom = '',
         #[SerializedName('date_to')]
         #[Assert\Regex(self::DATE, message: 'Укажите существующую дату.')]
         #[Assert\Date(message: 'Укажите существующую дату.')]
         #[Assert\Expression("value === '' or this.dateFrom === '' or this.dateFrom <= value", message: 'Начало периода не может быть позже окончания.')]
+        #[Assert\Expression("value === '' or value >= '2000-01-01'", message: 'Укажите дату не раньше 2000 года.')]
         public string $dateTo = '',
         #[Assert\Range(min: 1, max: 1_000_000)]
         public int $page = 1,

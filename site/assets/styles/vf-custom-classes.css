@@ -2509,3 +2509,6 @@
 .vf-ops-totals{margin-left:0;flex-direction:column}
 .vf-ops-bar__note{margin-left:0}
 }
+
+/* Текст с переносами строк из данных (описание операции). */
+.vf-multiline { white-space: pre-line; }

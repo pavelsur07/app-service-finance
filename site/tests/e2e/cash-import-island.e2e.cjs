@@ -1,16 +1,17 @@
 // Браузерный сценарий импорта ДДС (файл, колонки, профиль, предпросмотр, результат, 1С, журнал) на поднятом стенде (не входит в phpunit).
 // Нужны: собранный фронт (npm run build), воркер async_sync, приложение по адресу SITE_IP (Host: localhost),
 // пользователь owner@app.ru/password с правом записи и активный счёт с номером BANK_ACCOUNT.
-// Запуск — как у cash-transfer-island.e2e.cjs, плюс -e BANK_ACCOUNT=<номер счёта>.
+// Запуск — как у cash-transfer-island.e2e.cjs, плюс -e BANK_ACCOUNT=<номер счёта> и -e PART=file|rest: части
+// независимы, их можно гонять параллельно; без PART идут обе.
 // Сценарий создаёт операции с описанием E2E-… и не удаляет их — гонять на стенде, не на проде.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const puppeteer = require('puppeteer');
 
-const { SITE_IP, BANK_ACCOUNT = '40702810726140001479' } = process.env;
+const { SITE_IP, PART = '', BANK_ACCOUNT = '40702810726140001479' } = process.env;
 const SHOTS = process.argv[2] || '';
-const NOTE = `E2E-${Date.now()}`;
+const NOTE = `E2E-${PART}${Date.now()}`;
 
 let page = null;
 (async () => {
@@ -89,7 +90,9 @@ let page = null;
   // Файл → колонки.
   await open('/cash/import/file', 'input[type=file]');
   const account = await p.$$eval('select option', (n) => n.map((o) => [o.value, o.textContent]).find(([id, name]) => id && name.includes('Альфа'))?.[0] ?? n[1].value);
+  await t('file: template link', async () => same(await p.$$eval('a[download]', (n) => n.map((a) => a.getAttribute('href')).join()), '/cash/import/file/template'));
   await shot('i01-file-1440.png');
+  if (PART !== 'rest') {
   await upload('/cash/import/file', file('bad.pdf', 'x'), account);
   await p.waitForSelector('.alert-danger');
   await t('file: wrong type is refused in place', async () => (await $text('.alert-danger')).length > 5);
@@ -176,7 +179,14 @@ let page = null;
   await leaveBy('Запустить импорт');
   await waitText('Состояние: Завершён');
   await t('result: only the description is updated', () => has('Создано операций0', 'Обновлено описаний1', 'Строк с ошибками1'));
+  await open('/import-logs?source=cash%3Afile&date_from=2026-12-01', 'tbody tr');
+  await t('logs: filter from the address works', async () => same(await p.$$eval('tbody tr', (n) => n.every((r) => r.textContent.includes('Файл xlsx/csv'))), true));
+  await shot('i09-logs-1440.png');
+  await press('Сбросить');
+  await p.waitForFunction(() => window.location.search === '');
+  }
 
+  if (PART !== 'file') {
   // Выписка 1С.
   const doc = (n, from, to, sum) => ['СекцияДокумент=Платежное поручение', `Номер=${run}${n}`, `Дата=0${n}.12.2026`, `Сумма=${sum}`, `ПлательщикСчет=${from}`, 'Плательщик=ООО Плательщик', 'ПлательщикИНН=7700000001', `ПлательщикРасчСчет=${from}`, `ПолучательСчет=${to}`, 'Получатель=ООО Получатель', 'ПолучательИНН=7700000002', `ПолучательРасчСчет=${to}`, from === BANK_ACCOUNT ? `ДатаСписано=0${n}.12.2026` : `ДатаПоступило=0${n}.12.2026`, `НазначениеПлатежа=${NOTE} выписка ${n}`, 'КонецДокумента'].join('\r\n');
   const ALIEN = '40702810000000000001';
@@ -196,27 +206,30 @@ let page = null;
   await open('/cash/import/bank1c/preview', '.alert-warning');
   await t('1c: preview without a file leads to upload', async () => (await $text('.alert-warning')).includes('Загрузить файл') || $text('.alert-warning'));
 
-  // Журнал и профили.
-  await open('/import-logs?source=cash%3Afile&date_from=2026-12-01', 'tbody tr');
-  await t('logs: filter from the address works', async () => same(await p.$$eval('tbody tr', (n) => n.every((r) => r.textContent.includes('Файл xlsx/csv'))), true));
-  await shot('i09-logs-1440.png');
-  await press('Сбросить');
-  await waitText('Выписка 1С');
-  await open('/cash/import/file/profiles', 'tbody tr');
-  await p.evaluate((note) => [...document.querySelectorAll('tbody a')].find((a) => a.textContent === note).click(), NOTE);
+  // Профили.
+  const PROFILE = `${NOTE} профиль`;
+  await open('/cash/import/file/profiles/new', 'input[name="date"]');
+  await press('Сохранить');
+  await t('profile: name is required', () => has('Укажите название профиля.'));
+  await p.type('input[maxlength="255"]', PROFILE);
+  await p.type('input[name="date"]', 'Дата');
+  await leaveBy('Сохранить');
+  await waitText(`Профиль «${PROFILE}» сохранён.`);
+  await clean();
+  await p.evaluate((note) => [...document.querySelectorAll('tbody a')].find((a) => a.textContent === note).click(), PROFILE);
   await p.waitForSelector('input[name="date"]');
   await clean();
   await t('profile: columns are read back', async () => same(await $value('input[name="date"]'), 'Дата'));
   await retype('input[name="currency"]', 'Валюта');
   await leaveBy('Сохранить');
-  await waitText(`Профиль «${NOTE}» сохранён.`);
+  await waitText(`Профиль «${PROFILE}» сохранён.`);
   await clean();
   await shot('i10-profiles-1440.png');
-  await p.click(`button[aria-label="Удалить профиль ${NOTE}"]`);
+  await p.click(`button[aria-label="Удалить профиль ${PROFILE}"]`);
   await waitText('Удалить профиль?');
   await p.evaluate(() => document.querySelector('.modal .btn-danger, [role="dialog"] .btn-danger, [role="alertdialog"] .btn-danger').click());
   await waitText('Профиль удалён.');
-  await t('profile: deleted', async () => { await p.waitForFunction((l) => !document.querySelector(`button[aria-label="${l}"]`), {}, `Удалить профиль ${NOTE}`); return true; });
+  await t('profile: deleted', async () => { await p.waitForFunction((l) => !document.querySelector(`button[aria-label="${l}"]`), {}, `Удалить профиль ${PROFILE}`); return true; });
 
   // Телефон.
   await upload('/cash/import/file', second, account);
@@ -230,6 +243,7 @@ let page = null;
     await open(url, ready);
     await t(`390px: ${name} has no horizontal scroll`, fits);
     await shot(`i11-${name}-390.png`);
+  }
   }
   await t('no page errors', async () => errs.length === 0 || errs.join('; '));
 

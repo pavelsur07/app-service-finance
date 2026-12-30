@@ -46,7 +46,8 @@ final class CashFileImportJobApiController extends AbstractController
         $job = $this->entityManager->getRepository(CashFileImportJob::class)->findOneBy(['id' => $id, 'company' => $company]) ?? throw new CashImportNotFoundException('Импорт не найден.');
         $planId = $job->getOptions()['description_plan'] ?? null;
         $summary = null;
-        if (is_string($planId)) {
+        // Пока задание идёт, экран опрашивает его раз в несколько секунд: план всего файла не читаем.
+        if (is_string($planId) && in_array($job->getStatus(), [CashFileImportJob::STATUS_DONE, CashFileImportJob::STATUS_FAILED], true)) {
             try {
                 $summary = CashFileImportPreviewResponse::summary($this->plans->load((string) $company->getId(), $planId));
             } catch (ObjectStorageException|\DomainException) {

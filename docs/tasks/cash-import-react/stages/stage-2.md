@@ -3,4 +3,4 @@
 - Остров `cash-import-pages`: загрузка 1С и файла, колонки, предпросмотры, результат, профили, журнал.
 - Удалены старые POST-контроллеры, Twig-страницы, `cash_import_preview.js` и стили предпросмотра 1С.
 - Этапы вошли в один коммит: страницы без API и API без страниц по отдельности не работают.
-- Vitest — `import.test.ts`, браузер — `tests/e2e/cash-import-island.e2e.cjs` (28 проверок, 1440 и 390 px).
+- Vitest — `import.test.ts`, `selection.test.ts`, браузер — `tests/e2e/cash-import-island.e2e.cjs` (32 проверки в двух независимых частях, 1440 и 390 px).

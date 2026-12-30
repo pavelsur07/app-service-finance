@@ -18,11 +18,15 @@ const delay = (attempt: number): number => (attempt < 40 ? 3000 : 15000);
 /** Ход и результат импорта файла: пока задание идёт, страница обновляется сама. */
 export function ResultPage({ id }: OperationPageProps): JSX.Element {
     const resource = useResource<Job>(API_URLS.job(id));
-    const { data, loading, reload } = resource;
+    const { data, loading, denied, notFound, reload } = resource;
     // Сорвавшийся опрос не убирает последний ответ и не прекращает обновление.
     const [job, setJob] = useState<Job | null>(null);
     if (data !== null && data !== job) {
         setJob(data);
+    }
+    // Доступа или задания больше нет (сменили компанию): опрос прекращается, экран говорит почему.
+    if ((denied || notFound) && job !== null) {
+        setJob(null);
     }
     const attempt = useRef(0);
     const arrived = useNextNotice();

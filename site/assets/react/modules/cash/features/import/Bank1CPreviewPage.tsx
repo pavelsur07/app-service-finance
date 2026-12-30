@@ -43,7 +43,7 @@ export function Bank1CPreviewPage({ csrfToken, canWrite }: PageProps): JSX.Eleme
             },
             (error: unknown) => {
                 if (!refuse(error)) {
-                    setNotice({ variant: 'danger', text: error instanceof ApiError && error.status === 0 ? NO_ANSWER : errorText(error) });
+                    setNotice({ variant: 'danger', text: error instanceof ApiError && [0, 502, 504].includes(error.status) ? NO_ANSWER : errorText(error) });
                 }
             },
         ).finally(() => setBusy(false));

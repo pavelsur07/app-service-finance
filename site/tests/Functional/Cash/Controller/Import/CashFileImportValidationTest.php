@@ -124,6 +124,19 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         self::assertSame($payload, $client->getRequest()->getSession()->get('cash_file_import'));
     }
 
+    public function testProfileListIsPaged(): void
+    {
+        [$client, $account] = $this->context();
+        for ($i = 0; $i < 51; ++$i) {
+            $this->em()->persist(new CashFileImportProfile(Uuid::uuid7()->toString(), $account->getCompany(), sprintf('Profile %02d', $i)));
+        }
+        $this->em()->flush();
+        $first = $this->ok($client, 'GET', '/api/cash/import/profiles');
+        $second = $this->ok($client, 'GET', '/api/cash/import/profiles?page=2');
+        self::assertSame([51, 50, 1], [$second['total'], count($first['items']), count($second['items'])]);
+        self::assertNotContains($second['items'][0]['id'], array_column($first['items'], 'id'));
+    }
+
     public function testProfileKeepsUnusedOptionsAndIsDeleted(): void
     {
         [$client, $account] = $this->context();
@@ -158,6 +171,7 @@ final class CashFileImportValidationTest extends WebTestCaseBase
         yield 'year zero' => ['0000-01-01', ''];
         yield 'zero byte' => ["2026-11-01\0", ''];
         yield 'trailing line break' => ["2026-11-01\n", ''];
+        yield 'before year 2000' => ['0001-01-01', ''];
         yield 'reversed' => ['2026-11-10', '2026-11-01'];
     }
 

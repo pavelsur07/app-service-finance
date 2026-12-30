@@ -173,7 +173,7 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
     public function testBank1cRejectsForeignAccountFromSession(): void
     {
         foreach ([['GET', 'preview', null], ['POST', 'commit', ['preview_id' => 'any', 'overwrite_duplicates' => false]]] as [$method, $step, $input]) {
-            $this->setClientSessionValue($this->client, 'bank1c_import', ['company_id' => $this->foreign['company'] ?? null, 'preview' => [], 'account_id' => $this->foreign['account']]);
+            $this->setClientSessionValue($this->client, 'bank1c_import', ['company_id' => $this->own['company'], 'preview' => [], 'account_id' => $this->foreign['account']]);
             $this->fails($this->client, 409, 'cash_import_lost', $method, '/api/cash/import/bank1c/'.$step, $input);
             self::assertFalse($this->client->getRequest()->getSession()->has('bank1c_import'));
         }
@@ -228,6 +228,7 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         }
 
         return [
+            'company' => (string) $company->getId(),
             'account' => (string) $account->getId(),
             'category' => (string) $category->getId(),
             'transaction' => (string) $transaction->getId(),

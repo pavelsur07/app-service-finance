@@ -157,7 +157,8 @@ final readonly class CashFileImportPage
         if ($prepared['changed'] || !is_array($payload['selected_descriptions'] ?? null)) {
             $payload['selected_descriptions'] = [];
         }
-        // Чтение того же плана сессию не переписывает: иначе затёрло бы выбор, записанный в это время.
+        // Сессия не блокируется, и одновременное чтение может вернуть в неё прежний выбор: экран присылает
+        // свои отметки ещё раз при запуске.
         if ($payload !== $state->payload) {
             $session->set(self::SESSION_KEY, $payload);
         }

@@ -6616,7 +6616,7 @@ export interface components {
             /** @description Появились после предпросмотра */
             already_present: number;
             creation_conflicts: number;
-            /** @description null — подробный план недоступен */
+            /** @description null — задание ещё идёт или подробный план недоступен */
             plan: {
                 unchanged: number;
                 /** @description Обновления, которые не выбрали */

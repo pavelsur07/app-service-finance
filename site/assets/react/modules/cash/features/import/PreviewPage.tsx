@@ -12,7 +12,7 @@ import { BlockSkeleton, LoadState } from '../auto-rules/common/LoadState';
 import { pageParam, paramCodec } from '../auto-rules/common/params';
 import type { Params } from '../auto-rules/common/params';
 import type { PageProps } from '../operation/types';
-import { ACTION_LABELS, reasonLabel, ROW_LABELS, rowNumber } from './import';
+import { ACTION_LABELS, reasonLabel, ROW_LABELS, rowNumber, SOURCES } from './import';
 import type { PlanAction } from './import';
 import { API_URLS, IMPORT_ROUTES, importApi } from './import.api';
 import type { Plan, PlanRow } from './import.api';
@@ -169,10 +169,11 @@ function Row({ row, selected, disabled, onSelect }: RowProps): JSX.Element {
                 <div className="text-nowrap">{row.amount === null ? '—' : <Amount value={row.amount} income={row.direction === 'INFLOW'} signed={row.direction === 'INFLOW'} negate={row.direction === 'OUTFLOW'} currency={currencySymbol(row.currency)} />}</div>
                 {detail(operation?.doc_number, row.doc_number, 'Документ: ')}
                 {detail(operation?.counterparty, row.counterparty, 'Контрагент: ')}
+                {operation !== null && <div className="text-secondary small">Источник: {operation.import_source === null ? '—' : SOURCES[operation.import_source] ?? operation.import_source}</div>}
                 {row.errors.map((error) => <div key={error} className="text-danger small">{error}</div>)}
             </td>
-            <td className="text-break">{operation?.description || '—'}</td>
-            <td className="text-break">{row.description || '—'}</td>
+            <td className="text-break vf-multiline">{operation?.description || '—'}</td>
+            <td className="text-break vf-multiline">{row.description || '—'}</td>
         </tr>
     );
 }

@@ -37,7 +37,9 @@ final class CashFileDescriptionPreviewTest extends WebTestCaseBase
         self::assertTrue($first['delivered']);
         self::assertSame($first, $this->commit($client, $preview), 'Повтор возвращает то же задание.');
         $job = $this->ok($client, 'GET', '/api/cash/import/file/jobs/'.$first['job_id']);
-        self::assertSame('queued', $job['status']);
+        self::assertSame(['queued', null], [$job['status'], $job['plan']]);
+        $this->finish($first['job_id'], $company);
+        $job = $this->ok($client, 'GET', '/api/cash/import/file/jobs/'.$first['job_id']);
         self::assertSame(['unchanged' => 0, 'not_selected' => 0, 'conflict' => 0, 'invalid' => 0], $job['plan']);
 
         $em = static::getContainer()->get('doctrine.orm.entity_manager');
@@ -162,11 +164,7 @@ final class CashFileDescriptionPreviewTest extends WebTestCaseBase
         $this->fails($client, 409, 'cash_import_started', 'GET', '/api/cash/import/file/preview');
         $this->fails($client, 409, 'cash_import_started', 'POST', '/api/cash/import/file/preview/selection', ['plan_id' => $preview['plan_id'], 'visible' => [], 'selected' => [], 'operation' => 'all']);
 
-        $em = static::getContainer()->get('doctrine.orm.entity_manager');
-        $job = $em->getRepository(CashFileImportJob::class)->findOneBy(['id' => $jobId, 'company' => $company->getId()]);
-        self::assertInstanceOf(CashFileImportJob::class, $job);
-        $job->finishOk();
-        $em->flush();
+        $this->finish($jobId, $company);
         self::assertSame($jobId, $this->commit($client, $preview, ['r2'], ['r2'])['job_id']);
         // In-memory transports reset between browser requests; the repeat must send none.
         self::assertCount(0, $transport->getSent());
@@ -190,10 +188,11 @@ final class CashFileDescriptionPreviewTest extends WebTestCaseBase
     {
         [$client, $company] = $this->context();
         $jobId = $this->commit($client, $this->preview($client))['job_id'];
+        $this->finish($jobId, $company);
+        self::assertNotNull($this->ok($client, 'GET', '/api/cash/import/file/jobs/'.$jobId)['plan']);
         $this->damagePlan($client, $company);
         $job = $this->ok($client, 'GET', '/api/cash/import/file/jobs/'.$jobId);
-        self::assertSame('queued', $job['status']);
-        self::assertNull($job['plan']);
+        self::assertSame(['done', null], [$job['status'], $job['plan']]);
     }
 
     public function testChangedConfirmationWithoutSessionMarkerFailsGracefully(): void
@@ -331,6 +330,14 @@ final class CashFileDescriptionPreviewTest extends WebTestCaseBase
         self::assertIsArray($payload);
 
         return $payload;
+    }
+
+    private function finish(string $jobId, Company $company): void
+    {
+        $job = $this->em()->getRepository(CashFileImportJob::class)->findOneBy(['id' => $jobId, 'company' => $company->getId()]);
+        self::assertInstanceOf(CashFileImportJob::class, $job);
+        $job->finishOk();
+        $this->em()->flush();
     }
 
     private function jobs(Company $company): int
