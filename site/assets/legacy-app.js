@@ -42,7 +42,6 @@ import { initDefaultSaleMapping } from './pages/default_sale_mapping.js';
 import { initMarketplaceAds } from './pages/marketplace_ads.js';
 import { initListingsIndex } from './pages/listings_index.js';
 import { initListingTags } from './pages/listing_tags.js';
-import { initPnlDocument } from './pages/pnl_document.js';
 import { initMarketplaceConnections } from './pages/marketplace_connections.js';
 import { initPlTree } from './pages/pl_tree.js';
 import { initMarketplaceInventory } from './pages/marketplace_inventory.js';
@@ -93,7 +92,6 @@ const initDds = () => {
   initMarketplaceAds();
   initListingsIndex();
   initListingTags();
-  initPnlDocument();
   initMarketplaceConnections();
   initPlTree();
   initMarketplaceInventory();

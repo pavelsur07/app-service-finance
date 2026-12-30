@@ -45,7 +45,8 @@ final class PayrollTest extends WebTestCaseBase
                 self::assertStringNotContainsString($employee['name'], json_encode($items, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
                 $client->request('GET', '/documents/'.$items[0]['documentId']);
                 self::assertResponseIsSuccessful();
-                self::assertSelectorExists('a[href="/payroll?month=2026-03"]');
+                $client->request('GET', '/api/finance/documents/'.$items[0]['documentId']);
+                self::assertSame('/payroll?month=2026-03', json_decode((string) $client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['links']['payroll']);
                 $client->request('GET', '/documents/'.$items[0]['documentId'].'/edit');
                 self::assertResponseStatusCodeSame(403);
             }

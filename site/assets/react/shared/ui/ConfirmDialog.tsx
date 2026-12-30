@@ -3,6 +3,7 @@ import { Modal } from './Modal';
 import { errorText } from './Notice';
 
 export interface ConfirmDialogProps {
+    title?: string;
     text: string;
     confirmLabel: string;
     /** «Отключаю…» — подпись кнопки на время запроса. */
@@ -14,7 +15,7 @@ export interface ConfirmDialogProps {
 }
 
 /** Окно «Подтверждение» как `_confirm_modal.html.twig`: «Отмена» и кнопка действия. */
-export function ConfirmDialog({ text, confirmLabel, busyLabel, confirmClass, onConfirm, onClose }: ConfirmDialogProps): JSX.Element {
+export function ConfirmDialog({ title = 'Подтверждение', text, confirmLabel, busyLabel, confirmClass, onConfirm, onClose }: ConfirmDialogProps): JSX.Element {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const confirm = (): void => {
@@ -28,7 +29,7 @@ export function ConfirmDialog({ text, confirmLabel, busyLabel, confirmClass, onC
 
     return (
         <Modal
-            title="Подтверждение"
+            title={title}
             onClose={onClose}
             busy={busy}
             footer={

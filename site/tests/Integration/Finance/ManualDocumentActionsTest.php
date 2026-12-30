@@ -17,6 +17,7 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\DocumentType;
 use App\Finance\Enum\PLFlow;
+use App\Finance\Exception\DocumentConflictException;
 use App\Finance\Repository\DocumentRepository;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
@@ -26,6 +27,7 @@ use App\Tests\Support\Kernel\IntegrationTestCase;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\PersistentCollection;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -203,6 +205,28 @@ final class ManualDocumentActionsTest extends IntegrationTestCase
             DocumentStatus::ACTIVE,
             new \DateTimeImmutable('2026-03-05'),
         );
+    }
+
+    /** Поля вне регистра: версия формы проверена до блокировки, параллельная правка — после. */
+    #[DataProvider('textChangedConcurrently')]
+    public function testUpdateRejectsTextChangedConcurrently(string $sql): void
+    {
+        $document = $this->makeDocument('2026-03-05', '250.00');
+        self::getContainer()->get(CreateManualDocumentAction::class)($document);
+        $this->connection->executeStatement($sql, ['id' => $document->getId()]);
+        $document->setDate(new \DateTimeImmutable('2026-03-09'));
+
+        $this->expectException(DocumentConflictException::class);
+
+        self::getContainer()->get(UpdateManualDocumentAction::class)($document, DocumentStatus::ACTIVE, new \DateTimeImmutable('2026-03-05'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function textChangedConcurrently(): iterable
+    {
+        yield 'описание' => ["UPDATE documents SET description = 'чужая' WHERE id = :id"];
+        yield 'номер' => ["UPDATE documents SET number = 'чужой' WHERE id = :id"];
+        yield 'описание операции' => ["UPDATE document_operations SET comment = 'чужое' WHERE document_id = :id"];
     }
 
     public function testUpdateAcceptsSameOperationsInAnotherOrder(): void

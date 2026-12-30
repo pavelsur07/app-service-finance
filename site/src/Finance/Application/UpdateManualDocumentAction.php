@@ -7,6 +7,7 @@ namespace App\Finance\Application;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\Document;
 use App\Finance\Enum\DocumentStatus;
+use App\Finance\Exception\DocumentConflictException;
 use App\Finance\Repository\DocumentRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -82,14 +83,13 @@ final readonly class UpdateManualDocumentAction
 
     /**
      * Форма правила документ, загруженный до блокировки. Если с тех пор другой запрос закоммитил
-     * правку того же документа (день, статус, тип, проект, ЦФО, операции — всё, из чего
-     * строится регистр), применение формы поверх молча перезаписало бы её или пересчитало регистр по
-     * устаревшим операциям: отказ, форму открывают заново. Загруженное состояние — исходные
+     * правку того же документа, применение формы поверх молча перезаписало бы её или пересчитало регистр
+     * по устаревшим операциям: отказ, форму открывают заново. Загруженное состояние — исходные
      * данные UnitOfWork, сохранённое — строка документа под `FOR UPDATE` и его операции.
      */
     private function assertNotChangedConcurrently(Document $document): void
     {
-        $stored = $this->documentRepository->lockStoredRegisterState(
+        $stored = $this->documentRepository->lockStoredState(
             (string) $document->getId(),
             (string) $document->getCompany()->getId(),
         ) ?? throw new \DomainException('Документ ОПиУ не найден.');
@@ -109,7 +109,10 @@ final readonly class UpdateManualDocumentAction
             || ($loadedStatus instanceof \BackedEnum ? (string) $loadedStatus->value : $loadedStatus) !== $stored['status']
             || ($loadedType instanceof \BackedEnum ? (string) $loadedType->value : $loadedType) !== $stored['type']
             || $this->entityId($loaded['projectDirection'] ?? null) !== $stored['projectDirectionId']
-            || ($loaded['responsibilityCenterId'] ?? null) !== $stored['responsibilityCenterId'];
+            || ($loaded['responsibilityCenterId'] ?? null) !== $stored['responsibilityCenterId']
+            || ($loaded['number'] ?? null) !== $stored['number']
+            || ($loaded['description'] ?? null) !== $stored['description']
+            || $this->entityId($loaded['counterparty'] ?? null) !== $stored['counterpartyId'];
 
         $operations = $document->getOperations();
         $loadedOperations = $operations instanceof PersistentCollection ? $operations->getSnapshot() : [];
@@ -138,13 +141,14 @@ final readonly class UpdateManualDocumentAction
                 || $this->entityId($loadedOperation['category'] ?? null) !== $storedOperation['categoryId']
                 || $this->entityId($loadedOperation['projectDirection'] ?? null) !== $storedOperation['projectDirectionId']
                 || ($loadedOperation['responsibilityCenterId'] ?? null) !== $storedOperation['responsibilityCenterId']
+                || ($loadedOperation['comment'] ?? null) !== $storedOperation['comment']
             ) {
                 $changed = true;
             }
         }
 
         if ($changed) {
-            throw new \DomainException('Документ изменён другим пользователем — откройте его заново.');
+            throw DocumentConflictException::changed();
         }
     }
 

@@ -91,9 +91,7 @@ final class CrossCompanyEntityAccessTest extends WebTestCaseBase
             self::assertResponseStatusCodeSame(404, $uri);
         }
 
-        $this->client->request('POST', sprintf('/documents/%s/delete', $id), [
-            '_token' => $this->csrfToken($this->client, 'delete'.$id),
-        ]);
+        $this->client->request('DELETE', sprintf('/api/finance/documents/%s', $id), server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
         self::assertResponseStatusCodeSame(404);
 
         $this->em()->clear();

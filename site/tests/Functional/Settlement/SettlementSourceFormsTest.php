@@ -49,12 +49,10 @@ final class SettlementSourceFormsTest extends WebTestCaseBase
         $id = (string) $this->em()->getConnection()->fetchOne('SELECT id FROM settlement_documents WHERE company_id=?', [$company]);
         $client->request('POST', '/settlements/documents/'.$id.'/post', ['version' => '1', '_token' => $this->csrfToken($client, 'settlement_post'.$id)]);
         self::assertResponseRedirects();
-        $client->request('POST', '/documents/'.$source.'/delete', ['_token' => $this->csrfToken($client, 'delete'.$source)]);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertSelectorTextContains('body', 'Источник участвует во взаиморасчётах');
+        $client->request('DELETE', '/api/finance/documents/'.$source, server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
+        self::assertResponseStatusCodeSame(422);
+        $response = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('Источник участвует во взаиморасчётах', $response['error']['message']);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id=? AND deleted_at IS NOT NULL', [$company]));
         self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM settlement_movements WHERE company_id=?', [$company]));
     }

@@ -39,6 +39,22 @@ readonly class FinancialResponsibilityCenterFacade
     }
 
     /**
+     * ЦФО компании по списку идентификаторов, включая архивные, — одним запросом.
+     * Чужие и несуществующие идентификаторы в ответ не попадают.
+     *
+     * @param list<string> $ids
+     *
+     * @return list<FinancialResponsibilityCenterDTO>
+     */
+    public function getByIds(string $companyId, array $ids): array
+    {
+        return array_map(
+            self::toDTO(...),
+            $this->centerRepository->findByIdsAndCompanyId(array_values(array_unique($ids)), $companyId),
+        );
+    }
+
+    /**
      * Названия ЦФО компании по списку идентификаторов — одним запросом на страницу списка.
      * Чужие и несуществующие идентификаторы в ответ не попадают.
      *

@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('document_pages') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('document_pages') }}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова (assets/react/modules/finance/features/document): страница — data-page. #}
+<div data-island="finance-document" data-page="{{ page }}" data-props="{{ props|json_encode|e('html_attr') }}"></div>
+{% endblock %}

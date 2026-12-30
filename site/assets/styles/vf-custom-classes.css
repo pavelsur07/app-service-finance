@@ -2248,7 +2248,7 @@
     display: none;
   }
 
-  .vf-docform-op__cell .visually-hidden {
+  .vf-docform-op__cell > .visually-hidden {
     position: static !important;
     width: auto !important;
     height: auto !important;
@@ -2352,8 +2352,22 @@
   font-size: var(--vf-size-sm);
 }
 
-.vf-docform-leave {
-  max-width: 440px;
+/* Узкий экран: поля страницы уже, кнопки переносятся. */
+@media (max-width: 760px) {
+  .vf-docform-footer {
+    flex-wrap: wrap;
+    margin-inline: calc(-1 * var(--vf-space-2));
+    padding-inline: var(--vf-space-2);
+  }
+
+  .vf-docform-footer .btn-list {
+    flex-shrink: 0;
+  }
+
+  .vf-docform-head > .btn-list {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
 }
 
 /* Бюджет ОПиУ, «План–факт» — стили в assets/styles/pages/budget.css (BUDGET-SPEC §6). */

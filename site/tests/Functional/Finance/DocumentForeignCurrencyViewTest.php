@@ -75,13 +75,10 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
 
     public function testDocumentPagesShowTheRateAndRubleAmount(): void
     {
-        $show = $this->open('/documents/'.$this->document->getId());
-        self::assertSame('82,5143 ₽ за 1 USD установлен 14.11.2026', self::text($show->filter('[data-fx-rate]')));
-        self::assertSame(['8 251,43', '—'], self::sorted($show->filter('[data-rub-amount]')->each(static fn (Crawler $cell): string => self::text($cell))), 'Операция без статьи в ОПиУ не входит.');
-
-        $edit = $this->open('/documents/'.$this->document->getId().'/edit');
-        self::assertSame('82,5143 ₽ за 1 USD установлен 14.11.2026', self::text($edit->filter('[data-fx-rate]')));
-        self::assertSame('82 514,30 ₽', self::text($edit->filter('[data-fx-rub]')));
+        $this->open('/api/finance/documents/'.$this->document->getId());
+        $card = self::decode($this->client);
+        self::assertSame(['USD', '82.51430000', '2026-11-14', '82514.30'], [$card['currency'], $card['fx']['rate'], $card['fx']['rateDate'], $card['fx']['basisRub']]);
+        self::assertEquals(['100.00' => '8251.43', '7.00' => null], array_column($card['operations'], 'amountRub', 'amount'), 'Операция без статьи в ОПиУ не входит.');
     }
 
     public function testExportsCarryCurrencyAndRubleAmount(): void
@@ -109,11 +106,11 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
 
     public function testCopyOfAForeignDocumentIsInRubles(): void
     {
-        $page = $this->open('/documents/'.$this->document->getId().'/copy');
+        $this->open('/api/finance/documents/'.$this->document->getId().'/copy');
+        $copy = self::decode($this->client);
 
-        $amounts = array_filter(array_map(static fn (mixed $value): string => \is_string($value) ? str_replace(',', '.', $value) : '', $page->filter('input[name$="[amount]"]')->each(static fn (Crawler $input): ?string => $input->attr('value'))));
-        sort($amounts);
-        self::assertSame(['577.6', '8251.43'], $amounts);
+        self::assertSame('RUB', $copy['currency']);
+        self::assertSame(['577.60', '8251.43'], self::sorted(array_column($copy['operations'], 'amount')));
     }
 
     public function testMissingRateIsReportedInsteadOfAnError(): void
@@ -127,9 +124,9 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
         $row = array_column($list['items'], null, 'id')[$this->document->getId()];
         self::assertSame(['currency' => 'USD', 'amount' => '-100.00', 'rate' => null], $row['foreign']);
 
-        $this->client->request('GET', '/documents/'.$this->document->getId().'/copy');
-        self::assertResponseRedirects('/documents/'.$this->document->getId());
-        self::assertStringContainsString('Нет курса ЦБ РФ для USD на 15.11.2026', $this->client->followRedirect()->filter('body')->text());
+        $this->client->request('GET', '/api/finance/documents/'.$this->document->getId().'/copy');
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('Нет курса ЦБ РФ для USD на 15.11.2026', self::decode($this->client)['error']['message']);
 
         $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE id = ?', [$this->document->getId()]);
         $this->open('/api/finance/documents/deleted');

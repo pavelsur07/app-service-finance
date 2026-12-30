@@ -150,22 +150,19 @@ final class DocumentSoftDeleteReadBoundaryControllerTest extends WebTestCaseBase
         $this->em()->flush();
 
         $this->loginWithActiveCompany($client, $user, $company);
-        $client->request('POST', sprintf('/documents/%s/delete', $documentId), [
-            '_token' => $this->csrfToken($client, 'delete'.$documentId),
-        ]);
+        $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')];
+        $client->request('DELETE', sprintf('/api/finance/documents/%s', $documentId), server: $token);
 
-        self::assertResponseRedirects('/documents/resume');
+        self::assertResponseStatusCodeSame(204);
         $deleted = $this->reloadDocument($documentId);
         self::assertTrue($deleted->isDeleted());
         self::assertSame($user->getId(), $deleted->getDeletedBy());
         self::assertSame('manual-ui', $deleted->getDeleteReason());
         self::assertCount(1, $deleted->getOperations());
 
-        $client->request('POST', sprintf('/documents/%s/restore', $documentId), [
-            '_token' => $this->csrfToken($client, 'document_restore'.$documentId),
-        ]);
+        $client->request('POST', sprintf('/api/finance/documents/%s/restore', $documentId), server: $token);
 
-        self::assertResponseRedirects('/documents/deleted');
+        self::assertResponseStatusCodeSame(204);
         $restored = $this->reloadDocument($documentId);
         self::assertFalse($restored->isDeleted());
         self::assertNull($restored->getDeletedBy());
@@ -185,12 +182,12 @@ final class DocumentSoftDeleteReadBoundaryControllerTest extends WebTestCaseBase
         $deletedId = (string) $deleted->getId();
 
         $this->loginWithActiveCompany($client, $user, $company);
-        $client->request('POST', sprintf('/documents/%s/delete', $activeId), ['_token' => 'invalid']);
-        self::assertResponseRedirects('/documents/resume');
+        $client->request('DELETE', sprintf('/api/finance/documents/%s', $activeId), server: ['HTTP_X_CSRF_TOKEN' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
         self::assertFalse($this->reloadDocument($activeId)->isDeleted());
 
-        $client->request('POST', sprintf('/documents/%s/restore', $deletedId), ['_token' => 'invalid']);
-        self::assertResponseRedirects('/documents/deleted');
+        $client->request('POST', sprintf('/api/finance/documents/%s/restore', $deletedId), server: ['HTTP_X_CSRF_TOKEN' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
         self::assertTrue($this->reloadDocument($deletedId)->isDeleted());
     }
 
@@ -205,9 +202,7 @@ final class DocumentSoftDeleteReadBoundaryControllerTest extends WebTestCaseBase
         $foreignDocumentId = (string) $foreignDocument->getId();
 
         $this->loginWithActiveCompany($client, $user, $company);
-        $client->request('POST', sprintf('/documents/%s/restore', $foreignDocumentId), [
-            '_token' => $this->csrfToken($client, 'document_restore'.$foreignDocumentId),
-        ]);
+        $client->request('POST', sprintf('/api/finance/documents/%s/restore', $foreignDocumentId), server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
 
         self::assertResponseStatusCodeSame(404);
         self::assertTrue($this->reloadDocument($foreignDocumentId)->isDeleted());

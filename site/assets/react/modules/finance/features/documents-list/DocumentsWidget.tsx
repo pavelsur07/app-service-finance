@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNextNotice } from '@/react/shared/lib/nextNotice';
 import { Modal } from '@/react/shared/ui/Modal';
 import { mutateDocument } from './documents.api';
 import type { DocumentRow, DocumentsPageProps } from './documents.types';
@@ -20,7 +21,9 @@ export function DocumentsWidget({ tab, canWrite, csrfToken }: DocumentsPageProps
     const [mutation, setMutation] = useState<Mutation | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [notice, setNotice] = useState<Notice | null>(null);
+    // Сообщение страницы документа: «создан», «сохранён», «перемещён в удалённые».
+    const left = useNextNotice();
+    const [notice, setNotice] = useState<Notice | null>(left === null ? null : { text: left, variant: 'success' });
     const select = (row: DocumentRow, restore: boolean): void => { setError(null); setMutation({ row, restore }); };
     const close = (): void => { setError(null); setMutation(null); };
     const confirm = async (): Promise<void> => {
