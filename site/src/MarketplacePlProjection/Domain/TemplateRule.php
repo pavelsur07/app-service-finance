@@ -14,6 +14,7 @@ final readonly class TemplateRule
         public ?string $channel,
         public ?string $sourceType,
         public ?string $plCode,
+        public string $validFrom = Rule::BASE_DATE,
     ) {
     }
 

@@ -14,7 +14,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
  */
 final class MappingTemplate
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /** Вид → код статьи; `null` — справочный вид, в ОПиУ не идёт. */
     private const BY_KIND = [
@@ -77,6 +77,8 @@ final class MappingTemplate
         foreach (self::BY_KIND as $kind => $plCode) {
             $rules[] = new TemplateRule(OperationKind::from($kind), null, null, $plCode);
         }
+        // Ноябрь и декабрь 2026 подключены отдельно только для проверенных кабинетов.
+        $rules[] = new TemplateRule(OperationKind::FINE, 'ozon', null, 'OPEX_WH_PENALTIES', '2027-01-01');
         foreach (self::EXCEPTIONS as [$kind, $channel, $sourceType, $plCode]) {
             $rules[] = new TemplateRule(null === $kind ? null : OperationKind::from($kind), $channel, $sourceType, $plCode);
         }
