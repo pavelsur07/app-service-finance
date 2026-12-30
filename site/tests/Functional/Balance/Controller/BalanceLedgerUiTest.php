@@ -25,6 +25,62 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testAdvancedCatalogCanSaveAnExceptionBeforeFirstPayment(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
+        self::assertNotNull($company);
+        $category = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Выплаты площадок')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('OP_IN_CUSTOMERS');
+        $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withCompany($company)->withIndex(61892)->build();
+        $this->em()->persist($party);
+        $this->em()->persist($category);
+        $this->em()->flush();
+        $client->request('GET', '/balance/cash?mode=advanced&edit=category:in:'.$category->getId());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#cash-edit', 'Выплаты площадок');
+        $db = $this->em()->getConnection();
+        $wb = $db->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_AR_WB'", [$id]);
+        $client->submitForm('Сохранить правило', ['party' => $party->getId(), 'account' => $wb]);
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        self::assertSelectorTextContains('main', 'Правила контрагентов');
+        $state = json_decode($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]), true);
+        self::assertSame($wb, $state['rules']['party:'.$party->getId().':in:'.$category->getId()]);
+        self::assertCount(1, $state['rules']);
+    }
+
+    public function testOwnerPreviewsAppliesAndUndoesQuickSetup(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
+        self::assertNotNull($company);
+        $account = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->getMoneyAccount();
+        $this->em()->persist($account);
+        $this->em()->flush();
+        $client->request('GET', '/balance/cash');
+        self::assertSelectorTextContains('[data-cash-mode]', 'Быстрая настройка');
+        $client->submitForm('Предпросмотр');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-cash-preview]', 'Без записи');
+        $read = fn () => $this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]);
+        self::assertNull($read());
+        $client->submitForm('Применить настройки');
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        self::assertArrayHasKey('money:'.$account->getId(), json_decode($read(), true)['rules']);
+        $client->submitForm('Отменить последнее применение');
+        $client->followRedirect();
+        self::assertSame([], json_decode($read(), true)['rules']);
+        $client->clickLink('Расширенная настройка');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-cash-catalog]', 'Правила по статьям');
+    }
+
     public function testOwnerMapsMoneyAccountFromPaymentAndSeesItsSource(): void
     {
         $client = static::createClient();
@@ -36,7 +92,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->persist($tx->getMoneyAccount());
         $this->em()->persist($tx);
         $this->em()->flush();
-        $client->request('GET', '/balance/cash');
+        $client->request('GET', '/balance/cash?mode=advanced');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('details', 'Нет связи');
         $client->submitForm('Сохранить', ['account' => 'create']);

@@ -1,0 +1,44 @@
+<section class="card vf-card mb-4" data-cash-preview>
+    <div class="card-body">
+        <h2 class="h3">Предпросмотр · Без записи</h2>
+        <p>Рассчитано {{ preview.ready }} · Из них переводов {{ preview.transfers }} · На разборе {{ preview.missing }} · Уже проведено {{ preview.posted }}</p>
+        <p>Поступления {{ preview.inflow }} {{ currency }} · Выплаты {{ preview.outflow }} {{ currency }}. Переводы в эти суммы не входят.</p>
+        {% if preview.openings %}
+            <div class="alert alert-warning d-block">Проверьте начальные остатки
+                {% for row in preview.openings %}<div>{{ row.name }} · ДДС {{ row.cash }} · Баланс {{ row.book ?? 'нет связи' }}</div>{% endfor %}
+            </div>
+        {% endif %}
+        {% if preview.effects %}
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Счёт</th><th>Сейчас</th><th>Изменение</th><th>Прогноз, {{ currency }}</th></tr></thead>
+                    <tbody>
+                    {% for row in preview.effects %}
+                        <tr><th>{{ row.label }}{% if row.negative %}<small class="text-danger d-block">Возможен минус</small>{% endif %}</th><td>{{ row.before }}</td><td>{{ row.delta }}</td><td>{{ row.after }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        <p class="text-secondary">Оценка прибавляет подходящие непроведённые операции к текущим остаткам. Для проверки дат, ручных документов и полноты операций выполните сверку.</p>
+        {% for id, issue in preview.issues %}<a class="d-block mb-1" href="{{ path('balance_cash', {source: id}) }}">{{ issue }}</a>{% endfor %}
+        {% if preview.missing > 20 %}<p>Показаны первые 20 исключений.</p>{% endif %}
+        <h3 class="h4 mt-3">Новые назначения · {{ preview.assignments|length }}</h3>
+        <form method="post">
+            <input type="hidden" name="_token" value="{{ csrf_token('cash_settings_' ~ companyId) }}">
+            <input type="hidden" name="revision" value="{{ settings.revision }}">
+            <input type="hidden" name="digest" value="{{ preview.digest }}">
+            {% for key, target in preview.changes %}
+                <input type="hidden" name="changes[{{ key }}]" value="{{ target }}">
+                <div class="border-top py-2">{{ items[key].title }} → {{ preview.assignments[key] }}</div>
+            {% else %}
+                <p>Новых назначений нет.</p>
+            {% endfor %}
+            {% if preview.changes and not settings.owner %}
+                <p>Сохранятся только перечисленные назначения. Автопроведение и перенос истории включаются отдельно.</p>
+                <button class="btn btn-primary" name="action" value="apply">Применить настройки</button>
+            {% endif %}
+            <a class="btn" href="#cash-pick">Изменить подбор</a>
+        </form>
+    </div>
+</section>
