@@ -88,6 +88,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'balance_rebuild' => ['balance-manage', 'App\Balance\Controller\BalanceRebuildController::__invoke'],
         'balance_document_reverse' => ['balance-post', 'App\Balance\Controller\BalanceReversalController::__invoke'],
         'balance_setup' => ['balance-manage', 'App\Balance\Controller\BalanceSetupController::__invoke'],
+        'balance_cash' => ['balance-manage', 'App\Balance\Controller\BalanceCashController::__invoke'],
         'balance_structure_seed' => ['balance-manage', 'App\Balance\Controller\BalanceStructureSeedController::__invoke'],
         'balance_account_target' => ['balance-prepare', 'App\Balance\Controller\BalanceTargetController::__invoke'],
 

@@ -22,6 +22,9 @@
 {% endblock %}
 
 {% block content %}
+{% if balanceStatus|default(null) %}
+    <a class="btn btn-outline-secondary mb-3" href="{{ path('balance_cash', {source: balanceSource}) }}">Баланс · {{ balanceStatus }}</a>
+{% endif %}
 {# Оболочка React-острова страниц одной операции: страница — data-page, данные — /api/cash/transactions
    (assets/react/modules/cash/features/operation). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
 {% set islandProps = props|merge({csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')}) %}

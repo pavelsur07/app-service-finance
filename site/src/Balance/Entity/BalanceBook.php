@@ -31,6 +31,10 @@ class BalanceBook
     #[ORM\Column(type: Types::BOOLEAN, options: ['default' => false])]
     private bool $initialized = false;
 
+    /** @var array<string, mixed>|null */
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
+    private ?array $cashSettings = null;
+
     #[ORM\Column(type: Types::INTEGER, options: ['default' => 0])]
     private int $version = 0;
 

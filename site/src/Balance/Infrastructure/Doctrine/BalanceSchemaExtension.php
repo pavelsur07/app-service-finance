@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Balance\Infrastructure\Doctrine;
 
 use App\Shared\Infrastructure\Doctrine\Schema\SchemaExtension;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
+use Doctrine\DBAL\Types\Types;
 
 /**
  * Баланс: ссылки внутри компании — составными ключами `(company_id, …)`, единственность открытия и сторно.
@@ -17,6 +19,18 @@ final readonly class BalanceSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $sources = $schema->createTable('balance_cash_sources');
+        $sources->addColumn('company_id', Types::GUID);
+        $sources->addColumn('source_id', Types::GUID);
+        $sources->addColumn('document_id', Types::GUID, ['notnull' => false]);
+        $sources->addColumn('fingerprint', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $sources->addColumn('failure', Types::TEXT, ['notnull' => false]);
+        $sources->addColumn('due', Types::DATETIME_IMMUTABLE, ['notnull' => false]);
+        $sources->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'source_id')->create());
+        $sources->addUniqueIndex(['company_id', 'document_id'], 'uniq_cash_balance_post');
+        $sources->addIndex(['due'], 'idx_balance_cash_due', [], ['where' => '(due IS NOT NULL)']);
+        $sources->addForeignKeyConstraint('balance_operations', ['company_id', 'document_id'], ['company_id', 'id'], ['onDelete' => 'RESTRICT'], 'fk_cash_balance_post');
+
         // Маппинг делает из BalanceCategory::$parent простой ключ по parent_id; в БД ключ составной,
         // по компании (нельзя сослаться на статью чужой компании). Заменяем ключ ORM ключом из миграции.
         $articles = $schema->getTable('balance_articles');

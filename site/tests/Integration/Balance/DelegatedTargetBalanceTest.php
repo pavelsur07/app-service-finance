@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Balance;
 
 use App\Balance\Application\BalanceLedgerService;
+use App\Balance\Application\BalancePeriodAction;
+use App\Balance\Application\CashReconciliation;
 use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
 use App\Company\Facade\CompanyFacade;
 use App\Shared\Service\ActiveCompanyService;
@@ -25,6 +28,7 @@ require_once dirname(__DIR__, 3).'/migrations/Version20260914120000.php';
 final class DelegatedTargetBalanceTest extends IntegrationTestCase
 {
     private BalanceLedgerService $sessionLedger;
+    private BalanceAccess $access;
     private BalanceLedgerService $backgroundLedger;
     private string $companyId;
     private string $actorId;
@@ -55,7 +59,8 @@ final class DelegatedTargetBalanceTest extends IntegrationTestCase
         $security->method('getUser')->willReturn($user);
         $activeCompany = $this->createMock(ActiveCompanyService::class);
         $activeCompany->method('getActiveCompany')->willReturn($company);
-        $this->sessionLedger = new BalanceLedgerService($this->connection, new BalanceAccess($security, $companies, $this->connection, $activeCompany));
+        $this->access = new BalanceAccess($security, $companies, $this->connection, $activeCompany);
+        $this->sessionLedger = new BalanceLedgerService($this->connection, $this->access);
 
         // Фон: ни пользователя в сессии, ни активной компании.
         $noUser = $this->createMock(Security::class);
@@ -187,6 +192,128 @@ final class DelegatedTargetBalanceTest extends IntegrationTestCase
     {
         $this->expectException(AccessDeniedException::class);
         $this->backgroundLedger->saveDraft($this->companyId, $this->actorId, 'draft', 'opening', '2025-01-01', 'Основание', []);
+    }
+
+    public function testSameDayReplacementIsOneCheckpointForBackdatingRebuildAndClosing(): void
+    {
+        $this->opening();
+        $receipt = $this->cash(null, 'first', '100');
+        $this->post('stock', 'money', '2025-01-05', '10010000', 'spent');
+        $this->cash($receipt, 'amend', '101');
+        $this->cash(null, 'backdate', '1', '2025-01-04');
+        $this->sessionLedger->rebuildCurrentStates($this->companyId, $this->actorId, 'Сверка');
+        self::assertSame('200', $this->balance('money'));
+        $this->connection->executeStatement('ALTER TABLE balance_books ADD COLUMN IF NOT EXISTS cash_settings JSONB');
+        $period = new BalancePeriodAction($this->connection, $this->access, new LedgerQuery($this->connection), self::getContainer()->get(CashReconciliation::class));
+        self::assertSame(['drafts' => 0], $period($this->companyId, $this->actorId, '2025-01-01', true, 'Проверка'));
+    }
+
+    public function testCorrectSpentReceiptWithoutTransientOverdraft(): void
+    {
+        $this->opening();
+        $receipt = $this->cash(null, 'first', '100');
+        $this->post('stock', 'money', '2025-01-06', '10010000', 'spent');
+        self::assertSame('0', $this->balance('money'));
+        $this->cash($receipt, 'amend', '101');
+        self::assertSame('100', $this->balance('money'));
+        $this->sessionLedger->rebuildCurrentStates($this->companyId, $this->actorId, 'Сверка');
+        self::assertSame('100', $this->balance('money'));
+    }
+
+    public function testCorrectionCannotHideLaterOverdraftOrMoveReceiptPastPayment(): void
+    {
+        $this->opening();
+        $receipt = $this->cash(null, 'first', '100');
+        $this->post('stock', 'money', '2025-01-06', '10010000', 'spent');
+        $this->cash(null, 'late', '100', '2025-01-10');
+        foreach ([['99', '2025-01-05'], ['101', '2025-01-07']] as [$amount, $date]) {
+            try {
+                $this->cash($receipt, 'amend', $amount, $date);
+                self::fail('Intermediate overdraft is forbidden.');
+            } catch (BalanceLedgerException $error) {
+                self::assertStringContainsString('отрицательный остаток', $error->getMessage());
+            }
+            self::assertSame(4, $this->operations());
+            self::assertSame('10000', $this->balance('money'));
+        }
+    }
+
+    public function testCashReplacementAndDeletionAreIdempotentAndUseOriginalReversalDate(): void
+    {
+        $this->opening();
+        $first = $this->cash(null, 'first', '10');
+        self::assertNotNull($first);
+        self::assertSame($first, $this->cash(null, 'first', '10'));
+        $second = $this->cash($first, 'second', '15', '2025-01-08');
+        self::assertNotNull($second);
+        self::assertSame($second, $this->cash($first, 'second', '15', '2025-01-08'));
+        self::assertSame(4, $this->operations());
+        self::assertSame('10001500', $this->balance('money'));
+        self::assertSame('2025-01-05', $this->connection->fetchOne('SELECT operation_date FROM balance_operations WHERE company_id = ? AND original_operation_id = ?', [$this->companyId, $first]));
+        self::assertNull($this->cash($second, 'delete', null));
+        self::assertNull($this->cash($second, 'delete', null));
+        self::assertSame(5, $this->operations());
+        self::assertSame('10000000', $this->balance('money'));
+    }
+
+    public function testCashReplacementCannotLeaveOrphanReversalWhenNewPeriodIsClosed(): void
+    {
+        $this->opening();
+        $first = $this->cash(null, 'first', '10');
+        $this->connection->insert('balance_periods', ['id' => Uuid::uuid7()->toString(), 'company_id' => $this->companyId, 'month' => '2025-02-01', 'is_closed' => 'true',
+            'changed_by' => $this->actorId, 'reason' => 'Закрыт', 'changed_at' => '2025-03-01 00:00:00']);
+        try {
+            $this->cash($first, 'second', '15', '2025-02-01');
+            self::fail('Replacement must fail in a closed period.');
+        } catch (BalanceLedgerException $error) {
+            self::assertStringContainsString('Период закрыт', $error->getMessage());
+        }
+        self::assertSame(2, $this->operations());
+        self::assertSame('10001000', $this->balance('money'));
+    }
+
+    public function testManualReversalOfCashPostingIsForbidden(): void
+    {
+        $this->opening();
+        $first = $this->cash(null, 'first', '10');
+        self::assertNotNull($first);
+        $this->expectException(BalanceLedgerException::class);
+        $this->sessionLedger->reverse($this->companyId, $this->actorId, $first, '2025-01-06', 'Сторно', 'manual');
+    }
+
+    public function testManualDraftCannotReserveCashKey(): void
+    {
+        $this->opening();
+        $this->expectException(BalanceLedgerException::class);
+        $this->sessionLedger->saveDraft($this->companyId, $this->actorId, 'cash:first:post', 'operation', '2025-01-05', 'Ручной документ', []);
+    }
+
+    public function testSameCashKeyCannotChangeAmount(): void
+    {
+        $this->opening();
+        $this->cash(null, 'first', '10');
+        $this->expectException(BalanceLedgerException::class);
+        $this->cash(null, 'first', '15');
+    }
+
+    public function testCashRequiresCurrentOwnerEvenForDeletion(): void
+    {
+        $this->opening();
+        $first = $this->cash(null, 'first', '10');
+        $newOwner = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail(Uuid::uuid7()->toString().'@example.test')->build();
+        $this->em->persist($newOwner);
+        $this->em->flush();
+        $this->connection->update('companies', ['user_id' => $newOwner->getId()], ['id' => $this->companyId]);
+        $this->expectException(AccessDeniedException::class);
+        $this->connection->transactional(fn () => $this->backgroundLedger->replaceCashPosting($this->companyId, $this->actorId, $first, '2025-01-05', 'Отмена', 'delete', []));
+    }
+
+    private function cash(?string $previous, string $key, ?string $amount, string $date = '2025-01-05'): ?string
+    {
+        return $this->connection->transactional(fn () => $this->backgroundLedger->replaceCashPosting($this->companyId, $this->actorId, $previous, $date, 'ДДС', $key, null === $amount ? [] : [
+            ['accountId' => $this->accounts['money'], 'direction' => 'increase', 'amount' => $amount],
+            ['accountId' => $this->accounts['equity'], 'direction' => 'increase', 'amount' => $amount],
+        ]));
     }
 
     private function post(string $account, string $counter, string $date, string $targetMinor, string $key): ?string

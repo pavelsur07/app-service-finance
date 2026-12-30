@@ -5,7 +5,13 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.470 | 2026-12-30 | Cash — импорт выписки 1С, файла, профили и журнал на React (`cash-import-pages`) и JSON API `/api/cash/import/*`; сменившийся в другой вкладке файл — 409. Удалены HTML POST импорта, Twig-страницы `cash/bank1c_import_*`, `cash/file_import_*`, `import_log/index` и `assets/pages/cash_import_preview.js`. Время журнала — московское вместо UTC, маска счёта больше не ломает UTF-8. |
+| 2.476 | 2026-12-30 | Cash — импорт выписки 1С, файла, профили и журнал на React (`cash-import-pages`) и JSON API `/api/cash/import/*`; сменившийся в другой вкладке файл — 409. Удалены HTML POST импорта, Twig-страницы `cash/bank1c_import_*`, `cash/file_import_*`, `import_log/index` и `assets/pages/cash_import_preview.js`. Время журнала — московское вместо UTC, маска счёта больше не ломает UTF-8. |
+| 2.475 | 2026-12-30 | Balance, Cash — изменение даты открытия счёта ставит затронутые источники в очередь. При выпадении одной стороны перевода из периода требуется ручная сверка оставшейся стороны. |
+| 2.474 | 2026-12-30 | Balance, Cash — сверка позднего открытия и валютных переводов с ручным документом, повторы при нехватке средств, проверка пары сторно и замены. CashFacade::sumTurnoversByAccount поддерживает выбор оборотов до открытия счёта. |
+| 2.473 | 2026-12-30 | Balance — сверка по денежным счетам, подтверждение переноса истории и контроль закрытия месяца. |
+| 2.472 | 2026-12-30 | Balance, Cash — настройка правил владельцем, постраничный разбор и ссылки между карточками. |
+| 2.471 | 2026-12-30 | Balance — очередь изменений ДДС и проведение от имени владельца на async_pipeline. |
+| 2.470 | 2026-12-30 | Balance, Cash — настройки владельца, выборка источников ДДС и предварительный расчёт строк без записи. |
 | 2.469 | 2026-12-30 | Cash — платёжный календарь только лентой: действие `approve`, поле `outside` в GET, отмена плана-перевода. Удалены Twig-список и формы (`payment_calendar_new`, `_edit`, `_status`, `_postpone`), `PaymentCalendarPage`, `PaymentCalendarQuery`, `PaymentPlanType`, `UpdatePaymentPlanAction`, `ChangePaymentPlanStatusAction`, `PostponePaymentPlanAction`, `ForecastBalanceService::buildForecast()`. |
 | 2.468 | 2026-12-30 | Cash — «Проверка статей ДДС» на React (страница `review` острова `cash-operations-pages`) и JSON API `/api/cash/category-review`. Удалены HTML POST вердикта, отмены, закрытия, порога и ИИ-перепроверки, Twig-страница и `assets/pages/cash_category_review.js`. |
 | 2.467 | 2026-12-30 | Marketplace и MarketplacePlProjection — штрафы Ozon в отдельной статье ОПиУ, синхронизация с датой начала правила. |

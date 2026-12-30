@@ -1,0 +1,422 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Balance;
+
+use App\Balance\Application\BalanceLedgerService;
+use App\Balance\Application\CashPostingSettings;
+use App\Balance\Entity\BalanceAccessGrant;
+use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Facade\BalanceFacade;
+use App\Balance\Security\BalanceAccess;
+use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Facade\CashFacade;
+use App\Company\Entity\Company;
+use App\Company\Entity\User;
+use App\Company\Facade\CompanyFacade;
+use App\Shared\Service\ActiveCompanyService;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Kernel\IntegrationTestCase;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+
+final class CashPostingSettingsTest extends IntegrationTestCase
+{
+    private Company $company;
+    private string $id;
+    private string $actor;
+    private BalanceLedgerService $ledger;
+    private CashPostingSettings $settings;
+    private CashFacade $cash;
+    /** @var array<string,string> */
+    private array $accounts;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $user = UserBuilder::aUser()->withIndex(61501)->build();
+        $this->company = CompanyBuilder::aCompany()->withIndex(61501)->withOwner($user)->build();
+        $this->em->persist($user);
+        $this->em->persist($this->company);
+        $this->em->flush();
+        $this->id = (string) $this->company->getId();
+        $this->actor = (string) $user->getId();
+        $this->cash = self::getContainer()->get(CashFacade::class);
+        $access = $this->access($user);
+        $balance = self::getContainer()->get(BalanceFacade::class);
+        $this->ledger = new BalanceLedgerService($this->connection, $access);
+        $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
+        $balance->ensureStandardChart($this->id);
+        $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
+        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
+    }
+
+    private function access(User $user): BalanceAccess
+    {
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn($user);
+        $active = $this->createMock(ActiveCompanyService::class);
+        $active->method('getActiveCompany')->willReturn($this->company);
+
+        return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
+    }
+
+    public function testOwnerAndRevisionProtectSettingsAndAudit(): void
+    {
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $other = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        $other->setName('Резерв');
+        $this->em->persist($other);
+        $this->em->flush();
+        $money = 'money:'.$tx->getMoneyAccount()->getId();
+        $bank = $this->accounts['ACC_MAIN_BANK'];
+        $this->settings->save($this->id, $this->actor, 0, [$money => $bank, 'unused' => '']);
+        self::assertSame([$money => $bank], $this->settings->read($this->id)['rules']);
+        foreach ([['money:'.$other->getId() => $bank], ['money:foreign' => $bank], [$money => $this->accounts['ACC_RETAINED']], ['tx:foreign' => $bank], ['category:in:foreign' => $this->accounts['ACC_SHORT_LOANS']], [$money => 'foreign'], []] as $change) {
+            try {
+                $this->settings->save($this->id, $this->actor, 1, $change, [] === $change ? true : null);
+                self::fail('Недопустимое назначение или включение без открытия.');
+            } catch (BalanceLedgerException $e) {
+                self::assertSame(422, $e->statusCode);
+            }
+        }
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='cash_settings'", [$this->id]));
+        try {
+            $this->settings->save($this->id, $this->actor, 0, []);
+            self::fail('Устаревшая ревизия.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+    }
+
+    public function testGrantsDoNotMakeMemberAnOwner(): void
+    {
+        $user = UserBuilder::aUser()->withIndex(61502)->build();
+        $this->em->persist($user);
+        $this->em->persist(CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($user)->build());
+        $this->em->persist(new BalanceAccessGrant($this->id, (string) $user->getId(), true, true));
+        $this->em->flush();
+        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
+        $this->expectException(AccessDeniedException::class);
+        $settings->save($this->id, (string) $user->getId(), 0, []);
+    }
+
+    private function openBook(): void
+    {
+        $id = $this->ledger->saveDraft($this->id, $this->actor, 'initial', 'opening', '2024-01-01', 'Открытие', []);
+        $this->ledger->post($this->id, $this->actor, $id, 1, true);
+    }
+
+    public function testEnableDisableAndPreview(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        self::assertSame($this->actor, $this->settings->read($this->id)['owner']);
+        $this->settings->save($this->id, $this->actor, 1, [], false);
+        self::assertNull($this->settings->read($this->id)['owner']);
+        $choices = $this->settings->choices($this->id);
+        $source = ['id' => 'tx', 'transactionId' => 'tx', 'targetTransactionId' => null, 'issue' => null, 'date' => '2024-01-01', 'inflow' => false, 'currency' => 'RUB', 'amount' => '10.00', 'accountId' => 'a', 'targetId' => 'b', 'counterpartyId' => null, 'parts' => []];
+        $rules = ['money:a' => $this->accounts['ACC_MAIN_BANK'], 'money:b' => $this->accounts['ACC_MAIN_REGISTER']];
+        self::assertSame(['decrease', 'increase'], array_column(CashPostingSettings::preview($source, 'RUB', $rules, $choices), 'direction'));
+        $source['targetId'] = null;
+        $source['parts'] = [['categoryId' => 'p', 'amount' => '6.00'], ['categoryId' => 'q', 'amount' => '4.00']];
+        $rules['category:out:p'] = $this->accounts['ACC_AP_SUPPLIERS'];
+        $rules['category:out:q'] = $this->accounts['ACC_SHORT_LOANS'];
+        self::assertCount(3, CashPostingSettings::preview($source, 'RUB', $rules, $choices));
+        foreach ([['issue' => 'Неоднозначно'], ['currency' => 'EUR'], ['accountId' => 'unknown']] as $invalid) {
+            try {
+                CashPostingSettings::preview($invalid + $source, 'RUB', $rules, $choices);
+                self::fail('Ожидался отказ.');
+            } catch (BalanceLedgerException $e) {
+                self::assertSame(422, $e->statusCode);
+            }
+        }
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+    }
+
+    public function testOutboxFollowsCommitAndProcessingIsIdempotent(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $id = (string) $tx->getId();
+        $row = fn () => $this->connection->fetchAssociative('SELECT * FROM balance_cash_sources WHERE company_id=? AND source_id=?', [$this->id, $id]) ?: throw new \LogicException('Отсутствует задание ДДС.');
+        self::assertNotNull($row()['due']);
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['failure']);
+        $source = $this->cash->balanceSources($this->id, '2024-01-01', '2024-12-31', $id)[0];
+        $this->settings->save($this->id, $this->actor, 1, [
+            'money:'.$source['accountId'] => $this->accounts['ACC_MAIN_BANK'],
+            CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_SHORT_LOANS'],
+        ], null, $id);
+        $processor($this->id, $id);
+        $first = $row()['document_id'];
+        self::assertNotNull($first);
+        $processor($this->id, $id);
+        self::assertSame($first, $row()['document_id']);
+        $this->connection->beginTransaction();
+        $this->connection->update('cash_transaction', ['amount' => '101.00'], ['company_id' => $this->id, 'id' => $id]);
+        self::assertNotNull($row()['due']);
+        $this->connection->rollBack();
+        self::assertNull($row()['due']);
+        $this->connection->update('cash_transaction', ['amount' => '201.00'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNotSame($first, $row()['document_id']);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2099-01-01'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        self::assertNull($row()['fingerprint']);
+        self::assertStringStartsWith('2099-01-01', (string) $row()['due']);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2024-01-15'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['document_id']);
+        self::assertNotNull($row()['fingerprint']);
+        $account = ['company_id' => $this->id, 'id' => $source['accountId']];
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-01-10'], $account);
+        $this->connection->update('cash_transaction', ['occurred_at' => '2024-01-05'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-01-01'], $account);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['document_id']);
+        $this->connection->update('cash_transaction', ['deleted_at' => '2024-01-20'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        self::assertNull($row()['document_id']);
+        self::assertSame(9, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+    }
+
+    public function testLossOfOwnershipStopsAutomation(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        $newOwner = UserBuilder::aUser()->withIndex(61503)->build();
+        $this->em->persist($newOwner);
+        $this->company->setUser($newOwner);
+        $this->em->flush();
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $this->actor);
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND changes->>'reason'='access_revoked'", [$this->id]));
+        self::assertNull($this->settings->read($this->id)['owner']);
+    }
+
+    public function testHistoryPreviewStalenessRepeatAndClose(): void
+    {
+        $this->openBook();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->withOccurredAt(new \DateTimeImmutable('2024-01-01'))->build();
+        $this->em->persist($tx->getMoneyAccount());
+        $this->em->persist($tx);
+        $this->em->flush();
+        $id = (string) $tx->getId();
+        $source = $this->cash->balanceSources($this->id, '2024-01-01', '2024-01-01', $id)[0];
+        $this->settings->save($this->id, $this->actor, 0, [
+            'money:'.$source['accountId'] => $this->accounts['ACC_MAIN_BANK'],
+            CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_SHORT_LOANS'],
+        ], true, $id);
+        $query = self::getContainer()->get(\App\Balance\Infrastructure\Query\LedgerQuery::class);
+        $history = new \App\Balance\Application\CashReconciliation($this->connection, $this->access($this->company->getUser() ?? throw new \LogicException()), $this->settings, $query, $this->cash);
+        $before = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $before['missing']);
+        self::assertFalse($before['matched']);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_cash_sources WHERE company_id=?', [$this->id]));
+        $this->connection->update('cash_transaction', ['amount' => '15.12'], ['company_id' => $this->id, 'id' => $id]);
+        try {
+            $history->apply($this->id, $this->actor, '2024-01-31', $before['digest']);
+            self::fail('Сумма изменилась.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        $access = $this->access($this->company->getUser() ?? throw new \LogicException());
+        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $query, $history);
+        try {
+            $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
+            self::fail('Не все платежи проведены.');
+        } catch (BalanceLedgerException $e) {
+            self::assertStringContainsString('ДДС', $e->getMessage());
+        }
+        $preview = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $history->apply($this->id, $this->actor, '2024-01-31', $preview['digest']));
+        $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $id);
+        $after = $history->report($this->id, '2024-01-31');
+        self::assertTrue($after['matched']);
+        self::assertSame(0, $after['missing']);
+        self::assertSame(0, $history->apply($this->id, $this->actor, '2024-01-31', $after['digest']));
+        $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
+        $this->connection->update('cash_transaction', ['deleted_at' => '2024-02-01'], ['company_id' => $this->id, 'id' => $id]);
+        $processor($this->id, $id);
+        $failed = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $failed['missing']);
+        self::assertStringContainsString('Период закрыт', $failed['issues'][$id]);
+        self::assertSame([], $failed['ready']);
+        $period($this->id, $this->actor, '2024-01-01', false, 'Разрешено исправление');
+        $retry = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $history->apply($this->id, $this->actor, '2024-01-31', $retry['digest']));
+        $processor($this->id, $id);
+        self::assertTrue($history->report($this->id, '2024-01-31')['matched']);
+    }
+
+    public function testPilotTransferProducesOneDocumentAndReconcilesBothAccounts(): void
+    {
+        $bank = $this->accounts['ACC_MAIN_BANK'];
+        $cash = $this->accounts['ACC_MAIN_REGISTER'];
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('25.12')->asTransfer();
+        $out = $builder->build();
+        $in = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('25.12')->asTransfer()->withDirection(CashDirection::INFLOW)->build();
+        $out->getMoneyAccount()->setOpeningBalance('100.00');
+        $in->getMoneyAccount()->setName('Вторая касса');
+        $this->em->persist($out->getMoneyAccount());
+        $this->em->persist($in->getMoneyAccount());
+        $this->em->flush();
+        $initial = $this->ledger->saveDraft($this->id, $this->actor, 'initial', 'opening', '2024-01-01', 'Открытие', [
+            ['accountId' => $bank, 'direction' => 'increase', 'amount' => '100'],
+            ['accountId' => $this->accounts['ACC_CONTRIBUTED'], 'direction' => 'increase', 'amount' => '100'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $initial, 1);
+        $this->settings->save($this->id, $this->actor, 0, [
+            'money:'.$out->getMoneyAccount()->getId() => $bank,
+            'money:'.$in->getMoneyAccount()->getId() => $cash,
+        ], true);
+        $transfer = new \App\Cash\Entity\Transfer\CashTransfer(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company, $out, $in, 'pilot');
+        foreach ([$out, $in, $transfer] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $this->connection->executeStatement("UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP - interval '1 second' WHERE company_id=?", [$this->id]);
+        $bus = $this->createMock(\Symfony\Component\Messenger\MessageBusInterface::class);
+        $jobs = [];
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$jobs): \Symfony\Component\Messenger\Envelope {
+            $jobs[] = $message;
+
+            return new \Symfony\Component\Messenger\Envelope($message);
+        });
+        $worker = new \Symfony\Component\Messenger\Worker(['async_pipeline' => $this->createMock(\Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface::class)], $bus);
+        self::assertFalse($this->connection->isTransactionActive());
+        $dispatch = new \App\Balance\EventListener\DispatchCashPostings($this->connection, $bus, new \Psr\Log\NullLogger());
+        $dispatch(new \Symfony\Component\Messenger\Event\WorkerRunningEvent($worker, true));
+        self::assertNotEmpty($jobs);
+        $handler = self::getContainer()->get(\App\Balance\MessageHandler\PostCashMessageHandler::class);
+        foreach ($jobs as $job) {
+            self::assertInstanceOf(\App\Balance\Message\PostCashMessage::class, $job);
+            $handler($job);
+            $handler($job);
+        }
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertTrue($report['matched']);
+        self::assertSame(1, $report['total']);
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$this->id]));
+        self::assertEqualsCanonicalizing(['74.88', '25.12'], array_column($report['accounts'], 'actual'));
+        $this->connection->update('money_account', ['opening_balance_date' => '2024-02-01'], ['company_id' => $this->id, 'id' => $in->getMoneyAccount()->getId()]);
+        $where = ['company_id' => $this->id, 'source_id' => $transfer->getId()];
+        self::assertNotNull($this->connection->fetchOne('SELECT due FROM balance_cash_sources WHERE company_id=? AND source_id=?', array_values($where)));
+        $this->connection->update('balance_cash_sources', ['failure' => 'Период закрыт', 'due' => null], $where);
+        $retry = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertSame([$transfer->getId()], $retry['ready']);
+        $this->connection->update('balance_cash_sources', ['due' => '2024-01-31'], $where);
+        $handler(new \App\Balance\Message\PostCashMessage($this->id, (string) $transfer->getId()));
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertSame('100.00', $report['accounts'][0]['actual']);
+        self::assertFalse($report['matched']);
+        self::assertStringContainsString('Перевод ДДС', $report['issues'][$transfer->getId()]);
+    }
+
+    public function testUnmappedBalanceMoneyCannotPassReconciliation(): void
+    {
+        $id = $this->ledger->saveDraft($this->id, $this->actor, 'opening', 'opening', '2024-01-01', 'Остатки', [
+            ['accountId' => $this->accounts['ACC_MAIN_REGISTER'], 'direction' => 'increase', 'amount' => '10'],
+            ['accountId' => $this->accounts['ACC_CONTRIBUTED'], 'direction' => 'increase', 'amount' => '10'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $id, 1);
+        $report = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)->report($this->id, '2024-01-31');
+        self::assertFalse($report['matched']);
+        self::assertFalse($report['openingOk']);
+        self::assertSame('10.00', $report['accounts'][0]['initial']);
+    }
+
+    public function testLaterOpeningAndForeignAccountDoNotPreventReconciliation(): void
+    {
+        $this->openBook();
+        $account = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        $account->setOpeningBalanceDate(new \DateTimeImmutable('2024-06-01'))->setOpeningBalance('100.00');
+        $fx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withCurrency('USD')->build();
+        $fx->getMoneyAccount()->setName('Валютный')->setCurrency('USD');
+        foreach ([$account, $fx->getMoneyAccount(), $fx] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $this->settings->save($this->id, $this->actor, 0, ['money:'.$account->getId() => $this->accounts['ACC_MAIN_BANK']], true);
+        $history = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class);
+        $first = $history->report($this->id, '2024-01-31');
+        self::assertTrue($first['matched']);
+        self::assertSame(1, $first['outside']);
+        $beforeOpeningEntry = $history->report($this->id, '2024-06-01');
+        self::assertFalse($beforeOpeningEntry['matched']);
+        $doc = $this->ledger->saveDraft($this->id, $this->actor, 'later', 'operation', '2024-06-01', 'Ввод ДДС '.$account->getId(), [
+            ['accountId' => $this->accounts['ACC_MAIN_BANK'], 'direction' => 'increase', 'amount' => '100'],
+            ['accountId' => $this->accounts['ACC_CONTRIBUTED'], 'direction' => 'increase', 'amount' => '100'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $doc, 1);
+        $later = $history->report($this->id, '2024-06-01');
+        self::assertTrue($later['matched']);
+        self::assertFalse($later['manual']);
+    }
+
+    public function testFundingReceiptRetriesEarlierFailedOutflow(): void
+    {
+        $this->openBook();
+        $this->settings->save($this->id, $this->actor, 0, [], true);
+        $in = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withDirection(CashDirection::INFLOW)->build();
+        $out = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($in->getMoneyAccount())->withOccurredAt(new \DateTimeImmutable('2024-01-16'))->build();
+        foreach ([$in->getMoneyAccount(), $in, $out] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $this->settings->save($this->id, $this->actor, 1, ['money:'.$in->getMoneyAccount()->getId() => $this->accounts['ACC_MAIN_BANK']]);
+        foreach ($this->cash->balanceSources($this->id, '2024-01-01', '2024-01-31') as $i => $source) {
+            $this->settings->save($this->id, $this->actor, $i + 2, [CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_SHORT_LOANS']], null, $source['id']);
+        }
+        $process = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $process($this->id, (string) $out->getId());
+        $process($this->id, (string) $in->getId());
+        $process($this->id, (string) $out->getId());
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(document_id) FROM balance_cash_sources WHERE company_id=?', [$this->id]));
+    }
+
+    public function testExchangeNeedsExplicitMatchingPostedBookSide(): void
+    {
+        $this->openBook();
+        $out = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withCurrency('USD')->withAmount('10')->asTransfer()->build();
+        $out->getMoneyAccount()->setCurrency('USD')->setName('Валютный');
+        $in = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('900')->asTransfer()->withDirection(CashDirection::INFLOW)->build();
+        $transfer = new \App\Cash\Entity\Transfer\CashTransfer(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company, $out, $in, 'fx', '90', 'USD', 'RUB', $out->getOccurredAt(), \App\Cash\Entity\Transfer\CashTransfer::RATE_SOURCE_MANUAL_EFFECTIVE);
+        foreach ([$out->getMoneyAccount(), $in->getMoneyAccount(), $out, $in, $transfer] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $this->settings->save($this->id, $this->actor, 0, ['money:'.$in->getMoneyAccount()->getId() => $this->accounts['ACC_MAIN_BANK']], true);
+        $history = self::getContainer()->get(\App\Balance\Application\CashReconciliation::class);
+        $before = $history->report($this->id, '2024-01-31');
+        self::assertSame(1, $before['missing']);
+        self::assertSame([], $before['ready']);
+        self::assertStringContainsString('Обмен ДДС '.$transfer->getId(), $before['issues'][$transfer->getId()]);
+        $doc = $this->ledger->saveDraft($this->id, $this->actor, 'exchange', 'operation', '2024-01-15', 'Обмен ДДС '.$transfer->getId(), [
+            ['accountId' => $this->accounts['ACC_MAIN_BANK'], 'direction' => 'increase', 'amount' => '900'],
+            ['accountId' => $this->accounts['ACC_AP_OTHER'], 'direction' => 'increase', 'amount' => '900'],
+        ]);
+        $this->ledger->post($this->id, $this->actor, $doc, 1);
+        $after = $history->report($this->id, '2024-01-31');
+        self::assertSame(0, $after['missing']);
+        self::assertTrue($after['matched']);
+        self::assertFalse($after['manual']);
+    }
+}
