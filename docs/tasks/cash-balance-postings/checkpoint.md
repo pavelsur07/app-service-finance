@@ -1,0 +1,24 @@
+## Current checkpoint
+**Phase** Stage 1, 1.1 завершён, 1.2 ожидает решения.
+**Status** stopped, AGENTS.md §3.4.1.
+**Stage base commit** 04edeee183ec43472dd9da55608dbce0fe73ebf7
+
+### Completed
+- Подготовлены план и расчёт строк по явно выбранным счетам, без записи и подключения к журналу.
+- CashTransactionsChanged передаёт только компанию после записи. Для финансовых последствий нужен outbox внутри транзакции.
+- Для денежных остатков использовать CashFacade::getClosingBalancesUpToDate, для прав проверить BalanceAccess::lockForDelegatedMutation.
+
+### Checks and baseline
+- Docker site-php-cli, PHP 8.4.27. PHPUnit tests/Unit/Balance tests/Unit/Cash до правок 638/638. CashPostingLinesTest без реализации 3 errors и 3 failures. После реализации 644/644, 1887 проверок. PHPStan и PHP CS Fixer по двум файлам без замечаний.
+
+### Review status
+- Самопроверка 1.1, открытых замечаний нет. Stage и внешнее ревью впереди.
+
+### Exact next action
+Уточнить субъекта полномочий для импорта и допустимость общих правил для платежей, связанных с ОПиУ или долгом. Это определяет поля настроек, источник автора, проверку прав и условия допуска к автопроведению. После решения начать с тестов 1.2.
+
+### Files to inspect first on resume
+- site/src/Balance/Security/BalanceAccess.php
+- site/src/Balance/Application/BalanceLedgerService.php
+- site/src/Cash/Facade/CashFacade.php
+- site/src/Cash/Domain/Event/CashTransactionsChanged.php
