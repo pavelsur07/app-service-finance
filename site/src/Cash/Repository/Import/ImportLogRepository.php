@@ -44,18 +44,19 @@ class ImportLogRepository extends ServiceEntityRepository
         $qb = $this->createQueryBuilder('l')
             ->andWhere('l.company = :company')
             ->setParameter('company', $company)
-            ->orderBy('l.startedAt', \SortDirection::Descending);
+            ->orderBy('l.startedAt', \SortDirection::Descending)
+            ->addOrderBy('l.id', \SortDirection::Descending);
 
         if (!empty($filters['source'])) {
             $qb->andWhere('l.source = :source')->setParameter('source', $filters['source']);
         }
         if (!empty($filters['dateFrom'])) {
             $qb->andWhere('l.startedAt >= :dateFrom')
-                ->setParameter('dateFrom', new \DateTimeImmutable($filters['dateFrom'].' 00:00:00'));
+                ->setParameter('dateFrom', self::utc($filters['dateFrom'].' 00:00:00'));
         }
         if (!empty($filters['dateTo'])) {
             $qb->andWhere('l.startedAt <= :dateTo')
-                ->setParameter('dateTo', new \DateTimeImmutable($filters['dateTo'].' 23:59:59'));
+                ->setParameter('dateTo', self::utc($filters['dateTo'].' 23:59:59'));
         }
 
         $pager = new Pagerfanta(new QueryAdapter($qb));
@@ -64,5 +65,11 @@ class ImportLogRepository extends ServiceEntityRepository
         $pager->setCurrentPage($page);
 
         return $pager;
+    }
+
+    /** Время журнала хранится в UTC (`ImportLogger`), а день в фильтре — московский. */
+    private static function utc(string $local): \DateTimeImmutable
+    {
+        return (new \DateTimeImmutable($local))->setTimezone(new \DateTimeZone('UTC'));
     }
 }

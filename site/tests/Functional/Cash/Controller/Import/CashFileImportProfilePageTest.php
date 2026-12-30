@@ -7,13 +7,16 @@ namespace App\Tests\Functional\Cash\Controller\Import;
 use App\Cash\Entity\Import\CashFileImportProfile;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 
-/** Smoke-тест списка профилей импорта: рендер своей компании и кнопка удаления через диалог подтверждения. */
+/** Список профилей импорта: только своя компания; страница — оболочка острова. */
 final class CashFileImportProfilePageTest extends WebTestCaseBase
 {
-    public function testIndexListsOwnProfilesWithConfirmTrigger(): void
+    use CashImportApi;
+
+    public function testListContainsOnlyOwnProfiles(): void
     {
         $client = static::createClient();
         $owner = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('import-profiles-owner@example.test')->withRoles(['ROLE_COMPANY_OWNER'])->build();
@@ -30,15 +33,13 @@ final class CashFileImportProfilePageTest extends WebTestCaseBase
 
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', (string) $company->getId());
-        $crawler = $client->request('GET', '/cash/import/file/profiles');
+        $list = $this->ok($client, 'GET', '/api/cash/import/profiles');
+        self::assertSame(['Выписка Сбера'], array_column($list['items'], 'name'));
+        self::assertSame(1, $list['total']);
 
+        $crawler = $client->request('GET', '/cash/import/file/profiles');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('table', 'Выписка Сбера');
-        self::assertSelectorTextNotContains('table', 'Чужой профиль');
-        self::assertCount(1, $crawler->filter('#import-profile-confirm[data-confirm-modal]'));
-        $trigger = $crawler->filter(sprintf('[data-confirm-action="/cash/import/file/profiles/%s/delete"]', $own->getId()));
-        self::assertCount(1, $trigger);
-        self::assertSame('Удалить профиль?', $trigger->attr('data-confirm-title'));
-        self::assertNotSame('', (string) $trigger->attr('data-confirm-token'));
+        self::assertSame('profiles', $crawler->filter('[data-island="cash-import-pages"]')->attr('data-page'));
+        self::assertStringNotContainsString('Чужой профиль', (string) $client->getResponse()->getContent());
     }
 }

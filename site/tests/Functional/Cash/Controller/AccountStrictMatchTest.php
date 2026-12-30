@@ -7,7 +7,11 @@ namespace App\Tests\Functional\Cash\Controller;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Company\Entity\Company;
+use App\Company\Entity\FinancialResponsibilityCenter;
+use App\Company\Entity\FinancialResponsibilityCenterProject;
+use App\Company\Entity\ProjectDirection;
 use App\Company\Entity\User;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -16,21 +20,23 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class AccountStrictMatchTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
     private const STATEMENT_ACCOUNT = '40802810426140004223';
     private const FIXTURE_NAME = 'Выписка_40802810426140004223_01.05.2026–31.05.2026.txt';
 
     public function testFixtureAutomaticallySelectsAccountWithoutFormField(): void
     {
-        [$client, , $account] = $this->createContext(self::STATEMENT_ACCOUNT);
+        [$client, $company, $account] = $this->createContext(self::STATEMENT_ACCOUNT);
+        $em = $this->em();
+        $project = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Общий', ProjectDirection::CODE_GENERAL);
+        $center = new FinancialResponsibilityCenter((string) $company->getId(), FinancialResponsibilityCenter::CODE_GENERAL, FinancialResponsibilityCenter::NAME_GENERAL);
+        foreach ([$project, $center, new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center)] as $entity) {
+            $em->persist($entity);
+        }
+        $em->flush();
 
-        $crawler = $client->request('GET', '/cash/import/bank1c');
-
-        self::assertResponseIsSuccessful();
-        self::assertCount(0, $crawler->filter('#money_account_id'));
-
-        $this->uploadFile($client, $this->fixturePath(), self::FIXTURE_NAME);
-
-        self::assertResponseRedirects('/cash/import/bank1c/preview', 303);
+        self::assertNull($this->uploadFile($client, $this->fixturePath(), self::FIXTURE_NAME));
 
         $state = $client->getRequest()->getSession()->get('bank1c_import');
         self::assertIsArray($state);
@@ -38,9 +44,24 @@ final class AccountStrictMatchTest extends WebTestCaseBase
         self::assertSame(self::STATEMENT_ACCOUNT, $state['statement_account']);
         self::assertCount(3, $state['preview']);
 
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Основной счёт', (string) $client->getResponse()->getContent());
+        $preview = $this->ok($client, 'GET', '/api/cash/import/bank1c/preview');
+        self::assertSame(['Основной счёт', self::STATEMENT_ACCOUNT, 3, 3], [$preview['account_name'], $preview['account_number'], $preview['total'], count($preview['items'])]);
+
+        // Повтор записи той же выписки ничего не создаёт; ключ чужого предпросмотра не принимается.
+        $commit = ['preview_id' => $preview['preview_id'], 'overwrite_duplicates' => false];
+        $this->fails($client, 409, 'cash_import_changed', 'POST', '/api/cash/import/bank1c/commit', ['preview_id' => 'other'] + $commit);
+        $first = $this->ok($client, 'POST', '/api/cash/import/bank1c/commit', $commit);
+        self::assertSame([3, 0, 0], [$first['created'], $first['duplicates'], $first['errors']]);
+        self::assertNotNull($first['min_date']);
+        $this->fails($client, 409, 'cash_import_lost', 'POST', '/api/cash/import/bank1c/commit', $commit);
+        self::assertNull($this->uploadFile($client, $this->fixturePath(), self::FIXTURE_NAME));
+        $again = $this->ok($client, 'GET', '/api/cash/import/bank1c/preview')['preview_id'];
+        $second = $this->ok($client, 'POST', '/api/cash/import/bank1c/commit', ['preview_id' => $again] + $commit);
+        self::assertSame([0, 3, 0], [$second['created'], $second['duplicates'], $second['errors']]);
+
+        $logs = $this->ok($client, 'GET', '/api/cash/import/logs?source=bank1c&date_from=&date_to=');
+        self::assertEqualsCanonicalizing([$second['import_log_id'], $first['import_log_id']], array_column($logs['items'], 'id'));
+        self::assertSame(0, $this->ok($client, 'GET', '/api/cash/import/logs?source=cash:file')['total']);
     }
 
     public function testPreviewStopsWhenStatementAccountIsMissing(): void
@@ -55,15 +76,8 @@ final class AccountStrictMatchTest extends WebTestCaseBase
 TXT);
 
         try {
-            $this->uploadFile($client, $tmpFile, 'statement.txt');
-
-            self::assertResponseRedirects('/cash/import/bank1c', 303);
-            $session = $client->getRequest()->getSession();
-            self::assertFalse($session->has('bank1c_import'));
-            self::assertStringContainsString(
-                'В выписке не указан расчётный счёт',
-                $session->getFlashBag()->peek('danger')[0] ?? '',
-            );
+            self::assertSame('В выписке не указан расчётный счёт.', $this->uploadFile($client, $tmpFile, 'statement.txt'));
+            self::assertFalse($client->getRequest()->getSession()->has('bank1c_import'));
         } finally {
             @unlink($tmpFile);
         }
@@ -98,15 +112,8 @@ TXT);
         self::assertFalse($inactiveAccount->isActive());
         self::assertNotSame($company->getId(), $foreignCompany->getId());
 
-        $this->uploadFile($client, $this->fixturePath(), self::FIXTURE_NAME);
-
-        self::assertResponseRedirects('/cash/import/bank1c', 303);
-        $session = $client->getRequest()->getSession();
-        self::assertFalse($session->has('bank1c_import'));
-        self::assertStringContainsString(
-            'Для выписки не найден активный счёт',
-            $session->getFlashBag()->peek('danger')[0] ?? '',
-        );
+        self::assertStringContainsString('Для выписки не найден активный счёт', (string) $this->uploadFile($client, $this->fixturePath(), self::FIXTURE_NAME));
+        self::assertFalse($client->getRequest()->getSession()->has('bank1c_import'));
     }
 
     public function testPreviewWorksWithUtf8EncodedFile(): void
@@ -135,9 +142,7 @@ TXT);
 TXT);
 
         try {
-            $this->uploadFile($client, $tmpFile, 'statement_utf8.txt');
-
-            self::assertResponseRedirects('/cash/import/bank1c/preview', 303);
+            self::assertNull($this->uploadFile($client, $tmpFile, 'statement_utf8.txt'));
             $state = $client->getRequest()->getSession()->get('bank1c_import');
             self::assertIsArray($state);
             self::assertSame($account->getId(), $state['account_id']);
@@ -181,13 +186,9 @@ TXT);
         return [$client, $company, $account];
     }
 
-    private function uploadFile(KernelBrowser $client, string $path, string $name): void
+    private function uploadFile(KernelBrowser $client, string $path, string $name): ?string
     {
-        $client->request('POST', '/cash/import/bank1c/preview/upload', [
-            '_token' => $this->csrfToken($client, 'bank1c_import_upload'),
-        ], [
-            'import_file' => new UploadedFile($path, $name, 'text/plain', null, true),
-        ]);
+        return $this->uploadImport($client, '/api/cash/import/bank1c', new UploadedFile($path, $name, 'text/plain', null, true))['message'] ?? null;
     }
 
     private function temporaryStatement(string $content): string

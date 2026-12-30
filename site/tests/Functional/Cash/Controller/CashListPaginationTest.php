@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Cash\Controller;
 
 use App\Cash\Entity\Accounts\MoneyFund;
-use App\Cash\Entity\Import\CashFileImportProfile;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -20,7 +19,6 @@ final class CashListPaginationTest extends WebTestCaseBase
     {
         yield 'accounts' => ['/accounts/', 'a[href*="/accounts/"][href*="/edit"]', 'account'];
         yield 'funds' => ['/finance/funds', 'a[href*="/movement"]', 'fund'];
-        yield 'profiles' => ['/cash/import/file/profiles', 'a[href*="/profiles/"][href*="/edit"]', 'profile'];
     }
 
     #[DataProvider('lists')]
@@ -75,7 +73,6 @@ final class CashListPaginationTest extends WebTestCaseBase
         $mutation = match ($kind) {
             'account' => '/accounts/new',
             'fund' => '/finance/funds/new',
-            'profile' => '/cash/import/file/profiles/new',
             default => throw new \LogicException('Unknown list fixture.'),
         };
         $client->request('POST', $mutation);
@@ -98,7 +95,6 @@ final class CashListPaginationTest extends WebTestCaseBase
                 $entity = match ($kind) {
                     'account' => MoneyAccountBuilder::aMoneyAccount()->withId($id)->forCompany($owner)->withName(sprintf('Account %03d', $i))->build(),
                     'fund' => new MoneyFund($id, $owner, sprintf('Fund %03d', $i), 'RUB'),
-                    'profile' => new CashFileImportProfile($id, $owner, 'Profile'),
                     default => throw new \LogicException('Unknown list fixture.'),
                 };
                 $this->em()->persist($entity);

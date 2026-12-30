@@ -41,7 +41,7 @@ final class CashAssignmentPageTest extends WebTestCaseBase
         self::assertNotContains((string) $foreign->categories['ads']->getId(), array_column($props['categories'], 'id'));
     }
 
-    public function testImportLogLeadsToItsOperations(): void
+    public function testImportLogListsOnlyOwnImports(): void
     {
         $client = static::createClient();
         $own = $this->statement(9404);
@@ -50,10 +50,12 @@ final class CashAssignmentPageTest extends WebTestCaseBase
         $foreign->import();
         $this->login($client, $own);
 
-        $crawler = $client->request('GET', '/import-logs');
+        $client->request('GET', '/api/cash/import/logs');
 
         self::assertResponseIsSuccessful();
-        self::assertSame(['/finance/cash-transactions/assign?importId='.$own->importId], $crawler->filter('a[href*="importId="]')->each(static fn ($link): string => (string) $link->attr('href')));
+        $logs = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($logs);
+        self::assertSame([$own->importId], array_column($logs['items'], 'id'));
     }
 
     public function testRecentCategoriesComeFromOwnConfirmedBatches(): void

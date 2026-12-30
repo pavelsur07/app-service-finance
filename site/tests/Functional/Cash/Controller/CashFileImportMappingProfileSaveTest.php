@@ -8,10 +8,13 @@ use App\Cash\Entity\Import\CashFileImportProfile;
 use App\Cash\Repository\Import\CashFileImportProfileRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 
 final class CashFileImportMappingProfileSaveTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
     /**
      * Регрессия для бага из прод-профилей ИП Лазаревой «Базовый»/«Базовый - 1»:
      * пользователь корректно выбрал раздельные колонки Приход/Расход, но поле
@@ -33,29 +36,17 @@ final class CashFileImportMappingProfileSaveTest extends WebTestCaseBase
 
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $account = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
-        $em->persist($account);
-        $em->flush();
-        $this->setClientSessionValue($client, 'cash_file_import', ['company_id' => $company->getId(), 'account_id' => $account->getId()]);
-
-        $token = $this->csrfToken($client, 'cash_file_import_mapping');
-
-        $client->request('POST', '/cash/import/file/mapping/profile/save', [
-            '_token' => $token,
-            'profile_name' => 'Базовый',
-            'date_column' => 'Дата операции',
-            // Пользователь этот select не трогал — в нём осталось значение
-            // от предыдущего рендера страницы (например, после "Применить профиль").
-            'amount_column' => 'Дата операции',
+        $this->ok($client, 'POST', '/api/cash/import/profiles', ['name' => 'Базовый', 'mapping' => [
+            'date' => 'Дата операции',
+            // Пользователь это поле не трогал — в нём осталось значение от применённого профиля.
+            'amount' => 'Дата операции',
             // Пользователь ЯВНО и корректно выбрал раздельные колонки:
-            'inflow_column' => 'Приход',
-            'outflow_column' => 'Расход',
-            'counterparty_column' => 'Контрагент',
-            'description_column' => 'Назначение платежа',
-            'doc_number_column' => 'Номер документа',
-        ]);
-
-        self::assertResponseRedirects('/cash/import/file/mapping');
+            'inflow' => 'Приход',
+            'outflow' => 'Расход',
+            'counterparty' => 'Контрагент',
+            'description' => 'Назначение платежа',
+            'doc_number' => 'Номер документа',
+        ]]);
 
         /** @var CashFileImportProfileRepository $repository */
         $repository = static::getContainer()->get(CashFileImportProfileRepository::class);
