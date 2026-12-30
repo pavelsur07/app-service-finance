@@ -20,7 +20,8 @@ final readonly class CashReconciliation
     {
     }
 
-    /** @return array{digest:string,matched:bool,openingOk:bool,manual:bool,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string} */
+    /** @phpstan-impure
+     * @return array{digest:string,matched:bool,openingOk:bool,manual:bool,outside:int,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string} */
     public function report(string $companyId, string $date): array
     {
         $to = LedgerAmount::date($date);
@@ -29,19 +30,36 @@ final readonly class CashReconciliation
             throw new BalanceLedgerException('Для сверки выберите дату от начала учета до сегодняшнего дня.');
         }
         $from = LedgerAmount::date($book['start_date']);
-        $currency = $book['currency'];
+        $currency = (string) $book['currency'];
         $settings = $this->settings->read($companyId);
         $choices = $this->settings->choices($companyId);
         $statement = $this->query->statement($companyId, $book['start_date'], $date);
         $ledger = array_column($statement['accounts'], null, 'id');
         $opening = $this->cash->getReportOpeningBalances($companyId, $from, $currency);
         $turnovers = $this->cash->sumTurnoversByAccount($companyId, array_column($opening, 'accountId'), $from, $to);
+        $early = $this->cash->sumTurnoversByAccount($companyId, array_column($opening, 'accountId'), $from, $to, true);
+        $accountsById = array_column($this->cash->listMoneyAccounts($companyId, false, $currency), null, 'id');
         $openingOk = $matched = true;
+        $references = [];
         $accounts = $mapped = [];
         foreach ($opening as $row) {
             $id = $settings['rules']['money:'.$row->accountId] ?? '';
+            $opened = $accountsById[$row->accountId]->openingBalanceDate->format('Y-m-d');
+            if ($opened > $date) {
+                continue;
+            }
+            $atStart = $opened > $book['start_date'] ? '0.00' : $row->openingBalance;
+            $reference = null;
+            if ($opened > $book['start_date'] && 0 !== bccomp($row->openingBalance, '0', 2)) {
+                $reference = 'Ввод ДДС '.$row->accountId;
+                $references[$reference] = [$id, $opened, $row->openingBalance];
+            }
             $turnover = $turnovers[$row->accountId] ?? ['inflow' => '0', 'outflow' => '0'];
             $expected = bcadd($row->openingBalance, bcsub($turnover['inflow'], $turnover['outflow'], 2), 2);
+            if (isset($early[$row->accountId])) {
+                $ignore = $early[$row->accountId];
+                $expected = bcsub($expected, bcsub($ignore['inflow'], $ignore['outflow'], 2), 2);
+            }
             $actual = $initial = $difference = null;
             if (isset($choices['money'][$id], $ledger[$id])) {
                 $mapped[] = $id;
@@ -49,9 +67,9 @@ final readonly class CashReconciliation
                 $actual = LedgerAmount::decimal($ledger[$id]['closing'], $currency);
                 $difference = bcsub($actual, $expected, 2);
             }
-            $openingOk = $openingOk && null !== $initial && 0 === bccomp($initial, $row->openingBalance, 2);
+            $openingOk = $openingOk && null !== $initial && 0 === bccomp($initial, $atStart, 2);
             $matched = $matched && null !== $difference && 0 === bccomp($difference, '0', 2);
-            $accounts[] = ['name' => $row->accountName, 'opening' => $row->openingBalance] + compact('initial', 'expected', 'actual', 'difference');
+            $accounts[] = ['name' => $row->accountName, 'opening' => $atStart, 'reference' => $reference, 'opened' => $opened, 'entry' => $row->openingBalance] + compact('initial', 'expected', 'actual', 'difference');
         }
         $articles = array_column($this->query->articles($companyId), 'code', 'id');
         foreach ($ledger as $id => $account) {
@@ -68,17 +86,20 @@ final readonly class CashReconciliation
                 'initial' => LedgerAmount::decimal($account['opening'], $currency), 'actual' => LedgerAmount::decimal($account['closing'], $currency),
             ];
         }
-        $manual = (bool) $this->db->fetchOne(<<<'SQL'
-            SELECT 1 FROM balance_operations o JOIN balance_operation_lines l ON o.company_id=l.company_id AND o.id=l.operation_id
+        $manualRows = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT o.reason,o.operation_date,l.account_id,l.direction,l.amount FROM balance_operations o JOIN balance_operation_lines l ON o.company_id=l.company_id AND o.id=l.operation_id
             WHERE o.company_id=? AND o.status='posted' AND o.kind NOT IN ('opening','reversal') AND o.request_key NOT LIKE 'cash:%'
             AND o.operation_date<=? AND l.account_id IN (?)
             AND NOT EXISTS (SELECT 1 FROM balance_operations r WHERE r.company_id=o.company_id AND r.original_operation_id=o.id AND r.status='posted' AND r.operation_date<=?)
-            LIMIT 1
+            ORDER BY o.id,l.account_id
             SQL, [$companyId, $date, $mapped, $date], [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING]);
         $hash = hash_init('sha256');
-        hash_update($hash, json_encode([$companyId, $date, $book['version'], $settings['revision'], $accounts, $manual], \JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode([$companyId, $date, $book['version'], $settings['revision'], $accounts, $manualRows], \JSON_THROW_ON_ERROR));
         $missing = $total = $linked = 0;
-        $issues = $ready = [];
+        $issues = $ready = $retry = $exchange = [];
+        $closed = $this->db->fetchOne('SELECT MAX(month) FROM balance_periods WHERE company_id=? AND is_closed=true', [$companyId]);
+        $closedThrough = $closed ? LedgerAmount::date($closed)->format('Y-m-t') : '';
+        $offset = $outside = 0;
         // При удалении или переносе за границу отчёта сама операция уже не попадёт в выборку ДДС.
         $unresolved = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
             SELECT s.source_id,s.document_id,s.failure,s.due,o.operation_date FROM balance_cash_sources s
@@ -87,11 +108,26 @@ final readonly class CashReconciliation
             ORDER BY s.source_id
             SQL, [$companyId, $date]);
         do {
-            $batch = $this->cash->balanceSources($companyId, $book['start_date'], $date, null, 500, $total);
+            $batch = $this->cash->balanceSources($companyId, $book['start_date'], $date, null, 500, $offset);
+            $offset += count($batch);
             $states = $this->query->cashStates($companyId, array_column($batch, 'id'));
             foreach ($batch as $source) {
-                ++$total;
                 $id = $source['id'];
+                $targetCurrency = $source['targetCurrency'] ?? null;
+                if (($source['currency'] !== $currency && $targetCurrency !== $currency) || (($source['beforeOpening'] ?? false) && null === $source['targetId'])) {
+                    ++$outside;
+                    continue;
+                }
+                ++$total;
+                if (isset($source['targetAmount'], $source['targetId']) && null !== $targetCurrency && $targetCurrency !== $source['currency'] && !isset($states[$id]['document_id'])) {
+                    $incoming = $targetCurrency === $currency;
+                    $cashId = $incoming ? $source['targetId'] : $source['accountId'];
+                    $ref = 'Обмен ДДС '.$id;
+                    $references[$ref] = [$settings['rules']['money:'.$cashId] ?? '', $source['date'], $incoming ? $source['targetAmount'] : '-'.$source['amount']];
+                    $exchange[$ref] = $id;
+                    hash_update($hash, json_encode([$source, $states[$id] ?? null], \JSON_THROW_ON_ERROR));
+                    continue;
+                }
                 unset($unresolved[$id]);
                 $state = $states[$id] ?? null;
                 if (isset($state['document_id'])) {
@@ -105,7 +141,13 @@ final readonly class CashReconciliation
                         $issue = 'Ожидает обработки';
                     } elseif ($fingerprint !== ($state['fingerprint'] ?? null) || isset($state['failure'])) {
                         $issue = $state['failure'] ?? (isset($state['document_id']) ? 'Заменить проводку' : 'Создать проводку');
-                        if (count($ready) < 100) {
+                        if ($source['date'] <= $closedThrough || ($state['operation_date'] ?? $source['date']) <= $closedThrough) {
+                            $issue = 'Период закрыт. Проверьте дату платежа.';
+                        } elseif (isset($state['failure'])) {
+                            if (count($retry) < 100) {
+                                $retry[] = $id;
+                            }
+                        } elseif (count($ready) < 100) {
                             $ready[] = $id;
                         }
                     }
@@ -128,15 +170,33 @@ final readonly class CashReconciliation
             if (count($issues) < 100) {
                 $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает исправления');
             }
-            if (null === $state['due'] && count($ready) < 100) {
-                $ready[] = $id;
+            if (null === $state['due'] && $state['operation_date'] > $closedThrough && count($retry) < 100) {
+                $retry[] = $id;
+            }
+        }
+        $ready = array_slice(array_merge($ready, $retry), 0, 100);
+        $manual = false;
+        foreach ($manualRows as $line) {
+            $ref = $line['reason'];
+            $amount = LedgerAmount::decimal(('increase' === $line['direction'] ? '' : '-').$line['amount'], $currency);
+            if (isset($references[$ref]) && [$line['account_id'], $line['operation_date']] === array_slice($references[$ref], 0, 2) && 0 === bccomp($amount, $references[$ref][2], 2)) {
+                unset($references[$ref]);
+            } else {
+                $manual = true;
+            }
+        }
+        foreach ($references as $ref => $expectedLine) {
+            $matched = false;
+            if (isset($exchange[$ref])) {
+                ++$missing;
+                $issues[$exchange[$ref]] = $expectedLine[1].' · Проведите вручную сумму '.$expectedLine[2].' с основанием «'.$ref.'»';
             }
         }
         $documents = (int) $this->db->fetchOne('SELECT COUNT(*) FROM balance_cash_sources s JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND o.operation_date<=?', [$companyId, $date]);
         $matched = $matched && $openingOk && 0 === $missing && $documents === $linked;
         $digest = hash_final($hash);
 
-        return compact('date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest');
+        return compact('outside', 'date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest');
     }
 
     public function apply(string $companyId, string $actor, string $date, string $digest): int

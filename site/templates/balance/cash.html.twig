@@ -54,7 +54,7 @@
             </form>
             {% if report %}
                 <p class="alert {{ report.matched ? 'alert-success' : 'alert-warning' }}" role="status">
-                    {{ report.matched ? 'Остатки и проводки сверены' : 'Сверка не пройдена' }} · Источников {{ report.total }} · Требуют обработки {{ report.missing }}
+                    {{ report.matched ? 'Остатки и проводки сверены' : 'Сверка не пройдена' }} · Вне валюты или периода счета {{ report.outside }} · Источников {{ report.total }} · Требуют обработки {{ report.missing }}
                 </p>
                 <div class="table-responsive">
                     <table class="table">
@@ -62,7 +62,9 @@
                         <tbody>
                         {% for item in report.accounts %}
                             <tr>
-                                <th>{{ item.name }}</th>
+                                <th>{{ item.name }}
+                                    {% if item.reference|default(null) %}<small class="d-block">Ввод {{ item.entry|vf_money(vf_currency_digits(currency), currency) }} на {{ ui.date(item.opened) }} · основание «{{ item.reference }}»</small>{% endif %}
+                                </th>
                                 {% for amount in [item.opening, item.initial, item.expected, item.actual, item.difference] %}
                                     <td>{{ amount is null ? 'Нет связи' : amount|vf_money(vf_currency_digits(currency), currency) }}</td>
                                 {% endfor %}

@@ -37,6 +37,8 @@ final readonly class BalanceSourcesQuery
         $rows = $this->connection->fetchAllAssociative(<<<SQL
             SELECT t.id, t.occurred_at, t.amount, t.currency, t.direction, a.id AS account_id,
                    cp.id AS counterparty_id, c.id AS category_id, parts.items,
+                   dst.currency AS target_currency, dst.amount AS target_amount,
+                   t.occurred_at < a.opening_balance_date AS before_opening,
                    tr.id AS transfer_id, dst.id AS target_transaction_id, da.id AS target_id,
                    CASE
                        WHEN a.currency <> t.currency THEN 'Валюта операции отличается от валюты счета.'
@@ -96,6 +98,9 @@ final readonly class BalanceSourcesQuery
                 'issue' => $row['issue'],
                 'transactionId' => $row['id'],
                 'targetTransactionId' => $row['target_transaction_id'],
+                'targetCurrency' => $row['target_currency'],
+                'targetAmount' => $row['target_amount'],
+                'beforeOpening' => (bool) $row['before_opening'],
             ];
         }
 

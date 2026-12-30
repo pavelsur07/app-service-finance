@@ -160,6 +160,9 @@ final readonly class CashPostingSettings
      */
     public static function preview(array $source, string $currency, array $rules, array $choices): array
     {
+        if ($source['beforeOpening'] ?? false) {
+            throw new BalanceLedgerException('Операция до даты начального остатка денежного счета.');
+        }
         if (null !== $source['issue']) {
             throw new BalanceLedgerException($source['issue']);
         }

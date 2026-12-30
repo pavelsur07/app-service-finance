@@ -20,7 +20,7 @@ final class LedgerQuery
      */
     public function cashStates(string $companyId, array $ids): array
     {
-        return $this->db->fetchAllAssociativeIndexed('SELECT source_id,document_id,failure,due,fingerprint FROM balance_cash_sources WHERE company_id=? AND source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+        return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
     }
 
     /** @return array<string, mixed>|null */

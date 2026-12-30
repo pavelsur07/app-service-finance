@@ -16,6 +16,8 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 /** All financial mutations serialize on the company's book and commit atomically. */
 final readonly class BalanceLedgerService
 {
+    public const NEGATIVE_BALANCE = 'Операция создает отрицательный остаток счета';
+
     public function __construct(private Connection $connection, private BalanceAccess $access)
     {
     }
@@ -124,6 +126,7 @@ final readonly class BalanceLedgerService
 
                 return isset($existing[$postKey]) ? (string) $existing[$postKey]['id'] : null;
             }
+            $from = $date;
             if (null !== $previousId) {
                 $original = $this->operation($companyId, $previousId);
                 if ('posted' !== $original['status'] || 'operation' !== $original['kind'] || !str_starts_with((string) $original['request_key'], 'cash:')) {
@@ -134,14 +137,17 @@ final readonly class BalanceLedgerService
                 }
                 $reversed = $this->reversalLines($companyId, $previousId, (string) $book['currency']);
                 $reversalId = $this->writeDraft($companyId, $actorId, $book, $reverseKey, 'reversal', (string) $original['operation_date'], $reason, $reversed, originalId: $previousId, requestHash: $hash, cash: true);
-                $this->postLocked($companyId, $actorId, $reversalId, $book, 1);
+                // Общие счета проверяем после замены, начиная с более ранней из двух дат.
+                // Счета только из сторно и отмену без замены проверяем сразу.
+                $from = min($date, (string) $original['operation_date']);
+                $this->postLocked($companyId, $actorId, $reversalId, $book, 1, deferredAccounts: array_column($lines, 'accountId'));
                 $book = $this->bookForUpdate($companyId);
             }
             if ([] === $lines) {
                 return null;
             }
             $id = $this->writeDraft($companyId, $actorId, $book, $postKey, 'operation', $date, $reason, $lines, requestHash: $hash, cash: true);
-            $this->postLocked($companyId, $actorId, $id, $book, 1);
+            $this->postLocked($companyId, $actorId, $id, $book, 1, checkFrom: $from);
 
             return $id;
         });
@@ -226,13 +232,15 @@ WITH RECURSIVE ancestry AS (
     SELECT a.id, 'side:' || c.type, TRUE FROM balance_accounts a
     JOIN balance_articles c ON c.id = a.article_id AND c.company_id = a.company_id WHERE a.company_id = :company
 ), changes AS (
-    SELECT m.target, m.allow_negative, o.id, o.kind, o.operation_date, o.posting_sequence,
+    SELECT m.target, m.allow_negative, o.id, o.kind, o.operation_date, o.posting_sequence, o.request_key, o.request_hash,
         SUM(CASE WHEN l.direction = 'increase' THEN l.amount::numeric ELSE -l.amount::numeric END) AS delta
     FROM balance_operations o JOIN balance_operation_lines l ON l.operation_id = o.id AND l.company_id = o.company_id
     JOIN memberships m ON m.account_id = l.account_id WHERE o.company_id = :company AND o.status = 'posted'
     GROUP BY m.target, m.allow_negative, o.id
 ), running AS (
-    SELECT allow_negative, SUM(delta) OVER(PARTITION BY target ORDER BY CASE WHEN kind = 'opening' THEN 0 ELSE 1 END, operation_date, posting_sequence ROWS UNBOUNDED PRECEDING) AS balance FROM changes
+    SELECT allow_negative OR COALESCE(request_key LIKE 'cash:%:reverse' AND LEAD(request_key) OVER w = left(request_key, -8) || ':post' AND LEAD(request_hash) OVER w = request_hash AND LEAD(posting_sequence) OVER w = posting_sequence + 1, FALSE) AS allow_negative,
+        SUM(delta) OVER(PARTITION BY target ORDER BY CASE WHEN kind = 'opening' THEN 0 ELSE 1 END, operation_date, posting_sequence ROWS UNBOUNDED PRECEDING) AS balance FROM changes
+    WINDOW w AS (PARTITION BY target, operation_date ORDER BY posting_sequence)
 )
 SELECT EXISTS(SELECT 1 FROM running WHERE balance > CAST(:maximum AS numeric) OR balance < CAST(:minimum AS numeric) OR (NOT allow_negative AND balance < 0))
 OR EXISTS(
@@ -505,8 +513,11 @@ SQL, ['company' => $companyId, 'accounts' => $accountIds], ['accounts' => \Doctr
         }
     }
 
-    /** @param array<string, mixed> $book */
-    private function postLocked(string $companyId, string $actorId, string $id, array $book, int $expectedVersion, bool $confirmZeroOpening = false): void
+    /**
+     * @param array<string, mixed> $book
+     * @param list<string> $deferredAccounts
+     */
+    private function postLocked(string $companyId, string $actorId, string $id, array $book, int $expectedVersion, bool $confirmZeroOpening = false, array $deferredAccounts = [], ?string $checkFrom = null): void
     {
         $operation = $this->operation($companyId, $id);
         if ('posted' === $operation['status']) {
@@ -572,7 +583,8 @@ SQL, ['company' => $companyId, 'accounts' => $accountIds], ['accounts' => \Doctr
         $this->assertAggregateRanges($companyId, $id, $date);
         foreach ($lines as $line) {
             $delta = 'increase' === $line['direction'] ? (string) $line['amount'] : '-'.$line['amount'];
-            $this->updateAccountState($companyId, (string) $line['account_id'], $delta, $date, $version, $sequence);
+            $accountId = (string) $line['account_id'];
+            $this->updateAccountState($companyId, $accountId, $delta, $checkFrom ?? $date, $version, $sequence, in_array($accountId, $deferredAccounts, true));
         }
         $this->connection->executeStatement('UPDATE balance_books SET initialized = TRUE, next_posting_sequence = next_posting_sequence + 1, version = :version, updated_at = :now WHERE company_id = :company', ['company' => $companyId, 'version' => $version, 'now' => $this->now()]);
         $this->audit($companyId, $actorId, 'operation', $id, 'post', ['sequence' => $sequence]);
@@ -633,7 +645,7 @@ SQL, ['company' => $companyId, 'operation' => $operationId, 'date' => $date, 'ma
         }
     }
 
-    private function updateAccountState(string $companyId, string $accountId, string $delta, string $date, int $version, string $sequence): void
+    private function updateAccountState(string $companyId, string $accountId, string $delta, string $date, int $version, string $sequence, bool $deferNegative): void
     {
         $account = $this->account($companyId, $accountId);
         $current = $this->connection->fetchOne('SELECT balance FROM balance_account_states WHERE company_id = :company AND account_id = :account', ['company' => $companyId, 'account' => $accountId]);
@@ -641,14 +653,22 @@ SQL, ['company' => $companyId, 'operation' => $operationId, 'date' => $date, 'ma
             throw new BalanceLedgerException('Отсутствует сохраненный остаток использованного счета. Владелец должен восстановить остатки из журнала.', 409);
         }
         $balance = bcadd(false === $current ? '0' : (string) $current, $delta, 0);
+        if ($deferNegative) {
+            $account['allow_negative'] = true;
+        }
         $this->assertAccountBalance($balance, $account);
         // New documents have the latest posting sequence, so existing documents
         // on the same date precede this insertion. Walk only strictly later dates
         // backwards from the updated current state to the insertion boundary.
-        $rows = $this->connection->fetchAllAssociative("SELECT l.direction, l.amount FROM balance_operations o JOIN LATERAL (SELECT direction, amount FROM balance_operation_lines WHERE operation_id = o.id AND company_id = o.company_id AND account_id = :account OFFSET 0) l ON TRUE WHERE o.company_id = :company AND o.status = 'posted' AND o.operation_date > :date ORDER BY o.operation_date DESC, o.posting_sequence DESC", ['company' => $companyId, 'account' => $accountId, 'date' => $date]);
+        $rows = $this->connection->fetchAllAssociative("SELECT l.direction, l.amount, o.request_key LIKE 'cash:%:post' AND LAG(o.request_key) OVER w = left(o.request_key, -5) || ':reverse' AND LAG(o.request_hash) OVER w = o.request_hash AND LAG(o.posting_sequence) OVER w = o.posting_sequence - 1 AS paired FROM balance_operations o JOIN LATERAL (SELECT direction, amount FROM balance_operation_lines WHERE operation_id = o.id AND company_id = o.company_id AND account_id = :account OFFSET 0) l ON TRUE WHERE o.company_id = :company AND o.status = 'posted' AND o.operation_date > :date WINDOW w AS (PARTITION BY o.operation_date ORDER BY o.posting_sequence) ORDER BY o.operation_date DESC, o.posting_sequence DESC", ['company' => $companyId, 'account' => $accountId, 'date' => $date]);
         $historical = $balance;
         foreach ($rows as $row) {
             $historical = 'increase' === $row['direction'] ? bcsub($historical, (string) $row['amount'], 0) : bcadd($historical, (string) $row['amount'], 0);
+            // Внутри однодневной пары ДДС нет отдельной точки проверки остатка.
+            if ($row['paired']) {
+                LedgerAmount::assertRange($historical);
+                continue;
+            }
             $this->assertAccountBalance($historical, $account);
         }
         $this->storeAccountState($companyId, $accountId, $balance, $version);
@@ -665,7 +685,7 @@ SQL, ['company' => $companyId, 'operation' => $operationId, 'date' => $date, 'ma
     {
         LedgerAmount::assertRange($balance);
         if (!$account['allow_negative'] && bccomp($balance, '0', 0) < 0) {
-            throw new BalanceLedgerException('Операция создает отрицательный остаток счета «'.$account['name'].'» на своей или последующей дате.');
+            throw new BalanceLedgerException(self::NEGATIVE_BALANCE.' «'.$account['name'].'» на своей или последующей дате.');
         }
     }
 

@@ -67,7 +67,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * @phpstan-import-type ExternalCashTransaction from ExternalCashReadQuery
  *
- * @phpstan-type BalanceSource array{id:string,date:string,currency:string,amount:string,inflow:bool,accountId:string,targetId:?string,counterpartyId:?string,parts:list<array{categoryId:?string,amount:string}>,issue:?string,transactionId:string,targetTransactionId:?string}
+ * @phpstan-type BalanceSource array{id:string,date:string,currency:string,amount:string,inflow:bool,accountId:string,targetId:?string,counterpartyId:?string,parts:list<array{categoryId:?string,amount:string}>,issue:?string,transactionId:string,targetTransactionId:?string,targetCurrency?:?string,targetAmount?:?string,beforeOpening?:bool}
  */
 final readonly class CashFacade
 {
@@ -670,11 +670,11 @@ final readonly class CashFacade
      *
      * @return array<string, array{inflow: string, outflow: string}>
      */
-    public function sumTurnoversByAccount(string $companyId, array $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    public function sumTurnoversByAccount(string $companyId, array $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $beforeOpeningOnly = false): array
     {
         $this->requireCompany($companyId);
 
-        return $this->reportQuery->sumTurnoversByAccount($companyId, $accountIds, $from, $to);
+        return $this->reportQuery->sumTurnoversByAccount($companyId, $accountIds, $from, $to, $beforeOpeningOnly);
     }
 
     /**
