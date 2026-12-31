@@ -17,6 +17,12 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 /** Запросы к `/api/finance/*` с токеном `finance_documents_api` и вход в компанию; подключать к WebTestCaseBase. */
 trait FinanceApi
 {
+    /** Id CSRF-токена; тест другого API финансов переопределяет. */
+    protected function apiTokenId(): string
+    {
+        return 'finance_documents_api';
+    }
+
     /**
      * @param array<string, mixed>|null $body
      *
@@ -24,7 +30,7 @@ trait FinanceApi
      */
     private function api(KernelBrowser $client, string $method, string $url, ?array $body = null): array
     {
-        $server = 'GET' === $method ? [] : ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')];
+        $server = 'GET' === $method ? [] : ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, $this->apiTokenId())];
         $client->jsonRequest($method, $url, $body ?? [], $server);
         $content = (string) $client->getResponse()->getContent();
         $decoded = '' === $content ? [] : json_decode($content, true, 512, \JSON_THROW_ON_ERROR);

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Company\Security;
 
 use App\Company\Controller\Api\CounterpartySearchController;
-use App\Company\Controller\CounterpartyController;
+use App\Company\Controller\Counterparty\CounterpartyIndexController;
 use App\Company\Controller\InviteController;
 use App\Company\Controller\ProfileController;
 use App\Company\Controller\ProjectDirectionController;
@@ -27,7 +27,7 @@ final class ModuleAccessMapTest extends TestCase
     public function testExactClassWinsOverPrefix(): void
     {
         // App\Company\Controller\ в целом — admin, но эти контроллеры — finance.
-        self::assertSame(Module::FINANCE, $this->map->resolve(CounterpartyController::class));
+        self::assertSame(Module::FINANCE, $this->map->resolve(CounterpartyIndexController::class));
         self::assertSame(Module::FINANCE, $this->map->resolve(ProjectDirectionController::class));
         self::assertSame(Module::ADMIN, $this->map->resolve(InviteController::class));
     }
@@ -60,7 +60,7 @@ final class ModuleAccessMapTest extends TestCase
         // Общий company-scoped справочник, используется формой сделки (Deals).
         self::assertTrue($this->map->isExempt(CounterpartySearchController::class));
 
-        self::assertFalse($this->map->isExempt(CounterpartyController::class));
+        self::assertFalse($this->map->isExempt(CounterpartyIndexController::class));
         self::assertFalse($this->map->isExempt('App\\Cash\\Controller\\Transaction\\CashTransactionController'));
     }
 }

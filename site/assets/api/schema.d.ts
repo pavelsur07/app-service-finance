@@ -203,6 +203,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/counterparties/{id}/display-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить предложенное название */
+        post: operations["post_api_counterparties_name_apply"];
+        /** Вернуть исходное название */
+        delete: operations["delete_api_counterparties_name_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отправить контрагента в архив */
+        post: operations["post_api_counterparties_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Справочник контрагентов */
+        get: operations["get_api_counterparties_list"];
+        put?: never;
+        /** Создать контрагента */
+        post: operations["post_api_counterparties_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка контрагента */
+        get: operations["get_api_counterparties_get"];
+        /** Изменить контрагента */
+        put: operations["put_api_counterparties_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties/display-names/normalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Нормализация названий: предпросмотр */
+        get: operations["get_api_counterparties_normalize_preview"];
+        put?: never;
+        /** Нормализация названий: применить */
+        post: operations["post_api_counterparties_normalize_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/counterparties/{id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вернуть контрагента из архива */
+        post: operations["post_api_counterparties_unarchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/v1/companies": {
         parameters: {
             query?: never;
@@ -4016,6 +4122,28 @@ export interface components {
             responsibilityCenterId?: string;
             counterpartyId?: string;
         };
+        CounterpartyFormRequest: {
+            id: string | null;
+            name: string;
+            inn: string | null;
+            kpp: string | null;
+            /** @enum {string} */
+            type: "LEGAL_ENTITY" | "INDIVIDUAL_ENTREPRENEUR" | "SELF_EMPLOYED" | "NATURAL_PERSON";
+        };
+        /** @enum {string} */
+        CounterpartyType: "LEGAL_ENTITY" | "INDIVIDUAL_ENTREPRENEUR" | "SELF_EMPLOYED" | "NATURAL_PERSON";
+        CounterpartyListRequest: {
+            /** @default  */
+            q: string;
+            /** @default null */
+            type: components["schemas"]["CounterpartyType"] | null;
+            /** @default false */
+            show_archived: boolean;
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+        };
         AccessibleCompaniesRequest: {
             /** @default 1 */
             page: number;
@@ -5505,6 +5633,36 @@ export interface components {
         };
         OneCExportRequest: {
             allowed: boolean;
+        };
+        CounterpartyRow: {
+            id: string;
+            shownName: string;
+            name: string;
+            manualName: boolean;
+            suggestion?: string | null;
+            inn?: string | null;
+            kpp?: string | null;
+            /** @enum {string} */
+            type: string;
+            archived: boolean;
+        };
+        CounterpartyList: {
+            items: components["schemas"]["CounterpartyRow"][];
+            total: number;
+            archivedCount: number;
+            page: number;
+            limit: number;
+        };
+        CounterpartyNormalizePreview: {
+            processed: number;
+            changed: number;
+            unchanged: number;
+            becameUnrecognised: number;
+            samples: {
+                before: string;
+                after: string;
+            }[];
+            samplesLimit: number;
         };
         /** @description Метаданные пагинации для list-эндпоинтов */
         PaginationMeta: {
@@ -9951,6 +10109,336 @@ export interface operations {
             429: {
                 headers: {
                     "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_counterparties_name_apply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Применённое название */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — предложение устарело, название задано вручную или контрагент в архиве */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_counterparties_name_reset: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово; повтор ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — название задано правилами или контрагент в архиве */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_counterparties_archive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово; повтор ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_counterparties_list: {
+        parameters: {
+            query?: {
+                q?: string;
+                type?: components["schemas"]["CounterpartyType"] | null;
+                show_archived?: boolean;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница списка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterpartyList"];
+                };
+            };
+            /** @description Неверный отбор или страница */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_counterparties_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан (или уже был создан этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description counterparty_already_saved — контрагент с этим ключом записан с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields, в том числе занятый ИНН; domain_rule_violated — нет ключа повтора или он занят */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_counterparties_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Контрагент */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterpartyRow"];
+                };
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_counterparties_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CounterpartyFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields, в том числе занятый ИНН */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_counterparties_normalize_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Что изменится; ничего не записано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounterpartyNormalizePreview"];
+                };
+            };
+        };
+    };
+    post_api_counterparties_normalize_apply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Записаны только названия по правилам; ручные не меняются */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changed: number;
+                        /** @description Изменили во время обработки — пропущены */
+                        skippedConcurrent: number;
+                    };
+                };
+            };
+        };
+    };
+    post_api_counterparties_unarchive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово; повтор ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Контрагент не найден */
+            404: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

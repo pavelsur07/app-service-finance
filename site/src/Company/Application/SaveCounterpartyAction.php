@@ -33,7 +33,8 @@ final class SaveCounterpartyAction
     ) {
     }
 
-    public function __invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null): Counterparty
+    /** @param string|null $id id нового контрагента; null — назначить */
+    public function __invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null, ?string $id = null): Counterparty
     {
         $name = $this->normalizer->normalize((string) $data->name);
         $inn = $this->normalizeTaxId($data->inn);
@@ -50,7 +51,7 @@ final class SaveCounterpartyAction
         $renamed = null !== $counterparty && $counterparty->getName() !== $name->display;
 
         if (null === $counterparty) {
-            $counterparty = new Counterparty(Uuid::uuid7()->toString(), $company, $name, $type);
+            $counterparty = new Counterparty($id ?? Uuid::uuid7()->toString(), $company, $name, $type);
             $this->em->persist($counterparty);
         } else {
             $counterparty->rename($name);

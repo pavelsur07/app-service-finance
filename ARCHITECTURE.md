@@ -2532,6 +2532,22 @@ company-scoped список, он же no-JS fallback и граница допу
 `CreatePLDocumentAction`, `FinanceFacade` — остаток
 долга, отдельная задача.
 
+Раздел «Контрагенты» — остров `counterparties` (`assets/react/modules/company/features/counterparties`) в оболочке
+`templates/counterparty/page.html.twig`; контроллеры страниц — `Company/Controller/Counterparty`, API —
+`Company/Controller/Api/Counterparty`, оба префикса в `ModuleAccessMap` — `FINANCE`. CSRF (`X-CSRF-Token`, id
+`counterparties_api`) и формат ошибок `{error:{code,message,fields?}}` — `CounterpartyApiSubscriber` по префиксу маршрута
+`api_counterparties_`.
+
+| Endpoint | Право | Контракт |
+|---|---|---|
+| `GET /api/counterparties` | `FINANCE_READ` | `q`, `type`, `show_archived`, `page`, `limit` (1–200, обычно 50) → строки, `total`, `archivedCount`. Страница дальше последней заменяется последней, `page` в ответе — показанная |
+| `GET /api/counterparties/{id}` | `FINANCE_READ` | строка списка: `shownName`, исходное `name`, `manualName`, `suggestion`, реквизиты, `archived` |
+| `POST /api/counterparties` | `FINANCE_WRITE` | `id` — UUIDv7 от клиента, ключ повтора: повтор — тот же контрагент, другие данные — 409 `counterparty_already_saved`; занятый ИНН — 422 у поля `inn`. Коммитит `SaveCounterpartyAction` |
+| `PUT /api/counterparties/{id}` | `FINANCE_WRITE` | все поля обязательны, `id` в теле — null |
+| `POST …/{id}/archive`, `…/{id}/unarchive` | `FINANCE_WRITE` | 204, повтор ничего не меняет (`ArchiveCounterpartyAction`) |
+| `POST` / `DELETE …/{id}/display-name` | `FINANCE_WRITE` | применить предложенное название / вернуть исходное; неприменимо — 422 |
+| `GET` / `POST /api/counterparties/display-names/normalize` | `FINANCE_WRITE` | предпросмотр / запись названий по правилам; ручные не меняются |
+
 Название контрагента разделено на три роли и записывается только целиком:
 
 ```php
@@ -2562,8 +2578,8 @@ archive(): void / restore(): void
 
 // src/Company/Application/SaveCounterpartyAction.php
 // Создание и изменение записи справочника (нормализация, проверка ИНН,
-// сброс несогласованной подсказки ОПФ с логом warning).
-__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null): Counterparty
+// сброс несогласованной подсказки ОПФ с логом warning). $id — id нового контрагента, null — назначить.
+__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null, ?string $id = null): Counterparty
 
 // src/Company/Application/BackfillCounterpartyNamesAction.php
 // Идемпотентный пересчёт производных полей; updatedAt не трогает.
@@ -2595,7 +2611,7 @@ setManualDisplayName(string $name): void  // правка пользовател
 // updatedAt не меняется; идемпотентно. Транзакции нет: каждый UPDATE независим (autocommit),
 // обрыв посередине оставляет согласованное состояние, повтор дописывает остаток.
 // CLI: app:counterparty:refresh-display-names [--dry-run] [--samples=50, только с --dry-run]
-// Кнопка «Нормализовать названия» в списке: Preview/ApplyCounterpartyNormalizeController
+// Кнопка «Нормализовать названия» в списке: PreviewCounterpartyNamesController / NormalizeCounterpartyNamesController
 // (FINANCE_WRITE, активная компания; предпросмотр — dry-run, «Применить» — запись)
 __invoke(bool $dryRun, int $sampleLimit = 50, ?string $companyId = null): CounterpartyDisplayNameRefreshResult
 
