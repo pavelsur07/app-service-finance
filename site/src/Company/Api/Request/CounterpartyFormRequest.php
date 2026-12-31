@@ -7,6 +7,7 @@ namespace App\Company\Api\Request;
 use App\Company\Application\DTO\CounterpartyFormData;
 use App\Company\Enum\CounterpartyType;
 use OpenApi\Attributes as OA;
+use Symfony\Component\Form\Util\StringUtil;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
@@ -42,7 +43,7 @@ final readonly class CounterpartyFormRequest
     public function toFormData(): CounterpartyFormData
     {
         $data = new CounterpartyFormData();
-        $data->name = trim($this->name);
+        $data->name = StringUtil::trim($this->name);
         $data->inn = self::orNull($this->inn);
         $data->kpp = self::orNull($this->kpp);
         $data->type = CounterpartyType::tryFrom($this->type) ?? CounterpartyType::LEGAL_ENTITY;
@@ -58,7 +59,7 @@ final readonly class CounterpartyFormRequest
 
     private static function orNull(?string $value): ?string
     {
-        $value = trim((string) $value);
+        $value = StringUtil::trim((string) $value);
 
         return '' === $value ? null : $value;
     }

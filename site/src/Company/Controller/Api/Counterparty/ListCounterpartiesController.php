@@ -43,7 +43,7 @@ final class ListCounterpartiesController extends AbstractController
         $total = \count(new Paginator($query, false));
         // Архивация последней строки страницы не должна уводить на несуществующую страницу.
         $page = min($request->page, max(1, (int) ceil($total / $request->limit)));
-        $items = array_values($query->setFirstResult(($page - 1) * $request->limit)->setMaxResults($request->limit)->getQuery()->getResult());
+        $items = $query->setFirstResult(($page - 1) * $request->limit)->setMaxResults($request->limit)->getQuery()->getResult();
 
         return $this->json(new CounterpartyList(
             array_map(fn (Counterparty $item): CounterpartyRow => CounterpartyRow::of($item, $this->suggestion->for($item)), $items),

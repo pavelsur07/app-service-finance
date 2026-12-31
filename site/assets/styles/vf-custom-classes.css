@@ -1664,11 +1664,6 @@
   text-overflow: ellipsis;
 }
 
-.vf-inline-form {
-  display: inline;
-  flex: none;
-  margin: 0;
-}
 
 /* Кнопка-ссылка: POST-действие в строке без вида кнопки; Action blue, 500. */
 .vf-link-btn {

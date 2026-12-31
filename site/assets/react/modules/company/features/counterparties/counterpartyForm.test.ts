@@ -7,6 +7,8 @@ const state = { ...initialState(null), name: 'ООО Ромашка' };
 describe('форма контрагента', () => {
     it.each([
         [{ name: '  ' }, ['name']],
+        [{ name: '\u200B\u00A0' }, ['name']],
+        [{ inn: '\u202C7701000001\u200B' }, []],
         [{ inn: '123' }, ['inn']],
         [{ inn: '77010000012' }, ['inn']],
         [{ inn: '7701000001', kpp: '12' }, ['kpp']],
@@ -18,7 +20,7 @@ describe('форма контрагента', () => {
     });
 
     it('пустые реквизиты уходят как null, пробелы по краям срезаются', () => {
-        expect(toRequest({ ...state, name: ' ООО ', inn: ' ', kpp: '' }, 'key')).toEqual({ id: 'key', name: 'ООО', inn: null, kpp: null, type: 'LEGAL_ENTITY' });
+        expect(toRequest({ ...state, name: '\u200B ООО\u00A0', inn: ' ', kpp: '' }, 'key')).toEqual({ id: 'key', name: 'ООО', inn: null, kpp: null, type: 'LEGAL_ENTITY' });
     });
 
     it('несохранённое — только отличие от начального', () => {

@@ -2576,8 +2576,8 @@ archive(): void / restore(): void
 
 // src/Company/Application/SaveCounterpartyAction.php
 // Создание и изменение записи справочника (нормализация, проверка ИНН,
-// сброс несогласованной подсказки ОПФ с логом warning).
-__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null): Counterparty
+// сброс несогласованной подсказки ОПФ с логом warning). $id — id нового контрагента, null — назначить.
+__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null, ?string $id = null): Counterparty
 
 // src/Company/Application/BackfillCounterpartyNamesAction.php
 // Идемпотентный пересчёт производных полей; updatedAt не трогает.
@@ -2609,7 +2609,7 @@ setManualDisplayName(string $name): void  // правка пользовател
 // updatedAt не меняется; идемпотентно. Транзакции нет: каждый UPDATE независим (autocommit),
 // обрыв посередине оставляет согласованное состояние, повтор дописывает остаток.
 // CLI: app:counterparty:refresh-display-names [--dry-run] [--samples=50, только с --dry-run]
-// Кнопка «Нормализовать названия» в списке: Preview/ApplyCounterpartyNormalizeController
+// Кнопка «Нормализовать названия» в списке: PreviewCounterpartyNamesController / NormalizeCounterpartyNamesController
 // (FINANCE_WRITE, активная компания; предпросмотр — dry-run, «Применить» — запись)
 __invoke(bool $dryRun, int $sampleLimit = 50, ?string $companyId = null): CounterpartyDisplayNameRefreshResult
 

@@ -93,7 +93,7 @@ final class CounterpartyApiTest extends WebTestCaseBase
     {
         $client = static::createClient();
         $company = $this->login($client);
-        $body = $this->body(['id' => $id = Uuid::uuid7()->toString(), 'inn' => ' 7701000001 ', 'kpp' => '770101001']);
+        $body = $this->body(['id' => $id = Uuid::uuid7()->toString(), 'name' => "\u{200B}ООО Новая\u{A0}", 'inn' => "\u{202C}7701000001 ", 'kpp' => '770101001']);
 
         self::assertSame(['id' => $id], $this->ok($client, 'POST', self::URL, $body));
         self::assertSame(['id' => $id], $this->ok($client, 'POST', self::URL, $body));
@@ -101,7 +101,7 @@ final class CounterpartyApiTest extends WebTestCaseBase
         self::assertSame(1, $this->counterpartyCount($company));
 
         $card = $this->ok($client, 'GET', self::URL.'/'.$id);
-        self::assertSame(['7701000001', '770101001', 'LEGAL_ENTITY', false], [$card['inn'], $card['kpp'], $card['type'], $card['archived']]);
+        self::assertSame(['ООО Новая', '7701000001', '770101001', 'LEGAL_ENTITY', false], [$card['name'], $card['inn'], $card['kpp'], $card['type'], $card['archived']]);
     }
 
     /** Повтор не увидел записанного контрагента при первой проверке: занят его же ИНН или его же ключ. */
@@ -158,6 +158,7 @@ final class CounterpartyApiTest extends WebTestCaseBase
 
         foreach ([
             ['name', ['name' => '   ']],
+            ['name', ['name' => "\u{200B}\u{A0}"]],
             ['name', ['name' => str_repeat('я', 256)]],
             ['inn', ['inn' => '123']],
             ['inn', ['inn' => '7701000001']],
