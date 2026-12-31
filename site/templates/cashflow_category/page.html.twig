@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cashflow_categories_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cashflow_categories_page') }}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова «Категории ДДС»: страница — data-page, данные — /api/cash/cashflow-categories и
+   /api/cash/cashflow-group-chart (assets/react/modules/cash/features/cashflow-categories). #}
+{% set islandProps = {companyId: companyId, id: id|default(null), parent: parent|default(''), csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')} %}
+<div data-island="cashflow-categories" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
+{% endblock %}

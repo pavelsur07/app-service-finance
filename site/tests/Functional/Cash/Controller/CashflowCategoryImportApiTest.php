@@ -12,15 +12,18 @@ use App\Company\Entity\User;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
-use Symfony\Component\DomCrawler\Field\FileFormField;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /** Загрузка изменённого дерева статей ДДС из JSON: предпросмотр и применение. */
-final class CashflowCategoryImportControllerTest extends WebTestCaseBase
+final class CashflowCategoryImportApiTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
+    private const string URL = '/api/cash/cashflow-categories/import';
     private const COMPANY = '0193ffff-0000-7000-8000-0000000004a1';
     private const OPERATING = '0193ffff-0000-7000-8000-0000000004b1';
     private const RENT = '0193ffff-0000-7000-8000-0000000004b2';
@@ -51,11 +54,9 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
 
     public function testUnchangedExportHasNothingToApply(): void
     {
-        $crawler = $this->upload($this->export());
+        $preview = $this->upload($this->export());
 
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-test="import-empty"]', 'Изменений нет');
-        self::assertCount(0, $crawler->filter('form[data-test="import-apply"]'));
+        self::assertSame([[], [], [], 3], [$preview['errors'], $preview['created'], $preview['updated'], $preview['unchanged']]);
     }
 
     public function testPreviewShowsChangesAndApplyWritesThemOnce(): void
@@ -64,24 +65,20 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $payload[0]['children'][0]['name'] = 'Аренда помещений';
         $payload[0]['children'][1]['children'][] = ['name' => 'Премии'];
 
-        $crawler = $this->upload($payload);
+        $preview = $this->upload($payload);
 
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Операционная деятельность / Зарплата / Премии', $crawler->filter('[data-test="import-created"]')->text());
-        self::assertStringContainsString('Аренда → Аренда помещений', $crawler->filter('[data-test="import-updated"]')->text());
+        self::assertSame([['path' => 'Операционная деятельность / Зарплата / Премии', 'code' => null]], $preview['created']);
+        self::assertSame(['Аренда', 'Аренда помещений'], [$preview['updated'][0]['changes'][0]['from'], $preview['updated'][0]['changes'][0]['to']]);
         self::assertSame('Аренда', $this->em()->getConnection()->fetchOne('SELECT name FROM cashflow_categories WHERE id = ?', [self::RENT]), 'Предпросмотр ничего не пишет');
 
-        $form = $crawler->filter('form[data-test="import-apply"]')->form();
-        $this->client->submit($form);
-        self::assertResponseRedirects('/cashflow-categories/');
+        self::assertSame(['created' => 1, 'updated' => 1], $this->apply($preview));
 
         self::assertSame('Аренда помещений', $this->em()->getConnection()->fetchOne('SELECT name FROM cashflow_categories WHERE id = ?', [self::RENT]));
         self::assertSame(self::SALARY, $this->em()->getConnection()->fetchOne('SELECT parent_id FROM cashflow_categories WHERE name = ?', ['Премии']));
         self::assertSame(4, $this->categoryCount());
 
-        // Повторная отправка той же формы (двойной клик, «Назад») дублей не создаёт.
-        $this->client->submit($form);
-        self::assertResponseRedirects('/cashflow-categories/');
+        // Повторная отправка (двойной клик, повтор после обрыва) дублей не создаёт.
+        self::assertSame(['created' => 0, 'updated' => 0], $this->apply($preview));
         self::assertSame(4, $this->categoryCount());
     }
 
@@ -97,9 +94,8 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $salary['children'] = [$rent];
         $payload[0]['children'] = [$salary];
 
-        $this->client->submit($this->upload($payload)->filter('form[data-test="import-apply"]')->form());
+        $this->apply($this->upload($payload));
 
-        self::assertResponseRedirects('/cashflow-categories/');
         self::assertSame(
             [['id' => self::RENT, 'system_code' => 'B', 'parent_id' => self::SALARY], ['id' => self::SALARY, 'system_code' => 'A', 'parent_id' => self::OPERATING]],
             $this->em()->getConnection()->fetchAllAssociative('SELECT id, system_code, parent_id FROM cashflow_categories WHERE id IN (?, ?) ORDER BY id', [self::RENT, self::SALARY]),
@@ -114,9 +110,8 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $payload[0]['children'][0]['name'] = 'Аренда помещений';
         $payload[0]['children'][1]['name'] = 'Оплата труда';
 
-        $this->client->submit($this->upload($payload)->filter('form[data-test="import-apply"]')->form());
+        $this->apply($this->upload($payload));
 
-        self::assertResponseRedirects('/cashflow-categories/');
         self::assertSame(['Аренда помещений', 'Оплата труда'], $this->em()->getConnection()->fetchFirstColumn('SELECT name FROM cashflow_categories WHERE id IN (?, ?) ORDER BY name', [self::RENT, self::SALARY]));
     }
 
@@ -131,12 +126,9 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $this->em()->flush();
         $payload = $this->export();
         $payload[0]['children'][] = ['name' => 'Премии'];
-        $form = $this->upload($payload)->filter('form[data-test="import-apply"]')->form();
-        $form['new_ids'] = '0193ffff-0000-7000-8000-0000000004c1';
+        $preview = $this->upload($payload);
 
-        $this->client->submit($form);
-
-        self::assertResponseRedirects('/cashflow-categories/import');
+        $this->fails($this->client, 422, 'domain_rule_violated', 'POST', self::URL.'/apply', ['newIds' => ['0193ffff-0000-7000-8000-0000000004c1']] + $this->plan($preview));
         self::assertSame(3, $this->categoryCount());
         self::assertSame('Чужая', $this->em()->getConnection()->fetchOne('SELECT name FROM cashflow_categories WHERE id = ?', ['0193ffff-0000-7000-8000-0000000004c1']));
     }
@@ -145,15 +137,13 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
     {
         $payload = $this->export();
         $payload[0]['children'][0]['name'] = 'Аренда помещений';
-        $form = $this->upload($payload)->filter('form[data-test="import-apply"]')->form();
+        $preview = $this->upload($payload);
 
         $this->em()->getConnection()->executeStatement('UPDATE cashflow_categories SET name = ? WHERE id = ?', ['Аренда склада', self::RENT]);
-        $this->client->submit($form);
+        $error = $this->fails($this->client, 422, 'domain_rule_violated', 'POST', self::URL.'/apply', $this->plan($preview));
 
-        self::assertResponseRedirects('/cashflow-categories/import');
+        self::assertStringContainsString('изменилось после предпросмотра', $error['message']);
         self::assertSame('Аренда склада', $this->em()->getConnection()->fetchOne('SELECT name FROM cashflow_categories WHERE id = ?', [self::RENT]));
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('body', 'изменилось после предпросмотра');
     }
 
     public function testFileOfAnotherCompanyIsRejectedWithoutWriting(): void
@@ -168,11 +158,10 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $payload[0]['children'][0]['id'] = '0193ffff-0000-7000-8000-00000000dead';
         $payload[0]['children'][1]['name'] = 'Оплата труда';
 
-        $crawler = $this->upload($payload);
+        $preview = $this->upload($payload);
 
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('используется вне этой компании', $crawler->filter('[data-test="import-errors"]')->text());
-        self::assertCount(0, $crawler->filter('form[data-test="import-apply"]'));
+        self::assertStringContainsString('используется вне этой компании', implode(' ', $preview['errors']));
+        $this->fails($this->client, 422, 'domain_rule_violated', 'POST', self::URL.'/apply', ['fingerprint' => 'x'] + $this->plan($preview));
         self::assertSame('Зарплата', $this->em()->getConnection()->fetchOne('SELECT name FROM cashflow_categories WHERE id = ?', [self::SALARY]));
     }
 
@@ -181,23 +170,25 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $payload = $this->export();
         $payload[0]['children'][1]['children'][] = ['id' => '0193ffff-0000-7000-8000-0000000004d1', 'name' => 'Премии'];
 
-        $this->client->submit($this->upload($payload)->filter('form[data-test="import-apply"]')->form());
+        $this->apply($this->upload($payload));
 
-        self::assertResponseRedirects('/cashflow-categories/');
         self::assertSame(self::SALARY, $this->em()->getConnection()->fetchOne('SELECT parent_id FROM cashflow_categories WHERE id = ?', ['0193ffff-0000-7000-8000-0000000004d1']));
         self::assertSame(4, $this->categoryCount());
 
-        $this->upload($payload);
-        self::assertSelectorTextContains('[data-test="import-empty"]', 'Изменений нет');
+        $again = $this->upload($payload);
+        self::assertSame([[], []], [$again['created'], $again['updated']]);
         self::assertSame(4, $this->categoryCount());
     }
 
     public function testBrokenJsonIsRejected(): void
     {
-        $crawler = $this->uploadRaw('{"name": ');
-
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('не JSON', $crawler->filter('[data-test="import-errors"]')->text());
+        foreach ([['{"name": ', 'не JSON'], ['[1e999]', 'не JSON'], [str_repeat(' ', 1_048_577), 'больше 1 МБ']] as [$content, $message]) {
+            $error = $this->uploadRaw($content)['error'];
+            self::assertResponseStatusCodeSame(422);
+            self::assertStringContainsString($message, $error['message']);
+        }
+        $this->fails($this->client, 422, 'cash_import_file_invalid', 'POST', self::URL.'/preview');
+        $this->fails($this->client, 422, 'cash_import_file_invalid', 'POST', self::URL.'/apply', ['payload' => '{', 'newIds' => [], 'fingerprint' => 'x']);
     }
 
     public function testReadOnlyMemberCannotImport(): void
@@ -214,10 +205,8 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $this->client->loginUser($reader);
         $this->setClientSessionValue($this->client, 'active_company_id', self::COMPANY);
 
-        $this->client->request('POST', '/cashflow-categories/import');
-        self::assertResponseStatusCodeSame(403);
-        $this->client->request('POST', '/cashflow-categories/import/apply');
-        self::assertResponseStatusCodeSame(403);
+        $this->fails($this->client, 403, 'access_denied', 'POST', self::URL.'/preview');
+        $this->fails($this->client, 403, 'access_denied', 'POST', self::URL.'/apply', ['payload' => '[]', 'newIds' => [], 'fingerprint' => 'x']);
     }
 
     /** @return list<array<string, mixed>> */
@@ -232,22 +221,47 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         return $payload;
     }
 
-    /** @param list<array<string, mixed>> $payload */
-    private function upload(array $payload): Crawler
+    /**
+     * @param list<array<string, mixed>> $payload
+     *
+     * @return array<string, mixed>
+     */
+    private function upload(array $payload): array
     {
-        return $this->uploadRaw(json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
+        $preview = $this->uploadRaw(json_encode($payload, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
+        self::assertResponseIsSuccessful();
+
+        return $preview;
     }
 
-    private function uploadRaw(string $content): Crawler
+    /** @return array<string, mixed> */
+    private function uploadRaw(string $content): array
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'cf-import');
         file_put_contents($path, $content);
-        $form = $this->client->request('GET', '/cashflow-categories/import')->filter('form[data-test="import-upload"]')->form();
-        $field = $form['import_file'];
-        \assert($field instanceof FileFormField);
-        $field->upload($path);
+        $this->client->request('POST', self::URL.'/preview', [], ['import_file' => new UploadedFile($path, 'tree.json', 'application/json', test: true)], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'cash_api')]);
 
-        return $this->client->submit($form);
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, mixed> $preview
+     *
+     * @return array<string, mixed>
+     */
+    private function plan(array $preview): array
+    {
+        return array_intersect_key($preview, ['payload' => 1, 'newIds' => 1, 'fingerprint' => 1]);
+    }
+
+    /**
+     * @param array<string, mixed> $preview
+     *
+     * @return array<string, mixed>
+     */
+    private function apply(array $preview): array
+    {
+        return $this->ok($this->client, 'POST', self::URL.'/apply', $this->plan($preview));
     }
 
     private function categoryCount(): int

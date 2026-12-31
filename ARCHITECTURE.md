@@ -1616,12 +1616,14 @@ RefundPlReview строит проверяемый снимок пары, Decide
 ### Cash: удаление статьи ДДС
 
 - На `cashflow_categories` ссылаются без `ON DELETE`: `cash_transaction`, `cash_transaction_split`, `payment_plan`, `cash_transaction_auto_rule`. Используемую статью удалить нельзя.
-- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
-- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Причина видна до удаления: в списке — окно острова `cashflow-categories`, в карточке — диалог `partials/_confirm_modal` (режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
+- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action: `wrapInTransaction()` с блокировкой дерева.
+- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Причина видна до удаления: в списке и в карточке — окно острова `cashflow-categories` (`blockedReason`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
 
 ### Cash: экран «Категории ДДС»
 
 - `/cashflow-categories/` — React-остров `cashflow-categories` на session-API: `GET /api/cash/cashflow-categories` (`CashflowCategoryListQuery`, `FINANCE_READ`) — всё дерево активной компании в порядке обхода без постраничной разбивки, число запросов от числа статей не зависит; строка несёт направление с учётом предков, статью ОПиУ (имена — `PLCategoryFacade`), операции (удалённые — отдельно), связи (платежи календаря и правила автокатегоризации), причину запрета удаления, `canMoveUp`/`canMoveDown`, `canHaveChildren`. `POST …/{id}/move` `{direction: up|down}` и `DELETE …/{id}` (`DeleteCashflowCategoryAction`) — `FINANCE_WRITE`; CSRF и формат ошибок — общие для `/api/cash/`.
+- Все страницы раздела (`/`, `/new?parent=`, `/{id}/edit`, `/import`, `/group-chart`) — тот же остров: оболочка `templates/cashflow_category/page.html.twig`, страница — `data-page`; HTML-маршруты только GET. HTML POST раздела нет.
+- Форма: `GET …/form?parent=` (варианты родителя и статьи ОПиУ), `GET …/{id}` (карточка), `POST` (создание), `PUT …/{id}` — `Http\CashflowCategoryForm` поверх `CashflowCategoryType` и `SaveCashflowCategoryAction`. ID новой статьи — UUIDv7 клиента, он же ключ повтора: те же данные — тот же ответ, другие — 409 `cashflow_category_already_saved`. У системной статьи меняются описание, статус, разрешение и статья ОПиУ; у статьи с `group_code` закрыты родитель и вид деятельности. Закрытое поле передаётся `null`, значение в нём — 422. Версии у статьи нет: при параллельной правке остаётся последняя запись.
 - Порядок (`MoveCashflowCategoryAction`, владеет транзакцией): блокировка дерева `lockTree()`, затем `lockTreeByCompany()`; обмен `sort` с соседом того же родителя. Системные статьи не перемещаются и свой `sort` не меняют: обычная статья ходит только между ближайшими системными, если прежние номера не дают нового порядка (повторы), статьи этого промежутка перенумеровываются в его границах; номеров не хватает — отказ, `canMoveUp`/`canMoveDown` этого случая не учитывают. Отказ — `CashflowCategoryMoveException` (422). Статью с `group_code` перемещать среди соседей можно.
 - Дерево, поиск, меню и окно удаления общие с «Категориями ОПиУ»: `assets/react/shared/category-tree`, стили `assets/styles/components/category-tree.css`.
 
@@ -2843,20 +2845,20 @@ flush внутри `wrapInTransaction`: сбой любого подписчик
 Экран «Эталон группы» — `GET /cashflow-categories/group-chart` (активная компания, ссылка со
 страницы статей ДДС): эталон, план `plan()`, «Не сопоставлено» (несистемные статьи без кода,
 `CashflowGroupChartSyncPlan::unmatched`) с выбором свободного кода эталона (`freeCodes`).
-«Применить план» — `POST …/group-chart/apply` (`ApplyCashflowGroupChartAction` владеет
-транзакцией вокруг той же синхронизации). Ручная привязка — `POST /cashflow-categories/{id}/group-code`:
+Данные — `GET /api/cash/cashflow-group-chart`. «Применить план» — `POST /api/cash/cashflow-group-chart/apply` (`ApplyCashflowGroupChartAction` владеет
+транзакцией вокруг той же синхронизации). Ручная привязка — `POST /api/cash/cashflow-categories/{id}/group-code`:
 `BindCashflowCategoryGroupCodeAction` владеет транзакцией, внутри `SyncCashflowGroupChartAction::bind()`
 под теми же блокировками; только ставит код, дерево не перестраивает. Отказ (статья не своя или
 системная, уже с кодом, кода нет в эталоне или он занят, другое действующее направление или вид
-деятельности) — значением из транзакции до записи, затем `CashflowGroupChartBindingException` (flash).
+деятельности) — значением из транзакции до записи, затем `CashflowGroupChartBindingException` (422 `cashflow_group_code_refused`).
 Привязка к статье головной без кода ставит коды головной, как синхронизация. Запись — FINANCE_WRITE.
 Ночная проверка `app:directories:integrity-check`: `CheckCashflowGroupChartDrift` для компаний групп
 (`headsOf`) делает `plan()` и при расхождении (привязать, создать, конфликты, статьи без кода)
 пишет справочную строку `ДДС-группа` — на exit code не влияет; компании вне групп не проверяются.
 
-**Загрузка дерева из JSON** — `GET|POST /cashflow-categories/import` (выбор файла и предпросмотр,
-ничего не пишет) и `POST /cashflow-categories/import/apply`; POST обоих — FINANCE_WRITE (на
-смешанном маршруте — рантайм-гейт в теле). Формат файла —
+**Загрузка дерева из JSON** — страница `/cashflow-categories/import`; `POST
+/api/cash/cashflow-categories/import/preview` (файл до 1 МБ, ничего не пишет) и `POST …/import/apply`
+(`payload`, `newIds`, `fingerprint` из предпросмотра); оба — FINANCE_WRITE. Формат файла —
 выгрузка `GET /cashflow-categories/export/json`. План строит `CashflowCategoryImportPlanner`
 (только читает): статья с `id` компании обновляется; без `id` или с UUID, которого нет ни у одной
 компании, — создаётся (с этим `id`: он же ключ повтора); `id` статьи другой компании
