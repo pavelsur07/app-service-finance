@@ -25,6 +25,33 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testSyncStatusesAreScopedAndRetryIsProtected(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $source = Uuid::uuid7()->toString();
+        $url = '/balance/sync/status?ids='.$source.','.$source;
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('off', $data['items'][$source]['status']);
+        $db = $this->em()->getConnection();
+        $db->executeStatement("UPDATE balance_books SET cash_settings=jsonb_build_object('owner', ?::text) WHERE company_id=?", [$source, $id]);
+        $db->insert('balance_cash_sources', ['company_id' => $id, 'source_id' => $source, 'failure' => 'Нет связи с денежным счетом.']);
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertCount(1, $data['items']);
+        self::assertSame('setup', $data['items'][$source]['status']);
+        self::assertSame('/balance/cash?source='.$source, $data['items'][$source]['url']);
+        $client->request('GET', '/balance/sync/status?ids=bad');
+        self::assertResponseStatusCodeSame(400);
+        $client->request('POST', '/balance/sync', ['retry' => 'cash', 'id' => $source]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->em()->getConnection()->fetchOne('SELECT due FROM balance_cash_sources WHERE company_id=?', [$id]));
+    }
+
     public function testNegativeOpeningRollsBackPostingButKeepsDraft(): void
     {
         $client = static::createClient();
@@ -799,6 +826,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->assertSectionHead($client, 'Документы', $location);
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/setup"]');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
+        $client->request('GET', '/balance/sync');
+        self::assertResponseStatusCodeSame(403);
+        $client->request('GET', '/balance/sync/status?ids='.$companyId);
+        self::assertResponseIsSuccessful();
+        self::assertSame([], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['items']);
         $client->request('GET', '/balance/documents/new');
         self::assertResponseStatusCodeSame(403);
         $client->request('GET', '/balance/periods');
