@@ -9,6 +9,14 @@
             <h1 class="page-title d-block">{{ title }}</h1>
         </div>
     </div>
+    {% if document %}
+        {% for error in app.flashes('balance_post_' ~ document.id) %}
+            <div class="alert alert-warning d-block" role="alert">
+                <strong>Черновик сохранён. Документ не проведён.</strong>
+                <div>{{ error }}</div>
+            </div>
+        {% endfor %}
+    {% endif %}
     {% set recalculated = document.target_preparation|default(null) %}
     {% if recalculated %}
         <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
@@ -16,26 +24,27 @@
             <a class="btn btn-outline-secondary" href="{{ path('balance_account_target', {id: document.target_preparation.accountId, document: document.id}) }}">Обновить расчет остатка</a>
         </div></section>
     {% endif %}
-    <section class="card vf-card mb-4">{% if not recalculated %}<div class="card-header">{% include 'balance/_nav.html.twig' %}</div>{% endif %}<div class="card-body">{{ form_start(form) }}{{ form_errors(form) }}{{ form_row(form.kind) }}{{ form_row(form.date) }}{{ form_row(form.reason) }}
+    <section class="card vf-card mb-4">{% if not recalculated %}<div class="card-header">{% include 'balance/_nav.html.twig' %}</div>{% endif %}<div class="card-body">{{ form_start(form) }}{{ form_errors(form) }}{{ form_row(form.kind) }}{{ form_row(form.date) }}{{ form_row(form.reason, {help: 'Обязательно для проведения. Например, «Ввод начальных остатков».'}) }}
         {% include 'balance/_document_lines.html.twig' %}
         {{ form_rest(form) }}
-        <p>Черновик не меняет остатки. Сначала сохраните изменения, затем проведите документ.</p>
-        <button class="btn btn-primary">Сохранить черновик</button>{{ form_end(form) }}
+        {% if permissions.post and form.kind.vars.value == 'opening' and form.lines|length == 0 %}
+            <label class="form-check">
+                <input class="form-check-input" type="checkbox" name="confirm_zero" value="1">
+                <span class="form-check-label">Если строк нет, подтверждаю начало учёта с нулевыми остатками</span>
+            </label>
+        {% endif %}
+        <p>Черновик не меняет остатки.{% if permissions.post %} При проведении все изменения сохранятся и попадут в баланс.{% endif %}</p>
+        <div class="btn-list">
+            <button type="submit" class="btn {{ permissions.post ? 'btn-outline-secondary' : 'btn-primary' }}">Сохранить черновик</button>
+            {% if permissions.post %}
+                <button type="submit" name="intent" value="post" class="btn btn-primary">Сохранить и провести</button>
+            {% endif %}
+        </div>
+        {{ form_end(form) }}
     </div></section>
     {% if document %}
         <div class="d-flex flex-wrap gap-3 mb-4">
             <section class="card vf-card mb-4"><div class="card-body">
-                {% if permissions.post %}
-                    <form method="post" action="{{ path('balance_document_post', {id: document.id}) }}">
-                        <input type="hidden" name="_token" value="{{ csrf_token('document_post_' ~ document.id) }}">
-                        <input type="hidden" name="version" value="{{ document.version }}">
-                        {% if document.kind == 'opening' and document.lines is empty %}
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" name="confirm_zero" value="1" required> <span class="form-check-label">Подтверждаю начало учета с нулевыми остатками</span></label>
-                        {% endif %}
-                        <button class="btn btn-primary">Провести сохраненный документ</button>
-                    </form>
-                {% endif %}
                 {{ ui.confirm(path('balance_document_delete', {id: document.id}), csrf_token('document_delete_' ~ document.id), 'Удалить черновик', 'Черновик будет удален. Остатки не изменятся.', {version: document.version}) }}
                 <a href="{{ path('balance_audit', {type: 'operation', id: document.id}) }}">История документа</a>
             </div></section>

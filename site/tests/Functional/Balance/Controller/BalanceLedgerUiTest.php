@@ -25,6 +25,105 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testDifferenceCanExceedOneLineLimit(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($companyId);
+        $client->request('GET', '/balance/documents/new');
+        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
+        $values['balance_document']['reason'] = 'Проверка расхождения';
+        $values['balance_document']['lines'] = [
+            ['accountId' => $asset, 'direction' => 'increase', 'amount' => '50000000000000000'],
+            ['accountId' => $passive, 'direction' => 'decrease', 'amount' => '50000000000000000'],
+        ];
+        $client->request('POST', '/balance/documents/new', $values);
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        self::assertSelectorTextContains('main [role="alert"]', '100000000000000000');
+    }
+
+    public function testPostUsesEditedOpeningAndKeepsDraftOnMismatch(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($companyId);
+        $client->request('GET', '/balance/documents/new');
+        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
+        $values['balance_document']['reason'] = '';
+        $values['balance_document']['lines'] = [
+            ['accountId' => $asset, 'direction' => 'increase', 'amount' => '63000'],
+            ['accountId' => $passive, 'direction' => 'increase', 'amount' => '150000'],
+        ];
+        $client->request('POST', '/balance/documents/new', $values);
+        self::assertResponseRedirects();
+        $location = $client->getResponse()->headers->get('Location');
+        $client->followRedirect();
+        self::assertSelectorNotExists('form[action$="/post"]');
+        $reason = 'Ввод начальных остатков на 01.08.2026';
+        $client->submitForm('Сохранить и провести', ['balance_document[reason]' => $reason]);
+        self::assertResponseRedirects($location);
+        $client->followRedirect();
+        self::assertSelectorTextContains('textarea[name="balance_document[reason]"]', $reason);
+        self::assertInputValueSame('balance_document[version]', '2');
+        self::assertSelectorTextContains('main [role="alert"]', 'Черновик сохранён');
+        self::assertSelectorTextContains('main [role="alert"]', '87000');
+        self::assertSelectorTextContains('main [role="alert"]', '63000');
+        self::assertSelectorTextContains('main [role="alert"]', '150000');
+        $client->submitForm('Сохранить и провести', [
+            'balance_document[lines][0][amount]' => '153000',
+            'balance_document[lines][1][amount]' => '153000',
+        ]);
+        self::assertResponseRedirects($location);
+        $client->followRedirect();
+        self::assertSelectorTextContains('main', 'Проведен');
+        self::assertSelectorTextContains('main', $reason);
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='posted'", [$companyId]));
+    }
+
+    public function testNewOpeningRequiresExplicitZeroConfirmation(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        $client->request('GET', '/balance/documents/new');
+        $client->submitForm('Сохранить и провести', ['balance_document[reason]' => 'Нулевые остатки']);
+        $client->followRedirect();
+        self::assertSelectorTextContains('main [role="alert"]', 'Подтвердите начало учета');
+        self::assertSame('draft', $this->em()->getConnection()->fetchOne('SELECT status FROM balance_operations WHERE company_id=?', [$companyId]));
+        $client->submitForm('Сохранить и провести', ['confirm_zero' => '1']);
+        $client->followRedirect();
+        self::assertSelectorTextContains('main', 'Проведен');
+    }
+
+    public function testPrepareOnlyCannotSubmitCombinedAction(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        $company = $this->em()->find(Company::class, $companyId);
+        self::assertInstanceOf(Company::class, $company);
+        $user = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('prepare-only@example.test')->build();
+        $role = new CompanyRole(Uuid::uuid7()->toString(), 'Финансы', ['finance' => 'write'], $company);
+        $member = CompanyMemberBuilder::aMember()->withCompany($company)->withUser($user)->withAccessRole($role)->build();
+        $grant = new \App\Balance\Entity\BalanceAccessGrant($companyId, (string) $user->getId(), canPrepare: true);
+        foreach ([$user, $role, $member, $grant] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $companyId);
+        $client->request('GET', '/balance/documents/new');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('button[value="post"]');
+        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
+        $client->request('POST', '/balance/documents/new', $values + ['intent' => 'post']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
+    }
+
     public function testDuplicateMoneySelectionKeepsDraftOnScreen(): void
     {
         $client = static::createClient();
@@ -469,17 +568,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('GET', '/balance/documents/new');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('template[data-balance-lines-target="prototype"]');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
+        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
         $values['balance_document']['reason'] = 'Открытие учета';
         $values['balance_document']['lines'] = [
             ['accountId' => $asset, 'direction' => 'increase', 'amount' => '100000.00'],
             ['accountId' => $passive, 'direction' => 'increase', 'amount' => '100000.00'],
         ];
         $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        $client->submitForm('Провести сохраненный документ');
         self::assertResponseRedirects();
         $client->followRedirect();
         self::assertResponseIsSuccessful();
@@ -548,7 +643,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('GET', '/balance/documents/new');
         $client->submitForm('Сохранить черновик', ['balance_document[reason]' => 'Нулевое открытие']);
         $client->followRedirect();
-        $client->submitForm('Провести сохраненный документ', ['confirm_zero' => '1']);
+        $client->submitForm('Сохранить и провести', ['confirm_zero' => '1']);
         self::assertResponseRedirects();
         $client->request('GET', '/balance/accounts/'.$asset.'/target');
         $values = $client->getCrawler()->selectButton('Подготовить корректировку')->form()->getPhpValues();
@@ -835,7 +930,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('POST', '/balance/documents/new', $values);
         self::assertResponseRedirects();
         $client->followRedirect();
-        $client->submitForm('Провести сохраненный документ');
+        $client->submitForm('Сохранить и провести');
         self::assertResponseRedirects();
     }
 

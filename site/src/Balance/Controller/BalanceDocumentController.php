@@ -70,8 +70,23 @@ final class BalanceDocumentController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var array{kind:string,date:string,reason:string,requestKey:string,version:string|int,lines:array<int,array{accountId:string,direction:string,amount:string}>} $data */
             $data = $form->getData();
+            $post = 'post' === $request->request->getString('intent');
+            if ($post) {
+                $this->access->require($companyId, $actor, 'post');
+            }
             try {
                 $saved = $this->ledger->saveDraft($companyId, $actor, $data['requestKey'], $data['kind'], $data['date'], $data['reason'], array_values($data['lines']), $id, null === $id ? null : (int) $data['version']);
+
+                if ($post) {
+                    // Проводим только что сохранённую версию. При отказе черновик остаётся доступен для исправления.
+                    try {
+                        $this->ledger->post($companyId, $actor, $saved, null === $id ? 1 : (int) $data['version'] + 1, $request->request->getBoolean('confirm_zero'));
+                    } catch (BalanceLedgerException $error) {
+                        $this->addFlash('balance_post_'.$saved, $error->getMessage());
+                    }
+                } else {
+                    $this->addFlash('success', 'Черновик сохранён.');
+                }
 
                 return $this->redirectToRoute('balance_document', ['id' => $saved]);
             } catch (BalanceLedgerException $error) {

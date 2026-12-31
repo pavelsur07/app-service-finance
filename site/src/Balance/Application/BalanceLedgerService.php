@@ -563,7 +563,13 @@ SQL, ['company' => $companyId, 'accounts' => $accountIds], ['accounts' => \Doctr
             }
         }
         if (0 !== bccomp($assets, $passive, 0)) {
-            throw new BalanceLedgerException('Изменения актива и пассива должны быть равны.');
+            $currency = (string) $book['currency'];
+            // Разница двух допустимых сумм может не поместиться в int.
+            $digits = Currencies::getFractionDigits($currency);
+            $scale = bcpow('10', (string) $digits, 0);
+            $format = static fn (string $minor): string => str_replace('.', ',', bcdiv($minor, $scale, $digits)).' '.$currency;
+            $difference = ltrim(bcsub($assets, $passive, 0), '-');
+            throw new BalanceLedgerException(sprintf('Изменения актива и пассива должны быть равны. Активы %s, пассивы %s. Разница %s.', $format($assets), $format($passive), $format($difference)));
         }
         $targetJson = $this->connection->fetchOne("SELECT changes FROM balance_audit_events WHERE company_id = :company AND object_id = :id AND action = 'target_prepared' ORDER BY created_at DESC, id DESC LIMIT 1", ['company' => $companyId, 'id' => $id]);
         if (false !== $targetJson) {
