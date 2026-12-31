@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { leaveNotice, useArrivedNotice } from '@/react/shared/lib/nextNotice';
 import { NoticeBar } from '@/react/shared/ui/Notice';
+import { isReversible } from '../common/isReversible';
 import { formatShort, withSymbol } from '../common/money';
 import { BalanceBar } from './BalanceBar';
 import { PAGES, postDocument } from './document.api';
@@ -37,7 +38,7 @@ export function DocumentView({ props, document }: DocumentViewProps): JSX.Elemen
     const arrived = useArrivedNotice();
     const [hidden, setHidden] = useState(false);
     const posted = document.status === 'posted';
-    const canReverse = permissions.post && posted && document.kind !== 'opening' && document.reversal === null && !document.fromCash;
+    const canReverse = isReversible(document, permissions.post);
     const canPost = permissions.post && !posted;
     const [dialog, setDialog] = useState<'post' | 'reverse' | null>(() => (canReverse && new URLSearchParams(window.location.search).get('reverse') === '1' ? 'reverse' : null));
     const rules = useMemo(() => rulesOf(props, currencySymbol(book.currency)), [props, book.currency]);

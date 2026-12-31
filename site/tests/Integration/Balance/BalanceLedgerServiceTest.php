@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Balance;
 
 use App\Balance\Application\BalanceLedgerService;
 use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Query\JournalQuery;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
 use App\Company\Application\CreateCompanyOwnerAccountAction;
@@ -328,10 +329,15 @@ final class BalanceLedgerServiceTest extends IntegrationTestCase
         $this->document('operation', '2025-01-05', ['equipment' => '0.01', 'loan' => '0.01']);
     }
 
-    public function testOutOfRangeJournalPageReturnsDomainError(): void
+    public function testJournalPageBeyondTheEndIsTheLastOne(): void
     {
-        $this->expectException(BalanceLedgerException::class);
-        (new LedgerQuery($this->connection))->journal($this->companyId, [], 2);
+        $this->opening();
+        $journal = new JournalQuery($this->connection, new LedgerQuery($this->connection));
+        foreach ([2, \PHP_INT_MAX, -1] as $page) {
+            $result = $journal->page($this->companyId, [], $page);
+            self::assertSame([1, 1], [$result['page'], count($result['items'])]);
+        }
+        self::assertSame([1, []], [$journal->page(Uuid::uuid7()->toString(), [], 5)['page'], $journal->page(Uuid::uuid7()->toString(), [], 5)['items']]);
     }
 
     public function testGroupOverflowIsRejectedEvenWhenSideIsWithinRange(): void
@@ -346,12 +352,6 @@ final class BalanceLedgerServiceTest extends IntegrationTestCase
         $this->expectException(BalanceLedgerException::class);
         $this->expectExceptionMessage('статьи или стороны');
         $this->document('opening', '2025-01-01', ['money' => '92233720368547758.07', 'equipment' => '92233720368547758.07', 'offset' => '-92233720368547758.07', 'equity' => '92233720368547758.07']);
-    }
-
-    public function testHugeJournalPageReturnsDomainErrorBeforeOffsetOverflow(): void
-    {
-        $this->expectException(BalanceLedgerException::class);
-        (new LedgerQuery($this->connection))->journal($this->companyId, [], \PHP_INT_MAX);
     }
 
     public function testAppendDoesNotReadHistoricalMovementAmounts(): void

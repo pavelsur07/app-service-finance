@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Balance\Controller;
 
+use App\Balance\Application\CashPostingSettings;
 use App\Balance\Application\EnsureBalanceStructureAction;
-use App\Balance\Application\SyncOverview;
 use App\Balance\Domain\Policy\LedgerAmount;
-use App\Balance\Facade\BalanceFacade;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
-use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -25,8 +23,6 @@ final class BalanceController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly BalanceAccess $access,
         private readonly LedgerQuery $query,
-        private readonly BalanceFacade $facade,
-        private readonly SyncOverview $overview,
         private readonly EnsureBalanceStructureAction $ensureStructure,
     ) {
     }
@@ -40,12 +36,13 @@ final class BalanceController extends AbstractController
         }
         $this->access->actor($companyId);
         ($this->ensureStructure)($companyId);
-        $date = $request->query->getString('date', (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'));
-        $report = $this->facade->getReportForCompany($companyId, LedgerAmount::date($date));
+        // Неверная дата в старой ссылке — страница ошибки, а не пустой отчёт.
+        LedgerAmount::date($request->query->getString('date', CashPostingSettings::today()));
 
-        $permissions = $this->access->permissions($companyId);
-        $sync = $permissions['manage'] && $report->isInitialized() ? $this->overview->forDate($companyId, $date, $this->isGranted(ModuleAccess::MARKETPLACE_READ)) : null;
-
-        return $this->render('balance/index.html.twig', ['report' => $report, 'date' => $date, 'permissions' => $permissions, 'sync' => $sync, 'book' => $this->query->book($companyId)]);
+        return $this->render('balance/index.html.twig', [
+            'permissions' => $this->access->permissions($companyId),
+            'book' => $this->query->book($companyId),
+            'props' => ['companyId' => $companyId],
+        ]);
     }
 }

@@ -25,19 +25,6 @@
         <button class="btn btn-sm btn-danger" type="button" data-action="balance-lines#remove">Убрать строку</button>{{ form_rest(line) }}
     </fieldset>
 {% endmacro %}
-{% macro tree(items, currency) %}
-    {% for item in items %}
-        {% if item.isVisible %}
-            <tr>
-                <td class="balance-tree" data-level="{{ item.level }}">
-                    <a href="{{ path('balance_article_card', {id: item.id}) }}">{{ item.name }}</a>
-                </td>
-                <td class="text-end text-nowrap">{{ _self.amount(item.amountMinor, currency) }}</td>
-            </tr>
-        {% endif %}
-        {{ _self.tree(item.children, currency) }}
-    {% endfor %}
-{% endmacro %}
 {# Один общий legacy-диалог; fields содержит только параметры исходного POST. #}
 {% macro confirm(action, token, label, body, fields={}, danger=true) %}
     <button type="button" class="btn btn-sm {{ danger ? 'btn-danger' : 'btn-outline-secondary' }}"

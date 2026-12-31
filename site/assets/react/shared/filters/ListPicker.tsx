@@ -9,6 +9,8 @@ export interface PickerItem {
     level?: number;
     /** Родительский узел проекта отображается заголовком без возможности выбора. */
     selectable?: boolean;
+    /** Пункт виден, но сейчас недоступен. */
+    disabled?: boolean;
 }
 
 export interface PickerSearch {
@@ -85,6 +87,7 @@ export function ListPicker({ items, selectedId, allLabel, onSelect, search }: Li
                 type="button"
                 className={cn('dropdown-item', level > 1 && `vf-ops-lvl-${level}`)}
                 aria-current={id === selectedId ? 'true' : undefined}
+                disabled={item?.disabled}
                 onClick={() => onSelect(item)}
             >
                 <span className="flex-grow-1">{item?.label ?? allLabel}</span>

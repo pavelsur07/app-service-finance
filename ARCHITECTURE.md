@@ -859,6 +859,18 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Сохранение и чтение
 версии — одна транзакция `SaveBalanceDocumentAction`, остальными действиями владеет `BalanceLedgerService`.
 
+`GET /api/balance/report?date=&compare=` (`ReportPageQuery`) — отчёт «Баланс»: остатки видимых статей и итоги на дату и на
+более раннюю дату сравнения (`ReportCompareDate`: пусто — конец прошлого месяца, `none` — без сравнения, не раньше даты
+отчёта — 422), обе даты одним снимком через `BalanceReportQuery`. Скрытая статья не выводится, вложенные поднимаются к
+ближайшей видимой группе, суммы прежние. `drafts` — черновики с датой не позже даты отчёта. `sync` (`SyncOverview`) — только
+при `manage` и начатом учёте.
+`GET /api/balance/documents` (`JournalQuery`) — список по 50: фильтры `search`, `status`, `kind`, `source` (`cash|other`),
+`from`, `to`, `account_id`, `author_id`; `counts` вкладок — по остальным фильтрам; страница за концом — последняя. `amount` —
+оборот только для показа («актив, увеличение» + «пассив, уменьшение»), `null` при неравных сторонах. `cashSource` — только
+при `manage`. Число запросов от числа строк не зависит.
+Экраны `/balance/` и `/balance/journal` — острова `balance-report` и `balance-journal`, состояние — в адресе; единственная
+запись — удаление черновика через `DELETE /api/balance/documents/{id}`.
+
 Экраны `/balance/accounts` и `/balance/documents/{new,id}` — React-острова `balance-accounts` и `balance-document`
 (`assets/react/modules/balance/features/`), вся запись — через этот API. Прежние адреса ведут туда же:
 `/balance/accounts/new` и `/{id}/edit` открывают окно счёта, `/balance/documents/{id}/reverse` — окно сторно
@@ -954,10 +966,10 @@ prepareTargetCorrection, postTargetCorrection и rebuildCurrentStates (влад�
 с проверяемым снимком расчета, без автоматического изменения капитала.
 
 `LedgerQuery`: book, articles/categories/category, accounts/account, document,
-balance, journal, accountCard, articleCard, statement, compare, periods, grants,
+balance, accountCard, articleCard, statement, compare, periods, grants,
 audit. Каждый запрос принимает `companyId`; суммы — строки минимальных единиц.
 Обороты могут превышать диапазон отдельного BIGINT остатка и форматируются без float.
-Журнал, карточки движений и аудит используют Pagerfanta; карточки сохраняют итоги всего периода и сквозной остаток. Многозапросные отчеты читают согласованный снимок.
+Карточки движений и аудит используют Pagerfanta; карточки сохраняют итоги всего периода и сквозной остаток. Многозапросные отчеты читают согласованный снимок.
 
 `BalancePeriodAction`: последовательное закрытие завершенных месяцев после сверки,
 переоткрытие только последнего закрытого месяца с основанием. Черновики предупреждаются,

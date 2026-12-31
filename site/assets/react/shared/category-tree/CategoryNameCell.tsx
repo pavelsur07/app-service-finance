@@ -8,8 +8,8 @@ export interface CategoryNameCellProps<T extends TreeItem> {
     searching: boolean;
     /** null — строка без своей карточки. */
     href: string | null;
-    /** Подсказка у числа вложенных. */
-    countTitle?: string;
+    /** Подсказка у числа вложенных; null — число не показывать. */
+    countTitle?: string | null;
     onToggle: () => void;
     /** Метки и подписи после названия. */
     children?: ReactNode;
@@ -29,7 +29,7 @@ export function CategoryNameCell<T extends TreeItem>({ row, searching, href, cou
                 ) : <span className="vf-cat-toggle" aria-hidden="true" />}
                 <div className="vf-cat-main">
                     {href === null ? <span className="vf-cat-name">{item.name}</span> : <a className="vf-cat-name" href={href}>{item.name}</a>}
-                    {row.childCount > 0 && <span className="vf-cat-count" title={countTitle}>{row.childCount}</span>}
+                    {row.childCount > 0 && countTitle !== null && <span className="vf-cat-count" title={countTitle}>{row.childCount}</span>}
                     {children}
                 </div>
             </div>

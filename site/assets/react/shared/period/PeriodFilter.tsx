@@ -10,6 +10,8 @@ export interface PeriodFilterProps {
     /** Разрешает пустой период и одну открытую границу. */
     onReset?: () => void;
     resetLabel?: string;
+    /** Кнопка-пилюля в ряду фильтров: «Период», с выбором — «Период: этот месяц». */
+    pillLabel?: string;
     maxDays?: number;
     monthLimits?: { min: string; max: string };
     mode?: PeriodMode;
@@ -25,18 +27,21 @@ const PERIOD_FOCUS = ['.dropdown-item[aria-current="true"]', '.dropdown-item', '
 
 /** Единая кнопка периода по образцу «Операций ДДС». */
 export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
-    const { from, to, onChange, onReset, resetLabel = 'За всё время', mode = 'date', onPreset, disabled } = props;
+    const { from, to, onChange, onReset, resetLabel = 'За всё время', mode = 'date', onPreset, disabled, pillLabel } = props;
     const presets = props.presets ?? (mode === 'date' ? buildPeriodPresets() : buildMonthPresets(new Date(), mode === 'month-range'));
     const active = presets.find((p) => p.from === from && p.to === to);
     const empty = !from && !to;
     const range = from === to ? formatDateRu(from) : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
     const month = mode === 'month' && from ? new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from)) : range;
     const label = empty ? (onReset ? resetLabel : 'Выбрать период') : active?.label ?? month;
+    const pill = empty ? pillLabel : `${pillLabel}: ${active?.label.toLowerCase() ?? month}`;
 
     return (
         <DropdownMenu
-            label={<><i className="ti ti-calendar" aria-hidden="true" />{label}</>}
-            buttonClassName={`btn vf-ops-range${empty ? '' : ' active'}`}
+            label={pillLabel === undefined
+                ? <><i className="ti ti-calendar" aria-hidden="true" />{label}</>
+                : <><span className="vf-ops-pill__label">{pill}</span><i className="ti ti-chevron-down" aria-hidden="true" /></>}
+            buttonClassName={`${pillLabel === undefined ? 'btn vf-ops-range' : 'vf-ops-pill'}${empty ? '' : ' active'}`}
             ariaLabel={`Выбрать период: ${label}`}
             panelClassName="vf-ops-pop vf-period-pop"
             firstFocus={PERIOD_FOCUS}
@@ -73,6 +78,8 @@ function PeriodDraft({ from, to, mode, onChange, onReset, maxDays, monthLimits, 
     };
     const id = useId();
     const dates = resolvePeriodDraft(mode, draftFrom, draftTo, { optional: Boolean(onReset), original: { from, to }, maxDays, monthLimits });
+    // Пустые поля — выбор ещё не начат: ошибкой их не помечаем, «Применить» недоступна.
+    const invalid = !dates && (draftFrom !== '' || draftTo !== '');
     const single = mode === 'month';
 
     return (
@@ -86,14 +93,14 @@ function PeriodDraft({ from, to, mode, onChange, onReset, maxDays, monthLimits, 
             <div className={`vf-ops-pop__body${single ? '' : ' vf-ops-pop__pair'}`}>
                 <div>
                     <label className="form-label" htmlFor={`${id}-from`}>{single ? 'Месяц' : monthly ? 'С месяца' : 'Дата с'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" aria-invalid={!dates} aria-describedby={!dates ? `${id}-error` : undefined} value={draftFrom} min={monthly ? monthLimits?.min : undefined} max={monthly ? monthLimits?.max : draftTo || undefined} onChange={(e) => change('from', e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : undefined} value={draftFrom} min={monthly ? monthLimits?.min : undefined} max={monthly ? monthLimits?.max : draftTo || undefined} onChange={(e) => change('from', e.target.value)} />
                 </div>
                 {!single && <div>
                     <label className="form-label" htmlFor={`${id}-to`}>{monthly ? 'По месяц' : 'Дата по'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" aria-invalid={!dates} aria-describedby={!dates ? `${id}-error` : undefined} value={draftTo} min={monthly ? monthLimits?.min : draftFrom || undefined} max={monthly ? monthLimits?.max : undefined} onChange={(e) => change('to', e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : undefined} value={draftTo} min={monthly ? monthLimits?.min : draftFrom || undefined} max={monthly ? monthLimits?.max : undefined} onChange={(e) => change('to', e.target.value)} />
                 </div>}
             </div>
-            {!dates && <div id={`${id}-error`} className="small text-danger px-3 pb-2">Проверьте границы периода.{maxDays && ` До ${maxDays} дней включительно.`}{monthLimits && ` Годы ${monthLimits.min.slice(0, 4)}–${monthLimits.max.slice(0, 4)}.`}</div>}
+            {invalid && <div id={`${id}-error`} className="small text-danger px-3 pb-2">Проверьте границы периода.{maxDays && ` До ${maxDays} дней включительно.`}{monthLimits && ` Годы ${monthLimits.min.slice(0, 4)}–${monthLimits.max.slice(0, 4)}.`}</div>}
             <div className="vf-ops-pop__footer">
                 <button type="submit" className="btn btn-primary btn-sm" disabled={!dates}>Применить</button>
             </div>

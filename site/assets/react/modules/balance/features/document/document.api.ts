@@ -1,17 +1,19 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
-import { LIST_URL } from '../accounts/accounts.api';
+import { LIST_URL as ACCOUNTS_URL } from '../accounts/accounts.api';
 import type { DocAccount, SavedDocument, SaveRequest } from './document.types';
 
-const URL = '/api/balance/documents';
-const documentUrl = (id: string): string => `${URL}/${encodeURIComponent(id)}`;
+export const LIST_URL = '/api/balance/documents';
+const documentUrl = (id: string): string => `${LIST_URL}/${encodeURIComponent(id)}`;
 
 /** Страницы раздела. */
 export const PAGES = {
     balance: '/balance/',
     journal: '/balance/journal',
+    create: '/balance/documents/new',
     newAccount: '/balance/accounts/new',
     document: (id: string): string => `/balance/documents/${encodeURIComponent(id)}`,
+    reverse: (id: string): string => `/balance/documents/${encodeURIComponent(id)}?reverse=1`,
     history: (id: string): string => `/balance/history/operation/${encodeURIComponent(id)}`,
     cash: (source: string): string => `/balance/cash?source=${encodeURIComponent(source)}`,
     target: (accountId: string, documentId: string): string => `/balance/accounts/${encodeURIComponent(accountId)}/target?document=${encodeURIComponent(documentId)}`,
@@ -20,7 +22,7 @@ export const PAGES = {
 
 /** `id: null` — новый документ. Отказ в проведении приходит успешным ответом с `error`. */
 export function saveDocument(id: string | null, body: SaveRequest, csrfToken: string): Promise<SavedDocument> {
-    return id === null ? apiFetch(URL, { method: 'POST', body, csrfToken }) : apiFetch(documentUrl(id), { method: 'PUT', body, csrfToken });
+    return id === null ? apiFetch(LIST_URL, { method: 'POST', body, csrfToken }) : apiFetch(documentUrl(id), { method: 'PUT', body, csrfToken });
 }
 
 export function postDocument(id: string, body: components['schemas']['BalanceDocumentPostRequest'], csrfToken: string): Promise<void> {
@@ -37,7 +39,7 @@ export function reverseDocument(id: string, body: components['schemas']['Balance
 
 /** Счета с остатками на сейчас — после создания счёта в соседней вкладке. */
 export async function loadAccounts(): Promise<DocAccount[]> {
-    const list = await apiFetch<components['schemas']['BalanceAccountList']>(LIST_URL);
+    const list = await apiFetch<components['schemas']['BalanceAccountList']>(ACCOUNTS_URL);
     const articles = new Map(list.articles.map((article) => [article.id, article]));
 
     return list.accounts.map((account) => ({

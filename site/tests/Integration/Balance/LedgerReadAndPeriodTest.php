@@ -8,6 +8,7 @@ use App\Balance\Application\BalanceLedgerService;
 use App\Balance\Application\BalancePeriodAction;
 use App\Balance\Application\GrantBalanceAccessAction;
 use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Query\JournalQuery;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
 use App\Company\Entity\CompanyMember;
@@ -31,6 +32,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     private string $passive;
     private BalanceAccess $access;
     private LedgerQuery $query;
+    private JournalQuery $journal;
 
     protected function setUp(): void
     {
@@ -49,6 +51,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         $active->method('getActiveCompany')->willReturn($company);
         $this->access = new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
         $this->query = new LedgerQuery($this->connection);
+        $this->journal = new JournalQuery($this->connection, $this->query);
         $now = '2026-01-01 00:00:00';
         $this->connection->insert('balance_books', ['id' => Uuid::uuid7()->toString(), 'company_id' => $this->company, 'currency' => 'RUB', 'start_date' => '2026-01-01', 'initialized' => true, 'created_at' => $now, 'updated_at' => $now]);
         foreach (['asset', 'passive'] as $type) {
@@ -75,8 +78,8 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertSame('15000', $card['entries'][0]['balance']);
         self::assertSame('10000', $this->query->balance($this->company, '2026-01-09')['asset']);
         self::assertSame('5000', $this->query->compare($this->company, '2026-01-09', '2026-01-31')['after']['accounts'][0]['change']);
-        self::assertSame(2, $this->query->journal($this->company)['total']);
-        $document = $this->query->document($this->company, $this->query->journal($this->company)['items'][0]['id']);
+        self::assertSame(2, $this->journal->page($this->company)['total']);
+        $document = $this->query->document($this->company, $this->journal->page($this->company)['items'][0]['id']);
         self::assertCount(2, $document['lines']);
         self::assertSame('5000', $document['lines'][0]['amount']);
         self::assertSame('0', $this->query->statement(Uuid::uuid7()->toString(), '2026-01-01', '2026-01-31')['asset']);
@@ -212,7 +215,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     public function testMalformedJournalFilterReturnsValidationError(string $filter): void
     {
         try {
-            $this->query->journal($this->company, [$filter => 'not-a-uuid']);
+            $this->journal->page($this->company, [$filter => 'not-a-uuid']);
             self::fail('Malformed filter accepted.');
         } catch (BalanceLedgerException $error) {
             self::assertSame(422, $error->statusCode);
@@ -351,9 +354,9 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         $ledger->post($this->company, $this->actor, $first, 1);
         $draft = $ledger->saveDraft($this->company, $this->actor, 'order-c', 'operation', '2026-01-01', 'Draft', $lines);
         $opening = (string) $this->connection->fetchOne("SELECT id FROM balance_operations WHERE company_id=? AND kind='opening'", [$this->company]);
-        $journal = $this->query->journal($this->company, ['from' => '2026-01-01', 'to' => '2026-01-01']);
+        $journal = $this->journal->page($this->company, ['from' => '2026-01-01', 'to' => '2026-01-01']);
         self::assertSame([$draft, $first, $second, $opening], array_column($journal['items'], 'id'));
-        $posted = $this->query->journal($this->company, ['from' => '2026-01-01', 'to' => '2026-01-01', 'status' => 'posted']);
+        $posted = $this->journal->page($this->company, ['from' => '2026-01-01', 'to' => '2026-01-01', 'status' => 'posted']);
         self::assertSame([$first, $second, $opening], array_column($posted['items'], 'id'));
         $card = $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-01');
         self::assertSame([$second, $first], array_column($card['entries'], 'id'));

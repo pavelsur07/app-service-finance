@@ -27,6 +27,9 @@ export function formatShort(minor: bigint, digits: number): string {
 /** Со знаком: `+1 500`, `−1 500`, `0`. */
 export const formatSigned = (minor: bigint, digits: number): string => (minor > 0n ? '+' : '') + formatShort(minor, digits);
 
+/** Изменение в отчёте: все знаки валюты, со знаком. */
+export const formatChange = (minor: bigint, digits: number): string => (minor > 0n ? '+' : '') + formatMinor(minor, digits);
+
 const MAX_MINOR = 9223372036854775807n;
 
 /** Ввод пользователя → минимальные единицы. null — пусто, не число, ноль, лишние знаки или больше предела книги. */

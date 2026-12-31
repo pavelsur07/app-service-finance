@@ -1,0 +1,10 @@
+/* Итоги «Актив — Пассив» и отметка равенства: «Счета учёта» и «Баланс». */
+.vf-ac-eq{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;padding:12px 16px;border-bottom:1px solid var(--vf-border);background:var(--vf-table-readonly-bg)}
+.vf-ac-eq dl{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}
+.vf-ac-eq dt{color:var(--vf-text-muted);font-size:12px;font-weight:400}
+.vf-ac-eq dd{margin:0;font-weight:var(--vf-weight-semibold);font-variant-numeric:tabular-nums;white-space:nowrap}
+.vf-ac-eq__st{display:flex;align-items:center;gap:6px;margin-left:auto;color:var(--vf-green);font-size:13px;font-weight:var(--vf-weight-medium)}
+.vf-ac-eq__st.is-bad{color:var(--vf-danger-text,#b42318)}
+@media (max-width:767.98px){
+.vf-ac-eq__st{margin-left:0}
+}
