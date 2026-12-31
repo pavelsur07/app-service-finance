@@ -3,7 +3,8 @@
 .vf-balance .vf-page-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .vf-balance .card-header-tabs { flex-wrap: nowrap; }
 @media (max-width: 767.98px) {
-  /* Три вкладки и «Настройка» на переключателе помещаются в одну строку от 360px. */
+  /* В настройках остаются две вкладки и «Ещё», в отчётах видны все три. */
+  .vf-balance .card-header-tabs .nav-link { padding-inline: var(--vf-space-2); }
   .vf-balance .vf-card > .card-header { padding-inline: var(--vf-space-2); }
   .vf-balance .card-header-tabs { gap: 0; }
 }

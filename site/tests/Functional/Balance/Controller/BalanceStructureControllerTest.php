@@ -77,7 +77,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $props = json_decode($raw, true, flags: \JSON_THROW_ON_ERROR);
         self::assertNull($props['newUrl']);
         self::assertSelectorNotExists('[data-balance-root] a[href="/balance/structure/new"]');
-        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Статьи');
+        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Статьи баланса');
         self::assertNull($props['moveUrl']);
         self::assertNotEmpty($props['items']);
         foreach ($props['items'] as $item) {
