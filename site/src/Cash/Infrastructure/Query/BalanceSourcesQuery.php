@@ -6,6 +6,7 @@ namespace App\Cash\Infrastructure\Query;
 
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Facade\CashFacade;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
@@ -54,29 +55,39 @@ final readonly class BalanceSourcesQuery
     public function balanceSourceSummaries(string $companyId, array $ids): array
     {
         $rows = $this->connection->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT i.id, t.occurred_at::date AS date,CASE WHEN t.deleted_at IS NULL THEN t.id END AS transaction_id,t.amount::text,t.currency
+            SELECT i.id, t.occurred_at::date AS date,CASE WHEN t.deleted_at IS NULL THEN t.id END AS transaction_id,t.amount::text,t.currency,t.description
             FROM jsonb_array_elements_text(?::jsonb) i(id)
             LEFT JOIN cash_transfer tr ON tr.company_id=? AND tr.id=i.id::uuid
             JOIN cash_transaction t ON t.company_id=? AND t.id=COALESCE(tr.source_transaction_id,i.id::uuid)
             SQL, [json_encode($ids, \JSON_THROW_ON_ERROR), $companyId, $companyId]);
 
-        return array_map(static fn (array $row) => new \App\Cash\Application\DTO\BalanceSourceSummary($row['date'], $row['transaction_id'], $row['amount'], $row['currency']), $rows);
+        return array_map(static fn (array $row) => new \App\Cash\Application\DTO\BalanceSourceSummary($row['date'], $row['transaction_id'], $row['amount'], $row['currency'], $row['description']), $rows);
     }
 
-    /** @return list<BalanceSource> */
-    public function fetch(string $companyId, string $from, string $to, ?string $sourceId, ?int $limit, int $offset): array
+    /**
+     * @param list<string>|null $sourceIds null — все операции
+     * @param array{date:string,transactionId:string}|null $after последняя прочитанная операция: порция без повторного прохода прежних
+     *
+     * @return list<BalanceSource>
+     */
+    public function fetch(string $companyId, string $from, string $to, ?array $sourceIds, ?int $limit, int $offset, ?array $after = null): array
     {
         Assert::uuid($companyId);
         $parameters = ['company' => $companyId, 'start' => $from, 'end' => $to];
         $filter = '';
-        if (null !== $sourceId) {
-            Assert::uuid($sourceId);
+        if (null !== $sourceIds) {
+            Assert::allUuid($sourceIds);
             $filter = <<<'SQL'
-                AND (t.id = :source OR t.id = (
-                    SELECT source_transaction_id FROM cash_transfer WHERE company_id = :company AND id = :source
-                )) AND COALESCE(tr.id, t.id) = :source
+                AND (t.id IN (:sources) OR t.id IN (
+                    SELECT source_transaction_id FROM cash_transfer WHERE company_id = :company AND id IN (:sources)
+                )) AND COALESCE(tr.id, t.id) IN (:sources)
                 SQL;
-            $parameters['source'] = $sourceId;
+            $parameters['sources'] = $sourceIds;
+        }
+
+        if (null !== $after) {
+            $filter .= ' AND t.occurred_at >= :afterDate AND (t.occurred_at, t.id) > (:afterDate, :afterId)';
+            $parameters += ['afterDate' => $after['date'], 'afterId' => $after['transactionId']];
         }
 
         $page = null === $limit ? '' : sprintf('LIMIT %d OFFSET %d', max(1, $limit), max(0, $offset));
@@ -123,7 +134,7 @@ final readonly class BalanceSourcesQuery
               )
               {$filter}
             ORDER BY t.occurred_at, t.id {$page}
-            SQL, $parameters);
+            SQL, $parameters, null === $sourceIds ? [] : ['sources' => ArrayParameterType::STRING]);
 
         $sources = [];
         foreach ($rows as $row) {

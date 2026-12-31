@@ -36,9 +36,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->configure($client);
         [$asset, $passive] = $this->accounts($id);
         $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100.00'], [$passive, 'increase', '100.00']]);
-        $client->request('GET', '/balance/cash');
-        $client->submitForm('Включить от моего имени');
-        self::assertResponseRedirects();
+        $client->jsonRequest('POST', '/api/balance/cash/automation', ['revision' => 0, 'enabled' => true], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, \App\Balance\Infrastructure\Http\BalanceApiSubscriber::TOKEN_ID)]);
+        self::assertResponseIsSuccessful();
         $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
         self::assertNotNull($company);
         $tx = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->withOccurredAt(new \DateTimeImmutable('2026-08-03'))->build();
@@ -186,130 +185,6 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(['manage' => false, 'prepare' => true, 'post' => false], $props['permissions']);
         $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true, 'confirmZero' => true], expected: 403);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
-    }
-
-    public function testDuplicateMoneySelectionKeepsDraftOnScreen(): void
-    {
-        $client = static::createClient();
-        $id = $this->loginOwner($client);
-        $this->configure($client);
-        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
-        self::assertNotNull($company);
-        $keys = [];
-        foreach (['Банк А', 'Банк Б'] as $name) {
-            $account = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->getMoneyAccount();
-            $account->setName($name);
-            $keys[] = 'changes[money:'.$account->getId().']';
-            $this->em()->persist($account);
-        }
-        $this->em()->flush();
-        $client->request('GET', '/balance/cash');
-        $bank = $this->em()->getConnection()->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_MAIN_BANK'", [$id]);
-        $client->submitForm('Предпросмотр', array_fill_keys($keys, $bank));
-        self::assertResponseIsSuccessful();
-        self::assertSelectorCount(2, '#cash-pick option[selected][value="'.$bank.'"]');
-        self::assertSelectorNotExists('[data-cash-preview]');
-    }
-
-    public function testAdvancedCatalogCanSaveAnExceptionBeforeFirstPayment(): void
-    {
-        $client = static::createClient();
-        $id = $this->loginOwner($client);
-        $this->configure($client);
-        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
-        self::assertNotNull($company);
-        $category = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $company);
-        $category->setName('Выплаты площадок')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('OP_IN_CUSTOMERS');
-        $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withCompany($company)->withIndex(61892)->build();
-        $this->em()->persist($party);
-        $this->em()->persist($category);
-        $this->em()->flush();
-        $client->request('GET', '/balance/cash?mode=advanced&edit=category:in:'.$category->getId());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#cash-edit', 'Выплаты площадок');
-        $db = $this->em()->getConnection();
-        $wb = $db->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_AR_WB'", [$id]);
-        $client->submitForm('Сохранить правило', ['party' => $party->getId(), 'account' => $wb]);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertSelectorTextContains('main', 'Правила контрагентов');
-        $state = json_decode($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]), true);
-        self::assertSame($wb, $state['rules']['party:'.$party->getId().':in:'.$category->getId()]);
-        self::assertCount(1, $state['rules']);
-        $ozon = $this->em()->getConnection()->fetchOne("SELECT id FROM balance_accounts WHERE company_id=? AND code='ACC_AR_OZON'", [$id]);
-        $client->submitForm('Сохранить', ['account' => $ozon]);
-        $client->followRedirect();
-        $changed = json_decode($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]), true);
-        self::assertSame($ozon, $changed['rules']['party:'.$party->getId().':in:'.$category->getId()]);
-    }
-
-    public function testOwnerPreviewsAppliesAndUndoesQuickSetup(): void
-    {
-        $client = static::createClient();
-        $id = $this->loginOwner($client);
-        $this->configure($client);
-        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
-        self::assertNotNull($company);
-        $account = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->getMoneyAccount();
-        $this->em()->persist($account);
-        $this->em()->flush();
-        $client->request('GET', '/balance/cash');
-        self::assertSelectorTextContains('[data-cash-mode]', 'Быстрая настройка');
-        $client->submitForm('Предпросмотр', ['changes[money:'.$account->getId().']' => 'create']);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-cash-preview]', 'Без записи');
-        $read = fn () => $this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$id]);
-        self::assertNull($read());
-        $client->submitForm('Применить настройки');
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertArrayHasKey('money:'.$account->getId(), json_decode($read(), true)['rules']);
-        $created = json_decode($read(), true)['rules']['money:'.$account->getId()];
-        $client->submitForm('Отменить последнее применение');
-        $client->followRedirect();
-        self::assertSelectorExists('#cash-pick option[selected][value="'.$created.'"]');
-        self::assertSelectorNotExists('#cash-pick option[value="create"]');
-        self::assertSame([], json_decode($read(), true)['rules']);
-        $client->clickLink('Расширенная настройка');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-cash-catalog]', 'Правила по статьям');
-    }
-
-    public function testOwnerMapsMoneyAccountFromPaymentAndSeesItsSource(): void
-    {
-        $client = static::createClient();
-        $id = $this->loginOwner($client);
-        $this->configure($client);
-        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
-        self::assertNotNull($company);
-        $tx = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->withOccurredAt(new \DateTimeImmutable('2026-08-03'))->build();
-        $this->em()->persist($tx->getMoneyAccount());
-        $this->em()->persist($tx);
-        $this->em()->flush();
-        $client->request('GET', '/balance/cash?mode=advanced');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('details', 'Нет связи');
-        $client->submitForm('Сохранить', ['account' => 'create']);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertSelectorTextContains('details', 'Выберите счет');
-        $client->clickLink('Операция ДДС');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('a[href="/balance/cash?source='.$tx->getId().'"]');
-    }
-
-    public function testOwnerReviewsCashSettingsAndMustUseCsrf(): void
-    {
-        $client = static::createClient();
-        $companyId = $this->loginOwner($client);
-        $this->configure($client);
-        $client->request('GET', '/balance/cash');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root] h1', 'Проводки ДДС');
-        self::assertSelectorTextContains('[data-balance-root]', 'Начальные остатки');
-        $client->request('POST', '/balance/cash', ['action' => 'enable']);
-        self::assertResponseStatusCodeSame(403);
-        self::assertNull($this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$companyId]));
     }
 
     public function testAllScreensUseLegacyShellAndHighlightTheirSection(): void

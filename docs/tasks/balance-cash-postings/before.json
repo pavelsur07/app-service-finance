@@ -1,0 +1,232 @@
+{
+    "settings": {
+        "owner": "fe597889-10da-45a8-bf8b-b231ad61d195",
+        "rules": {
+            "money:0cdb8905-eb65-4f1c-b86f-31e70462f060": "01a2cc35-7fc2-71f0-95ac-ea8e51ec1877",
+            "money:29d6cfdb-ed5f-4caf-9e3c-f935b0938943": "01a2cc35-7fc5-71cf-a2f9-d0de87c861d8",
+            "money:b1d00469-0dd6-4b59-bf71-14a5aed8889b": "01a2cc35-7fc6-73cd-9aa4-5d0aac41adad",
+            "category:in:371c02a5-bebb-4aca-929d-2d6972a18b85": "01a2cc35-7fc9-71ed-b1f2-b7adb5d6dba6",
+            "category:in:4c5c3a91-8147-481f-a405-351e62eed0f2": "01a2cc35-7fd4-739c-b3db-eea6023c4847",
+            "category:out:95cf512f-c32e-4910-b63d-b7ef6cf78adc": "01a2cc35-7fd8-731b-97dd-ef188bea4b84",
+            "category:out:e13a3841-900c-41df-a89d-7d7d566bf184": "01a2cc35-7fda-72a6-9dbc-fe1cad6b9d6d",
+            "party:cb920acf-9faf-4659-9d51-b773e8f8cbf4:in:42cf060f-c2bb-42c7-823f-30eae8c96929": "01a2cc35-7fc7-7229-8ac9-32601d8431b5",
+            "party:dc6e4372-ccae-4ec7-a4d7-abe0cf49e7e1:out:7fab267d-1a1d-4fe4-8d07-d0e5a1785431": "01a2cc35-7fd8-731b-97dd-ef188bea4b84"
+        },
+        "revision": 3,
+        "presetKeys": [
+            "category:in:371c02a5-bebb-4aca-929d-2d6972a18b85",
+            "category:in:4c5c3a91-8147-481f-a405-351e62eed0f2"
+        ],
+        "presetVersion": 1
+    },
+    "report": {
+        "2026-06-30": {
+            "outside": 0,
+            "date": "2026-06-30",
+            "accounts": [
+                {
+                    "name": "Касса",
+                    "opening": "50000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "50000.00",
+                    "initial": "50000.00",
+                    "expected": "50000.00",
+                    "actual": "50000.00",
+                    "difference": "0.00"
+                },
+                {
+                    "name": "Накопительный счёт",
+                    "opening": "0.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "0.00",
+                    "initial": null,
+                    "expected": "0.00",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Новая касса",
+                    "opening": "0.00",
+                    "reference": "Ввод ДДС e01ab70d-4403-4d48-b375-5253cd75cd08",
+                    "opened": "2026-03-01",
+                    "entry": "15000.00",
+                    "initial": null,
+                    "expected": "15000.00",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Расчётный счёт",
+                    "opening": "1000000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "1000000.00",
+                    "initial": "1000000.00",
+                    "expected": "1372021.00",
+                    "actual": "1642021.00",
+                    "difference": "270000.00"
+                },
+                {
+                    "name": "Эквайринг",
+                    "opening": "41880.25",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "41880.25",
+                    "initial": "41880.25",
+                    "expected": "41880.25",
+                    "actual": "41880.25",
+                    "difference": "0.00"
+                }
+            ],
+            "total": 15,
+            "missing": 8,
+            "matched": false,
+            "openingOk": false,
+            "manual": false,
+            "digest": "2128734731a6f3f2e88146c0c30751014f0d66328c912dfb004d6fca80d0c051",
+            "readyCount": 8,
+            "issueCount": 8
+        },
+        "2026-11-30": {
+            "outside": 0,
+            "date": "2026-11-30",
+            "accounts": [
+                {
+                    "name": "Касса",
+                    "opening": "50000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "50000.00",
+                    "initial": "50000.00",
+                    "expected": "50000.00",
+                    "actual": "50000.00",
+                    "difference": "0.00"
+                },
+                {
+                    "name": "Накопительный счёт",
+                    "opening": "0.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "0.00",
+                    "initial": null,
+                    "expected": "0.00",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Новая касса",
+                    "opening": "0.00",
+                    "reference": "Ввод ДДС e01ab70d-4403-4d48-b375-5253cd75cd08",
+                    "opened": "2026-03-01",
+                    "entry": "15000.00",
+                    "initial": null,
+                    "expected": "15000.00",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Расчётный счёт",
+                    "opening": "1000000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "1000000.00",
+                    "initial": "1000000.00",
+                    "expected": "1309045.00",
+                    "actual": "1642021.00",
+                    "difference": "332976.00"
+                },
+                {
+                    "name": "Эквайринг",
+                    "opening": "41880.25",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "41880.25",
+                    "initial": "41880.25",
+                    "expected": "41880.25",
+                    "actual": "41880.25",
+                    "difference": "0.00"
+                }
+            ],
+            "total": 25,
+            "missing": 18,
+            "matched": false,
+            "openingOk": false,
+            "manual": false,
+            "digest": "37364144ea4866e1044638a39c59ef880b6a54873f03f4268c9f0aad8e2d2166",
+            "readyCount": 18,
+            "issueCount": 18
+        },
+        "2026-12-31": {
+            "outside": 1,
+            "date": "2026-12-31",
+            "accounts": [
+                {
+                    "name": "Касса",
+                    "opening": "50000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "50000.00",
+                    "initial": "50000.00",
+                    "expected": "-913200.00",
+                    "actual": "50000.00",
+                    "difference": "963200.00"
+                },
+                {
+                    "name": "Накопительный счёт",
+                    "opening": "0.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "0.00",
+                    "initial": null,
+                    "expected": "1234.56",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Новая касса",
+                    "opening": "0.00",
+                    "reference": "Ввод ДДС e01ab70d-4403-4d48-b375-5253cd75cd08",
+                    "opened": "2026-03-01",
+                    "entry": "15000.00",
+                    "initial": null,
+                    "expected": "15000.00",
+                    "actual": null,
+                    "difference": null
+                },
+                {
+                    "name": "Расчётный счёт",
+                    "opening": "1000000.00",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "1000000.00",
+                    "initial": "1000000.00",
+                    "expected": "1485294.50",
+                    "actual": "1642021.00",
+                    "difference": "156726.50"
+                },
+                {
+                    "name": "Эквайринг",
+                    "opening": "41880.25",
+                    "reference": null,
+                    "opened": "2026-01-01",
+                    "entry": "41880.25",
+                    "initial": "41880.25",
+                    "expected": "41880.25",
+                    "actual": "41880.25",
+                    "difference": "0.00"
+                }
+            ],
+            "total": 43,
+            "missing": 36,
+            "matched": false,
+            "openingOk": false,
+            "manual": false,
+            "digest": "a9e2d9b3179efec1dbb400cfb6fcfe5710204adefd4d004f708304f28164848b",
+            "readyCount": 21,
+            "issueCount": 36
+        }
+    },
+    "ms": 156.456365
+}
