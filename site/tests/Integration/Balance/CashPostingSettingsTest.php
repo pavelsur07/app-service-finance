@@ -52,7 +52,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
         $balance->ensureStandardChart($this->id);
         $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
-        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
+        $this->settings = new CashPostingSettings($this->connection, $access, $balance, $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class), self::getContainer()->get(\App\Company\Facade\CounterpartyFacade::class));
     }
 
     private function access(User $user): BalanceAccess
@@ -63,6 +63,132 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $active->method('getActiveCompany')->willReturn($this->company);
 
         return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
+    }
+
+    public function testPresetUsesCodesBeforeNamesAndDoesNotTouchManualRules(): void
+    {
+        $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $typed->setName('Вклад')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('FIN_IN_OWNER_CONTRIBUTION');
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Взнос собственника')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW);
+        $money = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        foreach ([$typed, $custom, $money] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection));
+        $plan = $catalog->build($this->id);
+        $key = 'category:in:'.$typed->getId();
+        $other = 'category:in:'.$custom->getId();
+        self::assertSame($this->accounts['ACC_CONTRIBUTED'], $plan['suggestions'][$key]);
+        self::assertArrayNotHasKey($other, $plan['suggestions']);
+        self::assertSame([$this->accounts['ACC_CONTRIBUTED']], $plan['rows'][$other]['options']);
+        self::assertArrayHasKey('money:'.$money->getId(), $plan['suggestions']);
+        self::assertSame(0, $this->settings->read($this->id)['revision']);
+        $this->settings->save($this->id, $this->actor, 0, ['money:'.$money->getId() => $this->accounts['ACC_ACQUIRING']]);
+        self::assertArrayNotHasKey('money:'.$money->getId(), $catalog->build($this->id)['suggestions']);
+        self::assertNull($custom->getGroupCode());
+    }
+
+    public function testPreviewRejectsStalePaymentAndAppliesOnceWithoutPosting(): void
+    {
+        $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $typed->setName('Вклад')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('FIN_IN_OWNER_CONTRIBUTION');
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withAmount('123.45')->withDirection(CashDirection::INFLOW)->withCashflowCategory($typed)->build();
+        $tx->getMoneyAccount()->setOpeningBalanceDate(new \DateTimeImmutable('2024-01-01', new \DateTimeZone('UTC')))->setOpeningBalance('17.00');
+        foreach ([$typed, $tx->getMoneyAccount(), $tx] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $query = new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection);
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query);
+        $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
+        $changes = $catalog->build($this->id)['suggestions'];
+        $preview = $action->preview($this->id, $changes);
+        self::assertCount(1, $preview['openings']);
+        self::assertSame('123.45', $preview['inflow']);
+        self::assertSame(1, $preview['ready']);
+        self::assertSame(0, $this->settings->read($this->id)['revision']);
+        $this->connection->update('cash_transaction', ['amount' => '90.00'], ['company_id' => $this->id, 'id' => $tx->getId()]);
+        try {
+            $action->apply($this->id, $this->actor, 0, $changes, $preview['digest']);
+            self::fail('Изменились операции.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        $fresh = $action->preview($this->id, $changes);
+        $action->apply($this->id, $this->actor, 0, $changes, $fresh['digest']);
+        $saved = $this->settings->read($this->id);
+        self::assertEquals($changes, $saved['rules']);
+        self::assertNull($saved['owner']);
+        self::assertSame([], $catalog->build($this->id)['suggestions']);
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_cash_sources WHERE company_id=?', [$this->id]));
+        $action->undo($this->id, $this->actor, 1);
+        self::assertSame([], $this->settings->read($this->id)['rules']);
+        self::assertSame(2, $this->settings->read($this->id)['revision']);
+    }
+
+    public function testManualCatalogRuleBeforeFirstPaymentAndUnknownParty(): void
+    {
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Свой платёж')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::OUTFLOW);
+        $this->em->persist($custom);
+        $this->em->flush();
+        $key = 'category:out:'.$custom->getId();
+        $this->settings->save($this->id, $this->actor, 0, [$key => $this->accounts['ACC_AP_SUPPLIERS']]);
+        self::assertSame($this->accounts['ACC_AP_SUPPLIERS'], $this->settings->read($this->id)['rules'][$key]);
+        foreach (['category:in:'.$custom->getId(), 'party:'.\Ramsey\Uuid\Uuid::uuid7()->toString().':out:'.$custom->getId(), 'category:out:'.\Ramsey\Uuid\Uuid::uuid7()->toString()] as $invalid) {
+            try {
+                $this->settings->save($this->id, $this->actor, 1, [$invalid => $this->accounts['ACC_AR_OTHER']]);
+                self::fail('Нет допустимого ключа в компании.');
+            } catch (BalanceLedgerException) {
+                self::assertSame(1, $this->settings->read($this->id)['revision']);
+            }
+        }
+    }
+
+    public function testMarketplaceRequiresAnExplicitPartyForItsPayoutAccount(): void
+    {
+        $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withCompany($this->company)->withIndex(61501)->build();
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Выплаты')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode('OP_IN_CUSTOMERS');
+        $this->em->persist($custom);
+        $this->em->persist($party);
+        $this->em->flush();
+        $key = 'party:'.$party->getId().':in:'.$custom->getId();
+        $this->settings->save($this->id, $this->actor, 0, [$key => $this->accounts['ACC_AR_WB']]);
+        self::assertSame($this->accounts['ACC_AR_WB'], $this->settings->read($this->id)['rules'][$key]);
+        $this->expectException(BalanceLedgerException::class);
+        $this->settings->save($this->id, $this->actor, 1, ['category:in:'.$custom->getId() => $this->accounts['ACC_AR_WB']]);
+    }
+
+    public function testPresetExcludesForeignPaymentsAndReusesExistingAccount(): void
+    {
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withCurrency('USD')->build();
+        $tx->getMoneyAccount()->setCurrency('USD')->setName('Валютный');
+        $money = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->build()->getMoneyAccount();
+        $custom = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $custom->setName('Взнос собственника')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW)->assignGroupCode((string) $custom->getId());
+        foreach ([$tx->getMoneyAccount(), $tx, $money, $custom] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $query = new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection);
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query);
+        $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
+        $key = 'money:'.$money->getId();
+        $changes = [$key => 'create'];
+        $preview = $action->preview($this->id, $changes);
+        self::assertSame(0, $preview['missing']);
+        self::assertSame(1, $preview['outside']);
+        $created = $this->accounts['ACC_MAIN_BANK'];
+        $this->connection->update('balance_accounts', ['code' => 'DDS_'.$money->getId()], ['company_id' => $this->id, 'id' => $created]);
+        $plan = $catalog->build($this->id);
+        self::assertTrue($plan['rows']['category:in:'.$custom->getId()]['hint']);
+        self::assertSame([$key => $created], $plan['suggestions']);
+        self::assertFalse($plan['rows'][$key]['create']);
+        $this->expectException(BalanceLedgerException::class);
+        $action->preview($this->id, $changes);
     }
 
     public function testOwnerAndRevisionProtectSettingsAndAudit(): void
@@ -103,7 +229,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->em->persist(CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($user)->build());
         $this->em->persist(new BalanceAccessGrant($this->id, (string) $user->getId(), true, true));
         $this->em->flush();
-        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class));
+        $settings = new CashPostingSettings($this->connection, $this->access($user), self::getContainer()->get(BalanceFacade::class), $this->cash, self::getContainer()->get(\App\Balance\Application\BalanceStructureService::class), self::getContainer()->get(\App\Company\Facade\CounterpartyFacade::class));
         $this->expectException(AccessDeniedException::class);
         $settings->save($this->id, (string) $user->getId(), 0, []);
     }

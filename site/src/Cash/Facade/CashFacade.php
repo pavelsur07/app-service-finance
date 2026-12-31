@@ -111,6 +111,12 @@ final readonly class CashFacade
     ) {
     }
 
+    /** @return list<array{id:string,name:string,direction:?string,code:?string,hint:?string}> */
+    public function postingCategories(string $companyId): array
+    {
+        return $this->balanceSources->categories($companyId);
+    }
+
     /** @return list<BalanceSource> */
     public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array
     {
