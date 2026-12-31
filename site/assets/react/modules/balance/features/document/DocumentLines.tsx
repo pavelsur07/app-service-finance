@@ -1,7 +1,8 @@
 import { cn } from '@/react/shared/lib/cn';
 import { formatShort, parseMinor } from '../common/money';
-import { AccountPicker } from './AccountPicker';
+import { AccountPicker } from '../common/AccountPicker';
 import { BalanceBar } from './BalanceBar';
+import { PAGES } from './document.api';
 import { balanceAfter, balanceNow, balanceOf, DIRECTIONS, emptyLine, fillOf, negativeLines } from './documentForm';
 import type { DocumentForm, Errors, Line, Rules } from './documentForm';
 import type { DocAccount } from './document.types';
@@ -67,11 +68,10 @@ export function DocumentLines({ form, rules, accounts, errors, lockedAccountId, 
                                                 label={label}
                                                 invalid={error?.account !== undefined}
                                                 describedBy={error?.account === undefined ? undefined : `line-${line.key}-account`}
-                                                balance={opening ? null : { digits, symbol }}
-                                                canCreate={canCreate}
+                                                balance={opening ? undefined : { digits, symbol }}
                                                 autoOpen={line.key === justAdded}
                                                 onSelect={(accountId) => patch(line.key, { accountId })}
-                                                onCreate={onCreate}
+                                                create={canCreate ? { href: PAGES.newAccount, onOpen: onCreate } : undefined}
                                             />
                                         )}
                                         {account !== null && <div className="vf-bd-sub"><span className="vf-bd-side">{sideName(account.side)}</span> · {account.article} · {account.code}</div>}

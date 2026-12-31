@@ -4,7 +4,7 @@ import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
-import { isDate } from '../common/dates';
+import { isDate } from './dates';
 
 export interface DatePillProps {
     label: string;
@@ -15,32 +15,34 @@ export interface DatePillProps {
     selected: string;
     /** Пункт «без даты» первым в списке. */
     noneLabel?: string;
+    /** Первая доступная дата. */
+    min?: string;
     /** Последняя доступная дата. */
     max: string;
-    /** Подсказка, когда введена дата позже `max`. */
+    /** Подсказка, когда введена дата вне границ. */
     maxHint: string;
     /** null — выбран пункт «без даты». */
     onPick: (date: string | null) => void;
 }
 
 /** Выбор одной даты: готовые варианты и своя дата. */
-export function DatePill({ label, active, icon, dialogLabel, options, selected, noneLabel, max, maxHint, onPick }: DatePillProps): JSX.Element {
+export function DatePill({ label, active, icon, dialogLabel, options, selected, noneLabel, min = '', max, maxHint, onPick }: DatePillProps): JSX.Element {
     // id — подпись: в январе, апреле, июле и октябре конец прошлого месяца и квартала — одна дата.
-    const items = options.map(({ label: name, date }): PickerItem => ({ id: name, label: name, hint: formatDateRu(date), disabled: date > max }));
+    const items = options.map(({ label: name, date }): PickerItem => ({ id: name, label: name, hint: formatDateRu(date), disabled: date > max || date < min }));
 
     return (
         <FilterPill label={label} active={active} icon={icon} dialogLabel={dialogLabel}>
             {(close) => (
                 <>
                     <ListPicker items={items} selectedId={options.find(({ date }) => date === selected)?.label ?? selected} allLabel={noneLabel} onSelect={(item) => { close(); onPick(options.find((option) => option.label === item?.id)?.date ?? null); }} />
-                    <OwnDate max={max} maxHint={maxHint} onApply={(date) => { close(); onPick(date); }} />
+                    <OwnDate min={min} max={max} maxHint={maxHint} onApply={(date) => { close(); onPick(date); }} />
                 </>
             )}
         </FilterPill>
     );
 }
 
-function OwnDate({ max, maxHint, onApply }: Pick<DatePillProps, 'max' | 'maxHint'> & { onApply: (date: string) => void }): JSX.Element {
+function OwnDate({ min, max, maxHint, onApply }: Pick<DatePillProps, 'max' | 'maxHint'> & { min: string; onApply: (date: string) => void }): JSX.Element {
     const id = useId();
     const [draft, setDraft] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -48,7 +50,7 @@ function OwnDate({ max, maxHint, onApply }: Pick<DatePillProps, 'max' | 'maxHint
         event.preventDefault();
         if (!isDate(draft)) {
             setError('Укажите дату.');
-        } else if (draft > max) {
+        } else if (draft > max || draft < min) {
             setError(maxHint);
         } else {
             onApply(draft);
@@ -59,7 +61,7 @@ function OwnDate({ max, maxHint, onApply }: Pick<DatePillProps, 'max' | 'maxHint
         <form className="vf-br-own" onSubmit={submit} noValidate>
             <label htmlFor={id}>Другая дата</label>
             <div className="vf-br-own__row">
-                <input id={id} type="date" className="form-control" max={max} value={draft} aria-invalid={error !== null} aria-describedby={error === null ? undefined : `${id}-error`} onChange={(e) => { setDraft(e.target.value); setError(null); }} />
+                <input id={id} type="date" className="form-control" min={min || undefined} max={max} value={draft} aria-invalid={error !== null} aria-describedby={error === null ? undefined : `${id}-error`} onChange={(e) => { setDraft(e.target.value); setError(null); }} />
                 <button type="submit" className="btn">Показать</button>
             </div>
             {error !== null && <div id={`${id}-error`} className="invalid-feedback d-block" role="alert">{error}</div>}

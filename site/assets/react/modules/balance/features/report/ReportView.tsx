@@ -3,7 +3,7 @@ import '@/styles/components/balance-totals.css';
 import '../common/balance-screens.css';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { previousDay, previousMonthEnd, previousQuarterEnd, yearStart } from '../common/dates';
-import { DatePill } from './DatePill';
+import { DatePill } from '../common/DatePill';
 import type { Report } from './report.types';
 import { ReportSummary } from './ReportSummary';
 import { ReportTable } from './ReportTable';

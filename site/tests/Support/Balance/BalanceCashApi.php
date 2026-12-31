@@ -98,7 +98,11 @@ trait BalanceCashApi
         $this->em()->getConnection()->executeStatement('UPDATE balance_books SET cash_settings=? WHERE company_id=?', [json_encode(['revision' => $revision, 'owner' => $owner, 'rules' => $rules], \JSON_THROW_ON_ERROR), $company->getId()]);
     }
 
-    /** @return array<string, string> */
+    /**
+     * @return array<string, string>
+     *
+     * @phpstan-impure читает базу
+     */
     private function savedRules(Company $company): array
     {
         $settings = $this->em()->getConnection()->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$company->getId()]);
