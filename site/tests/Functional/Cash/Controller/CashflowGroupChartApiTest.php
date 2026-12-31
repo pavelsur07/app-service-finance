@@ -15,13 +15,17 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\ConsolidationMembershipBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Support\Cash\CashImportApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 /** Экран «Эталон группы» у статей ДДС (cashflow-group-chart, этап 3). */
-final class CashflowGroupChartControllerTest extends WebTestCaseBase
+final class CashflowGroupChartApiTest extends WebTestCaseBase
 {
+    use CashImportApi;
+
+    private const string URL = '/api/cash/cashflow-group-chart';
     private const HEAD = '0193eeee-0000-7000-8000-0000000003a1';
     private const MEMBER = '0193eeee-0000-7000-8000-0000000003a2';
 
@@ -50,71 +54,78 @@ final class CashflowGroupChartControllerTest extends WebTestCaseBase
 
     public function testMemberSeesHeadPlanAndAppliesIt(): void
     {
-        $this->client->loginUser($this->owner);
-        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
+        $this->login($this->owner);
 
-        $crawler = $this->client->request('GET', '/cashflow-categories/group-chart');
+        $plan = $this->ok($this->client, 'GET', self::URL);
+        self::assertSame(['head', 'Головная', false], [$plan['source'], $plan['headName'], $plan['empty']]);
+        self::assertStringContainsString('OP_OUT_RENT', implode(' ', $plan['create']));
 
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Головная', $crawler->filter('[data-test="group-chart-source"]')->text());
-        self::assertStringContainsString('OP_OUT_RENT', $crawler->filter('[data-test="group-chart-create"]')->text());
-
-        $this->client->submit($crawler->selectButton('Применить план')->form());
-
-        self::assertResponseRedirects('/cashflow-categories/group-chart');
+        $result = $this->ok($this->client, 'POST', self::URL.'/apply');
+        self::assertSame(\count($plan['create']), $result['created']);
         self::assertSame(37, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM cashflow_categories WHERE company_id = ? AND group_code IS NOT NULL', [self::MEMBER]));
-        $crawler = $this->client->followRedirect();
-        self::assertStringContainsString('совпадает с эталоном', $crawler->filter('[data-test="group-chart-plan"]')->text());
+        $plan = $this->ok($this->client, 'GET', self::URL);
+        self::assertSame([true, [], []], [$plan['empty'], $plan['conflicts'], $plan['unmatched']]);
+        self::assertSame(['bound' => 0, 'created' => 0, 'conflicts' => 0], $this->ok($this->client, 'POST', self::URL.'/apply'));
     }
 
-    public function testSyncedTreeWithUnmatchedIsNotReportedAsMatching(): void
+    public function testSyncedTreeStillListsUnmatchedCategory(): void
     {
-        $this->client->loginUser($this->owner);
-        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
-        $crawler = $this->client->request('GET', '/cashflow-categories/group-chart');
-        $this->client->submit($crawler->selectButton('Применить план')->form());
-        $this->category(self::MEMBER, 'Своя статья');
+        $this->login($this->owner);
+        $this->ok($this->client, 'POST', self::URL.'/apply');
+        $own = $this->category(self::MEMBER, 'Своя статья');
 
-        $plan = $this->client->request('GET', '/cashflow-categories/group-chart')->filter('[data-test="group-chart-plan"]')->text();
+        $plan = $this->ok($this->client, 'GET', self::URL);
 
-        self::assertStringNotContainsString('совпадает с эталоном', $plan);
-        self::assertStringContainsString('Автоматических изменений нет', $plan);
+        self::assertTrue($plan['empty']);
+        self::assertSame([$own], array_column($plan['unmatched'], 'id'));
     }
 
     public function testManualBindFromUnmatchedList(): void
     {
         $premises = $this->category(self::MEMBER, 'Помещение');
-        $this->client->loginUser($this->owner);
-        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
+        $this->login($this->owner);
+        $plan = $this->ok($this->client, 'GET', self::URL);
+        self::assertSame([$premises], array_column($plan['unmatched'], 'id'));
+        self::assertContains('OP_OUT_RENT', array_column($plan['freeCodes'], 'code'));
 
-        $crawler = $this->client->request('GET', '/cashflow-categories/group-chart');
-        $row = $crawler->filter(sprintf('[data-test="group-chart-unmatched"] [data-category="%s"]', $premises));
-        self::assertCount(1, $row);
-        $form = $row->selectButton('Привязать')->form(['code' => 'OP_OUT_RENT']);
-        $this->client->submit($form);
-
-        self::assertResponseRedirects('/cashflow-categories/group-chart');
+        $this->ok($this->client, 'POST', $this->bindUrl($premises), ['code' => 'OP_OUT_RENT']);
         self::assertSame('OP_OUT_RENT', $this->db()->fetchOne('SELECT group_code FROM cashflow_categories WHERE id = ?', [$premises]));
 
-        // Повтор — отказ флешем, код не меняется.
-        $this->client->request('POST', sprintf('/cashflow-categories/%s/group-code', $premises), ['code' => 'OP_OUT_SALARY', '_token' => (string) $form->getValues()['_token']]);
-        self::assertResponseRedirects('/cashflow-categories/group-chart');
-        self::assertStringContainsString('уже есть код', $this->client->followRedirect()->filter('.toast.text-bg-danger')->text());
+        $error = $this->fails($this->client, 422, 'cashflow_group_code_refused', 'POST', $this->bindUrl($premises), ['code' => 'OP_OUT_SALARY']);
+        self::assertStringContainsString('уже есть код', $error['message']);
+        $this->fails($this->client, 422, 'validation_failed', 'POST', $this->bindUrl($premises), ['code' => '']);
         self::assertSame('OP_OUT_RENT', $this->db()->fetchOne('SELECT group_code FROM cashflow_categories WHERE id = ?', [$premises]));
     }
 
-    public function testCannotBindForeignCategory(): void
+    public function testCannotBindForeignCategoryOrSkipCsrf(): void
     {
         $foreign = $this->category(self::HEAD, 'Чужая');
-        $this->client->loginUser($this->owner);
-        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
-        $crawler = $this->client->request('GET', '/cashflow-categories/group-chart');
-        $token = $crawler->filter('form[data-test="group-chart-apply"] input[name="_token"]')->attr('value');
+        $own = $this->category(self::MEMBER, 'Помещение');
+        $this->login($this->owner);
 
-        $this->client->request('POST', sprintf('/cashflow-categories/%s/group-code', $foreign), ['code' => 'OP_OUT_RENT', '_token' => $token]);
+        $this->fails($this->client, 404, 'not_found', 'POST', $this->bindUrl($foreign), ['code' => 'OP_OUT_RENT']);
+        $this->client->jsonRequest('POST', $this->bindUrl($own), ['code' => 'OP_OUT_RENT']);
+        self::assertResponseStatusCodeSame(403);
+        $this->client->jsonRequest('POST', self::URL.'/apply');
+        self::assertResponseStatusCodeSame(403);
 
-        self::assertResponseStatusCodeSame(404);
         self::assertNull($this->db()->fetchOne('SELECT group_code FROM cashflow_categories WHERE id = ?', [$foreign]));
+        self::assertNull($this->db()->fetchOne('SELECT group_code FROM cashflow_categories WHERE id = ?', [$own]));
+    }
+
+    public function testPageOfAnotherCompanyWritesNothing(): void
+    {
+        $this->login($this->owner);
+        $count = fn (): int => (int) $this->db()->fetchOne('SELECT COUNT(*) FROM cashflow_categories WHERE company_id = ?', [self::MEMBER]);
+        $before = $count();
+
+        // План открыли для головной, затем в соседней вкладке выбрали дочернюю.
+        foreach ([self::URL.'/apply', '/api/cash/cashflow-categories/import/apply'] as $url) {
+            $this->client->jsonRequest('POST', $url, [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'cash_api'), 'HTTP_X_PAGE_COMPANY' => self::HEAD]);
+            self::assertResponseStatusCodeSame(409);
+            self::assertStringContainsString('company_changed', (string) $this->client->getResponse()->getContent());
+        }
+        self::assertSame($before, $count());
     }
 
     public function testReadOnlyMemberSeesPlanButCannotChange(): void
@@ -129,19 +140,23 @@ final class CashflowGroupChartControllerTest extends WebTestCaseBase
             $this->em()->persist($entity);
         }
         $this->em()->flush();
-        $this->client->loginUser($reader);
-        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
+        $this->login($reader);
 
-        $this->client->request('GET', '/cashflow-categories/group-chart');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-test="group-chart-create"]');
-        self::assertSelectorNotExists('form[data-test="group-chart-apply"]');
-        self::assertSelectorNotExists('[data-test="group-chart-unmatched"] form');
-        $this->client->request('POST', '/cashflow-categories/group-chart/apply');
-        self::assertResponseStatusCodeSame(403);
-        $this->client->request('POST', sprintf('/cashflow-categories/%s/group-code', $premises), ['code' => 'OP_OUT_RENT']);
-        self::assertResponseStatusCodeSame(403);
+        self::assertNotSame([], $this->ok($this->client, 'GET', self::URL)['create']);
+        $this->fails($this->client, 403, 'access_denied', 'POST', self::URL.'/apply');
+        $this->fails($this->client, 403, 'access_denied', 'POST', $this->bindUrl($premises), ['code' => 'OP_OUT_RENT']);
         self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM cashflow_categories WHERE company_id = ? AND group_code IS NOT NULL', [self::MEMBER]));
+    }
+
+    private function login(User $user): void
+    {
+        $this->client->loginUser($user);
+        $this->setClientSessionValue($this->client, 'active_company_id', self::MEMBER);
+    }
+
+    private function bindUrl(string $id): string
+    {
+        return sprintf('/api/cash/cashflow-categories/%s/group-code', $id);
     }
 
     /** Несистемная статья без кода под «Операционной деятельностью». */

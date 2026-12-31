@@ -81,7 +81,7 @@ final readonly class CashflowCategoryListQuery
         return null !== $neighbour && !$category->isSystem() && !$neighbour->isSystem();
     }
 
-    private static function blockedReason(CashflowCategory $category, ?CashflowCategoryUsage $usage): ?string
+    public static function blockedReason(CashflowCategory $category, ?CashflowCategoryUsage $usage): ?string
     {
         return $category->deleteRefusal()
             ?? (null !== $usage && $usage->isUsed() ? $usage->summary().' '.CashflowCategoryInUseException::ADVICE : null);

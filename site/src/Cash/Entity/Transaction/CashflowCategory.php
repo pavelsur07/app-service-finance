@@ -480,6 +480,17 @@ class CashflowCategory
         $this->assertCanDelete();
     }
 
+    /** Совпадает ли всё, что задаёт форма статьи: повтор создания с тем же id. */
+    public function hasSameContent(self $other): bool
+    {
+        $content = static fn (self $item): array => [
+            $item->name ?? null, $item->systemCode, $item->description, $item->status, $item->sort, $item->parent?->id,
+            $item->getEffectiveFlowKind(), $item->allowPlDocument, $item->plCategory?->getId(),
+        ];
+
+        return $content($this) === $content($other);
+    }
+
     public function getLevel(): int
     {
         return $this->parent ? $this->parent->getLevel() + 1 : 1;

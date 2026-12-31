@@ -23,9 +23,10 @@ final class SaveCashflowCategoryAction
     ) {
     }
 
-    public function createDraft(\App\Company\Entity\Company $company): CashflowCategory
+    /** @param string|null $id ключ повтора из формы: он же id статьи */
+    public function createDraft(\App\Company\Entity\Company $company, ?string $id = null): CashflowCategory
     {
-        return new CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $company);
+        return new CashflowCategory($id ?? \Ramsey\Uuid\Uuid::uuid7()->toString(), $company);
     }
 
     public function __invoke(CashflowCategory $category): void
@@ -113,6 +114,11 @@ final class SaveCashflowCategoryAction
         $parentId = $category->getParent()?->getId();
         if ($this->entityManager->contains($category) && !isset($placements[$id])) {
             return 'Статья удалена. Обновите страницу.';
+        }
+        // Ключ повтора занят: параллельным запросом той же формы или статьёй другой компании.
+        if (!$this->entityManager->contains($category)
+            && (isset($placements[$id]) || [] !== $this->categories->findIdsOutsideCompany((string) $category->getCompany()->getId(), [$id]))) {
+            return 'Статья с этим ключом уже записана. Обновите страницу.';
         }
         if (null !== $parentId && !isset($placements[$parentId])) {
             return 'Родительская статья удалена. Обновите страницу.';

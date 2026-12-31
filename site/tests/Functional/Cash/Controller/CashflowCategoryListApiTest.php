@@ -265,25 +265,6 @@ final class CashflowCategoryListApiTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(403);
     }
 
-    public function testNewFormPreselectsOnlySuitableParent(): void
-    {
-        $client = static::createClient();
-        $company = $this->login($client);
-        $chain = [];
-        for ($level = 1; $level <= CashflowCategory::MAX_LEVEL; ++$level) {
-            $chain[$level] = $this->category($company, 'L'.$level, 10, $chain[$level - 1] ?? null);
-        }
-        $technical = $this->system($company, 'Технические операции', 40, CashflowCategory::CODE_TECHNICAL, CashflowFlowKind::TECHNICAL);
-        $foreign = $this->category($this->foreignCompany(), 'Чужая', 10);
-        $this->em()->flush();
-
-        foreach ([[$chain[4]->getId(), $chain[4]->getId()], [$chain[5]->getId(), ''], [$technical->getId(), ''], [$foreign->getId(), ''], ['garbage', '']] as [$requested, $expected]) {
-            $crawler = $client->request('GET', '/cashflow-categories/new?parent='.$requested);
-            self::assertResponseIsSuccessful();
-            self::assertSame($expected, $crawler->filter('#cashflow-category-new-form')->form()->getValues()['cashflow_category[parent]'] ?? null);
-        }
-    }
-
     private function login(KernelBrowser $client): Company
     {
         $user = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->asCompanyOwner()->build();

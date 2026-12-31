@@ -72,7 +72,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'транзакция: refund-pl' => ['GET', '/finance/cash-transactions/%s/refund-pl', 'transaction'];
         yield 'счёт: edit' => ['GET', '/accounts/%s/edit', 'account'];
         yield 'статья ДДС: edit' => ['GET', '/cashflow-categories/%s/edit', 'category'];
-        yield 'статья ДДС: delete' => ['POST', '/cashflow-categories/%s/delete', 'category'];
     }
 
     #[DataProvider('scopedRouteProvider')]
