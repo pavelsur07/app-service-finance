@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleUrl, readUrl, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
+import { articleUrl, readUrl, reportTabs, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
 
 describe('адрес отчёта', () => {
     it('читает прежний параметр date и новые', () => {
@@ -21,6 +21,17 @@ describe('адрес отчёта', () => {
         expect(withDate(url, '2026-10-31').compare).toBe('2026-09-30');
         expect(withDate(url, '2026-09-30').compare).toBe('');
         expect(withDate({ ...url, compare: 'none' }, '2026-01-01').compare).toBe('none');
+    });
+
+    it('вкладки используют остаток на конец дня и движения со следующего дня', () => {
+        expect(reportTabs({ date: '2026-12-15', compare: { date: '2026-09-30', started: true, asset: '0', passive: '0' } })).toEqual({
+            statement: '?from=2026-10-01&to=2026-12-15',
+            compare: '?from=2026-09-30&to=2026-12-15',
+        });
+        expect(reportTabs({ date: '2026-01-10', compare: null })).toEqual({
+            statement: '?from=2026-01-01&to=2026-01-10',
+            compare: '?from=2025-12-31&to=2026-01-10',
+        });
     });
 
     it('карточка статьи — за период отчёта', () => {

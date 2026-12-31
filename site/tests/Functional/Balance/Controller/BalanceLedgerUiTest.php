@@ -871,6 +871,20 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(['9850000', '9850000', '0'], [$report['asset'], $report['passive'], $report['difference']]);
     }
 
+    public function testReportTabsPreservePeriodBoundaries(): void
+    {
+        $client = static::createClient();
+        $this->loginOwner($client);
+        $this->configure($client);
+        $client->request('GET', '/balance/statement?from=2026-09-01&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/?date=2026-09-30&compare=2026-08-31"]');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/compare?from=2026-08-31&to=2026-09-30"]');
+        $client->request('GET', '/balance/compare?from=2026-08-31&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/statement?from=2026-09-01&to=2026-09-30"]');
+        $client->request('GET', '/balance/compare?from=2026-09-30&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/?date=2026-09-30&compare=none"]');
+    }
+
     public function testLocalTabsKeepActivePageVisibleOnPhone(): void
     {
         $client = static::createClient();

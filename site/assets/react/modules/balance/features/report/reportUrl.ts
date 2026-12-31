@@ -1,4 +1,4 @@
-import { monthStart, nextDay } from '../common/dates';
+import { monthStart, nextDay, previousDay } from '../common/dates';
 import type { Report, ReportUrl } from './report.types';
 
 export const NO_COMPARE = 'none';
@@ -36,3 +36,12 @@ export const ROUTES = {
 /** Карточка статьи за период отчёта: со дня после даты сравнения, без неё — с начала месяца. */
 export const articleUrl = (id: string, report: Pick<Report, 'date' | 'compare'>): string =>
     `/balance/articles/${encodeURIComponent(id)}/card${query({ from: report.compare === null ? monthStart(report.date) : nextDay(report.compare.date), to: report.date })}`;
+
+export function reportTabs({ date, compare }: Pick<Report, 'date' | 'compare'>): { statement: string; compare: string } {
+    const before = compare?.date ?? previousDay(monthStart(date));
+
+    return {
+        statement: query({ from: nextDay(before), to: date }),
+        compare: query({ from: before, to: date }),
+    };
+}

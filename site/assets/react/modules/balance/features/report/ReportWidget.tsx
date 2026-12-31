@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { defaultOpen, parentIds } from '@/react/shared/category-tree/tree';
 import { useOpenBranches } from '@/react/shared/category-tree/useOpenBranches';
@@ -9,7 +9,7 @@ import { LoadState } from '@/react/shared/ui/LoadState';
 import { TableSkeleton } from '@/react/shared/ui/Skeleton';
 import type { Report, ReportPageProps, ReportUrl } from './report.types';
 import { sections, toNodes, withoutZero } from './reportTree';
-import { NO_COMPARE, readUrl, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
+import { NO_COMPARE, readUrl, reportTabs, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
 import { ReportView } from './ReportView';
 
 export interface ReportWidgetProps extends ReportPageProps {
@@ -27,6 +27,15 @@ export function ReportWidget({ companyId, slots }: ReportWidgetProps): JSX.Eleme
     const resource = useResource<Report>(reportUrl(url));
     const branches = useOpenBranches(`vf.balance-report.open.${companyId}`);
     const report = resource.data;
+    useEffect(() => {
+        const tabs = report === null || resource.dataUrl !== reportUrl(url) ? null : reportTabs(report);
+        for (const page of ['statement', 'compare'] as const) {
+            const link = document.querySelector<HTMLAnchorElement>(`[data-balance-nav] a[href^="/balance/${page}"]`);
+            if (link) {
+                link.search = tabs?.[page] ?? '';
+            }
+        }
+    }, [report, resource.dataUrl, url]);
     const all = useMemo(() => toNodes(report?.rows ?? []), [report]);
     const nodes = useMemo(() => (url.hideZero ? withoutZero(all) : all), [all, url.hideZero]);
     const open = useMemo(() => new Set(branches.ids ?? defaultOpen(all)), [branches.ids, all]);
