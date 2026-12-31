@@ -1,14 +1,11 @@
 ## Current checkpoint
 
-**Phase:** Stage 2 / 2.1
+**Phase:** Stage 3 / 3.1
 **Status:** implementing
-**Stage base commit:** коммит Stage 1
+**Stage base commit:** коммит Stage 2
 
 ### Completed
-- Сверка TASK с master, чтение образцов, план.
-
-### Checks and baseline
-- `phpunit --filter Balance` — 390 тестов, зелёные
+- Stage 1, Stage 2.
 
 ### Exact next action
-- Stage 2: модель дерева счетов и Vitest.
+- Stage 3: запросы, действия и тесты `/api/balance/documents`.

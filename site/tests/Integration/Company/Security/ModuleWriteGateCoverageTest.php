@@ -70,10 +70,6 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         // LedgerReadAndPeriodTest (revocation, delegated rights, owner-only mutation).
         'balance_document_new' => ['balance-prepare', 'App\Balance\Controller\BalanceDocumentController::__invoke'],
         'balance_document' => ['balance-prepare', 'App\Balance\Controller\BalanceDocumentController::__invoke'],
-        'balance_account_new' => ['balance-manage', 'App\Balance\Controller\BalanceAccountEditController::__invoke'],
-        'balance_account_edit' => ['balance-manage', 'App\Balance\Controller\BalanceAccountEditController::__invoke'],
-        'balance_account_delete' => ['balance-manage', 'App\Balance\Controller\BalanceAccountMutationController::__invoke'],
-        'balance_account_archive' => ['balance-manage', 'App\Balance\Controller\BalanceAccountMutationController::__invoke'],
         'api_balance_accounts_create' => ['balance-manage', 'App\Balance\Controller\Api\Account\CreateBalanceAccountController::__invoke'],
         'api_balance_accounts_update' => ['balance-manage', 'App\Balance\Controller\Api\Account\UpdateBalanceAccountController::__invoke'],
         'api_balance_accounts_archive' => ['balance-manage', 'App\Balance\Controller\Api\Account\ArchiveBalanceAccountController::__invoke'],
@@ -91,7 +87,6 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'balance_structure_link_money_accounts_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_structure_link_money_funds_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_periods' => ['balance-periods', 'App\Balance\Controller\BalancePeriodsController::__invoke'],
-        'balance_rebuild' => ['balance-manage', 'App\Balance\Controller\BalanceRebuildController::__invoke'],
         'balance_document_reverse' => ['balance-post', 'App\Balance\Controller\BalanceReversalController::__invoke'],
         'balance_setup' => ['balance-manage', 'App\Balance\Controller\BalanceSetupController::__invoke'],
         'balance_cash' => ['balance-manage', 'App\Balance\Controller\BalanceCashController::__invoke'],

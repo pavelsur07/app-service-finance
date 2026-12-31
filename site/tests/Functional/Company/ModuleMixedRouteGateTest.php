@@ -57,8 +57,6 @@ final class ModuleMixedRouteGateTest extends WebTestCaseBase
         'partner_cash' => 'назначение партнёра и выбранная компания',
         'partner_cash_api' => 'назначение партнёра и выбранная компания',
         'balance_document_new' => 'prepare',
-        'balance_account_new' => 'manage',
-        'balance_account_edit' => 'manage',
         'balance_structure_new' => 'manage',
         'balance_structure_edit' => 'manage',
         'balance_access' => 'manage',

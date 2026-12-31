@@ -6,14 +6,17 @@ export interface CategoryNameCellProps<T extends TreeItem> {
     row: TreeRow<T>;
     /** При поиске ветки раскрыты до совпавших статей, сворачивать нечего. */
     searching: boolean;
-    href: string;
+    /** null — строка без своей карточки. */
+    href: string | null;
+    /** Подсказка у числа вложенных. */
+    countTitle?: string;
     onToggle: () => void;
     /** Метки и подписи после названия. */
     children?: ReactNode;
 }
 
 /** Первая колонка дерева: отступ, кнопка раскрытия, ссылка на карточку и число вложенных. */
-export function CategoryNameCell<T extends TreeItem>({ row, searching, href, onToggle, children }: CategoryNameCellProps<T>): JSX.Element {
+export function CategoryNameCell<T extends TreeItem>({ row, searching, href, countTitle = 'Вложенных статей', onToggle, children }: CategoryNameCellProps<T>): JSX.Element {
     const { item } = row;
 
     return (
@@ -25,8 +28,8 @@ export function CategoryNameCell<T extends TreeItem>({ row, searching, href, onT
                     </button>
                 ) : <span className="vf-cat-toggle" aria-hidden="true" />}
                 <div className="vf-cat-main">
-                    <a className="vf-cat-name" href={href}>{item.name}</a>
-                    {row.childCount > 0 && <span className="vf-cat-count" title="Вложенных статей">{row.childCount}</span>}
+                    {href === null ? <span className="vf-cat-name">{item.name}</span> : <a className="vf-cat-name" href={href}>{item.name}</a>}
+                    {row.childCount > 0 && <span className="vf-cat-count" title={countTitle}>{row.childCount}</span>}
                     {children}
                 </div>
             </div>
