@@ -106,6 +106,7 @@ final class ModuleAccessMap
         'App\\Deals\\' => Module::DEALS,
         'App\\Catalog\\' => Module::CATALOG,
         'App\\Company\\Controller\\ProjectDirection\\' => Module::FINANCE,
+        'App\\Company\\Controller\\Api\\Counterparty\\' => Module::FINANCE,
         'App\\Company\\Controller\\' => Module::ADMIN,
         'App\\Billing\\' => Module::ADMIN,
         'App\\Telegram\\' => Module::ADMIN,
