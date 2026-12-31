@@ -568,6 +568,7 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 | Команда | Расписание | Назначение |
 |---|---|---|
+| `app:onec:notify-overdue` | `*/15 * * * *` | Проверка 24 часов без успешного автообмена по организации и виду данных. Одно письмо владельцу компании до восстановления обмена. |
 | **Marketplace — WB** | | |
 | `app:marketplace:wb-financial-reports:sync --mode=daily --max-days=1` | `10 3 * * *` | Ежедневное планирование WB financial sync за вчерашний день (date-based команда); задачи — `SyncWbFinancialReportDayMessage` → `async_wb_finance` |
 | `app:marketplace:wb-financial-reports:orchestrate --refresh-days-back=14` | `20 3-23 * * *` | Почасовой (с 03:20 до 23:20, 21 прогон в сутки) safe planner: current-month daily/retry/missing/empty recovery, затем rolling refresh последних 14 дней; не больше одной задачи на подключение за прогон |
@@ -1408,6 +1409,8 @@ manage — только владелец. Новые права автомати
   показывают ошибку тостом.
 
 ## Модуль Cash
+
+CashFacade::correctStatement($companyId, $changes) меняет операции источника onec в транзакции импорта или решения пользователя, пересчитывает затронутые счета, возвращает причины отказов по ID. Коммит принадлежит вызывающему.
 
 `CashFacade::balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array` — живые операции по occurred_at включительно, со строками разбивки. Внутренний перевод даёт один источник с ID пары, повреждения возвращаются с issue.
 - CashFacade::dealRefund блокирует исходящую операцию и исключает разбивку, перевод, обычную связь cash_refund и существующий документ ОПиУ. Доходная статья категории допустима для прямого возврата по сделке. Признаки создания ОПиУ из ДДС не меняются.
@@ -7370,7 +7373,10 @@ diagnostic/main pagers. Версии назначений/подтвержден
 
 ## Модуль OneC
 
+Опрос импорта учитывает missing отдельно от errors и unlinked. Конфликты уже входят в errors. Неподдерживаемый sync_mode отклоняется до записи части.
+
 ### OneC — подключение баз и приём пакетов
+Режим reconcile_v1 доступен только при onec_connection.reconcile_enabled после рукопожатия. В onec_package закреплены reconcile и snapshot_complete. Приём части обновляет last_success_at (историческое имя), завершение успешного применения — last_applied_at. ImportPackageHandler сериализует изменения блокировкой компании и подключения. Внутри транзакции обновляются onec_movement (ключ подключения, организации и GUID, база закреплена за подключением), onec_coverage, onec_decision и import_result. Исчезновение движения даёт missing_in_snapshot без отмены. Решения по текущему пакету принимает кабинетный POST /api/onec/connections/{id}/movements/{org}/{guid}/{package}/{decision} с FINANCE_WRITE и CSRF. Для cancel и undo также требуется ADMIN_WRITE. PUT /api/onec/connections/{id}/organizations/{guid}/auto/{kind} управляет контролем автообмена отдельно от допуска к загрузке. onec_exchange хранит последнее применение и признак отправки. app:onec:notify-overdue уведомляет владельца компании по e-mail через 24 часа без успеха. app:onec:preview-statements выполняет пробное сопоставление хранимой выписки без изменений ДДС.
 
 [Выписки 2.0](docs/integrations/onec/bank-statements-v2.md) используют POST `/api/onec/v1/bank-statements` после согласования `statement_schema_version` в рукопожатии. Для конфигураций вне БП 3.0 подключение ограничено этим форматом. Вложенное тело проверяется по `Contract/v2/schema.json` при приёме, `StatementV2` приводит строки к общему формату. Остатки с оборотами, валютой, номером счёта и организацией сверяются между частями. Ключ новых операций onec в компании — base_id:UUID движения, проверяются и прежние UUID. Изменение импортированной суммы, валюты, направления, описания, даты, счёта или потеря допуска к импорту в 2.0 даёт movement_changed без перезаписи ДДС.
 

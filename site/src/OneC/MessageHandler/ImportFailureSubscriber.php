@@ -29,10 +29,20 @@ final readonly class ImportFailureSubscriber implements EventSubscriberInterface
         }
         try {
             $this->db->executeStatement(<<<'SQL'
+                WITH failed AS (
                 UPDATE onec_package p
                 SET import_result = '{"error":"Не удалось обработать пакет.","code":"processing_failed"}'::jsonb
                 FROM onec_connection c WHERE c.id = p.connection_id AND c.company_id = ?
                 AND p.connection_id = ? AND p.package_id = ? AND p.part = 1 AND p.import_result IS NULL
+                RETURNING p.connection_id, p.package_id, p.kind, p.organization_guids
+                )
+                INSERT INTO onec_exchange (connection_id, organization_guid, kind, package_id, result)
+                SELECT f.connection_id, o.guid, f.kind, f.package_id, '{"success":false,"code":"processing_failed"}'::jsonb
+                FROM failed f JOIN onec_organization o ON f.connection_id = o.connection_id
+                  AND jsonb_exists(f.organization_guids, o.guid::text)
+                ORDER BY o.guid
+                ON CONFLICT (connection_id, organization_guid, kind) DO UPDATE
+                SET package_id = excluded.package_id, result = excluded.result
                 SQL, [$message->companyId, $message->connectionId, $message->packageId]);
         } catch (\Throwable) {
             $this->logger->warning('Не удалось записать статус сбоя импорта 1С.', [

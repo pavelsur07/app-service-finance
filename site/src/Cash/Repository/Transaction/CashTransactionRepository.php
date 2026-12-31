@@ -405,15 +405,16 @@ SQL,
      *
      * @return array<string,array<string,mixed>>
      */
-    public function findStatementMovements(string $companyId, string $source, array $externalIds): array
+    public function findStatementMovements(string $companyId, string $source, array $externalIds, bool $lock = false): array
     {
         if ([] === $externalIds) {
             return [];
         }
 
         return $this->getEntityManager()->getConnection()->fetchAllAssociativeIndexed(
-            'SELECT external_id, money_account_id, occurred_at, direction, amount, currency, description, imported_description_overridden, deleted_at
-             FROM cash_transaction WHERE company_id = :company AND import_source = :source AND external_id IN (:ids)',
+            'SELECT external_id, id, money_account_id, occurred_at, direction, amount, currency, description, imported_description_overridden, deleted_at, delete_reason, counterparty_id
+                  , (SELECT c.inn FROM counterparty c WHERE c.company_id = t.company_id AND c.id = t.counterparty_id) AS party_inn
+             FROM cash_transaction t WHERE company_id = :company AND import_source = :source AND external_id IN (:ids) ORDER BY id'.($lock ? ' FOR UPDATE' : ''),
             ['company' => $companyId, 'source' => $source, 'ids' => $externalIds],
             ['ids' => ArrayParameterType::STRING],
         );

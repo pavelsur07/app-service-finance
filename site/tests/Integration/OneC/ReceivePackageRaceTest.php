@@ -49,6 +49,98 @@ final class ReceivePackageRaceTest extends PostgresResetTestCase
         }
     }
 
+    public function testTwoWorkersAndLostAcknowledgementPreserveTheFirstResult(): void
+    {
+        $db = $this->writer;
+        $company = $db->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$this->connectionId]);
+        $owner = $this->em->getReference(\App\Company\Entity\Company::class, $company);
+        self::assertNotNull($owner);
+        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $owner, 'Общий', \App\Company\Entity\ProjectDirection::CODE_GENERAL);
+        $center = new \App\Company\Entity\FinancialResponsibilityCenter($company, \App\Company\Entity\FinancialResponsibilityCenter::CODE_GENERAL, \App\Company\Entity\FinancialResponsibilityCenter::NAME_GENERAL);
+        $account = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($owner)->build();
+        foreach ([$project, $center, new \App\Company\Entity\FinancialResponsibilityCenterProject($company, $project, $center), $account] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $dir = __DIR__.'/../../../src/OneC/Contract/';
+        $hello = json_decode((string) file_get_contents($dir.'v1/examples/handshake_request.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $hello['base_id'] = $this->baseId;
+        $hello['statement_schema_version'] = '2.0';
+        $db->update('onec_connection', ['reconcile_enabled' => 1], ['id' => $this->connectionId]);
+        self::getContainer()->get(\App\OneC\Application\HandshakeAction::class)($this->token, json_encode($hello, \JSON_THROW_ON_ERROR));
+        $db->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ? AND present', [$this->connectionId]);
+        $db->update('onec_bank_account', ['money_account_id' => $account->getId()], ['connection_id' => $this->connectionId]);
+
+        $payload = json_decode((string) file_get_contents($dir.'v2/examples/bank_statements.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $payload['sync_mode'] = 'reconcile_v1';
+        $payload['snapshot_complete'] = true;
+        $payload['source']['base_id'] = $this->baseId;
+        $package = $payload['package_id'] = Uuid::uuid7()->toString();
+        $statement = &$payload['organizations'][0]['statements'][0];
+        $line = $statement['operations'][0];
+        $statement['balances']['incoming'] = '150000.00';
+        $statement['balances']['closing'] = '250000.00';
+        for ($i = 1; $i < 6; ++$i) {
+            $line['document']['id'] = $line['id'] = Uuid::uuid4()->toString();
+            $statement['operations'][] = $line;
+        }
+        unset($statement);
+        $receive = self::getContainer()->get(ReceivePackageAction::class);
+        $receive($this->token, static fn (): string => json_encode($payload, \JSON_THROW_ON_ERROR), 'bank_statements');
+        $children = [];
+        $db->beginTransaction();
+        try {
+            $db->executeQuery('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['onec_import', $this->connectionId]);
+            for ($i = 0; $i < 2; ++$i) {
+                $child = new Process([\PHP_BINARY, '-r', <<<'PHP'
+                    require 'vendor/autoload.php';
+                    (new Symfony\Component\Dotenv\Dotenv())->bootEnv('.env');
+                    $kernel = new App\Kernel('test', true);
+                    $kernel->boot();
+                    $handler = $kernel->getContainer()->get('test.service_container')->get(App\OneC\MessageHandler\ImportPackageHandler::class);
+                    echo "ready\n";
+                    flush();
+                    $handler(new App\OneC\Message\ImportPackage($argv[1], $argv[2], $argv[3]));
+                    exit(73); // Процесс завершился после фиксации, до подтверждения сообщения.
+                    PHP, $company, $this->connectionId, $package], dirname(__DIR__, 3), ['APP_ENV' => 'test'], timeout: 60);
+                $children[] = $child;
+                $child->start();
+                self::assertTrue($child->waitUntil(static fn (string $type, string $out): bool => str_contains($out, "ready\n")));
+            }
+        } finally {
+            $db->rollBack();
+        }
+        foreach ($children as $child) {
+            self::assertSame(73, $child->wait(), $child->getErrorOutput());
+        }
+        $read = static fn () => $db->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ?', [$package]);
+        $first = $read();
+        self::assertSame(6, json_decode($first, true, flags: \JSON_THROW_ON_ERROR)['created']);
+        $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+        $handler(new \App\OneC\Message\ImportPackage($company, $this->connectionId, $package));
+        self::assertSame($first, $read());
+        $payload['snapshot_at'] = '2026-12-02T10:00:00+03:00';
+        $payload['package_id'] = Uuid::uuid7()->toString();
+        $receive($this->token, static fn (): string => json_encode($payload, \JSON_THROW_ON_ERROR), 'bank_statements');
+        $handler(new \App\OneC\Message\ImportPackage($company, $this->connectionId, $payload['package_id']));
+        self::assertSame('6', $db->fetchOne("SELECT import_result->>'duplicates' FROM onec_package WHERE package_id = ?", [$payload['package_id']]));
+        self::assertSame(6, $db->fetchOne('SELECT count(*) FROM cash_transaction WHERE company_id = ?', [$company]));
+        self::assertSame(6, $db->fetchOne('SELECT count(*) FROM onec_decision WHERE connection_id = ?', [$this->connectionId]));
+
+        $invoices = json_decode((string) file_get_contents($dir.'v1/examples/package_part.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $invoices['base_id'] = $this->baseId;
+        for ($i = 1; $i < 3; ++$i) {
+            $invoices['documents'][] = array_replace($invoices['documents'][0], ['guid' => Uuid::uuid4()->toString()]);
+        }
+        foreach (['2026-12-01', '2026-12-02'] as $date) {
+            $invoices['snapshot_at'] = $date.'T10:00:00Z';
+            $invoices['package_id'] = Uuid::uuid7()->toString();
+            $receive($this->token, static fn (): string => json_encode($invoices, \JSON_THROW_ON_ERROR));
+            $handler(new \App\OneC\Message\ImportPackage($company, $this->connectionId, $invoices['package_id']));
+            self::assertSame(3, $db->fetchOne('SELECT count(*) FROM customer_invoice WHERE connection_id = ? AND NOT cancelled', [$this->connectionId]));
+        }
+    }
+
     public function testBusyAccountIsRetryable(): void
     {
         $account = Uuid::uuid7()->toString();

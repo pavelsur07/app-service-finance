@@ -66,6 +66,10 @@ final readonly class HandshakeAction
                     $versions['statements_only'] = '2.0';
                 }
             }
+            if ($connection->reconcileEnabled && 'unsupported' !== $support['level']) {
+                $settings['statement_sync_modes'] = ['append_only', 'reconcile_v1'];
+                $versions['statement_sync_mode'] = 'reconcile_v1';
+            }
             $connection->handshake($snapshot->baseId, $versions, 'unsupported' !== $support['level'], $now);
             $this->em->flush();
             $organizations = $this->syncOrganizations($connection, $snapshot);

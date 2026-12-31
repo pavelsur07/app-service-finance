@@ -19,7 +19,7 @@ final readonly class CustomerInvoiceFacade
      * @param list<string> $organizations
      * @param iterable<list<\stdClass|null>> $parts null означает ошибку документа
      *
-     * @return array{applied:int, cancelled:int, errors:int, issues:list<array{part:int,document:int,code:string}>}
+     * @return array{applied:int, cancelled:int, errors:int, conflicts:int, stale:int, duplicates:int, scopes:array<string,array<string,int|bool>>, issues:list<array{part:int,document:int,code:string}>}
      */
     public function applySnapshot(
         string $companyId,
@@ -37,77 +37,124 @@ final readonly class CustomerInvoiceFacade
         }
         $this->db->executeQuery('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['customer_invoice', $companyId.':'.$source.':'.$connectionId]);
         $scope = ['company' => $companyId, 'source' => $source, 'connection' => $connectionId, 'at' => $snapshot];
-        $applied = $errors = $cancelled = 0;
-        // До пяти миллионов документов. Индекс повтора живёт в БД до конца транзакции.
-        $this->db->executeStatement('CREATE TEMP TABLE IF NOT EXISTS customer_invoice_seen (organization uuid, invoice uuid, PRIMARY KEY (organization, invoice)) ON COMMIT DROP');
-        $this->db->executeStatement('TRUNCATE pg_temp.customer_invoice_seen');
+        $zero = ['applied' => 0, 'errors' => 0, 'cancelled' => 0, 'conflicts' => 0, 'stale' => 0, 'duplicates' => 0];
+        $scopes = array_fill_keys($organizations, $zero);
+        $counts = $zero;
         $issues = [];
+        $unknown = false;
+        // Проверяем все части до записи. Противоречивый дубль не выбирает победителя по порядку доставки.
+        $this->db->executeStatement(<<<'SQL'
+            CREATE TEMP TABLE IF NOT EXISTS customer_invoice_seen (
+                organization uuid, invoice uuid, part int, pos int, payload jsonb, outcome text, repeated boolean DEFAULT false,
+                PRIMARY KEY (organization, invoice)
+            ) ON COMMIT DROP
+            SQL);
+        $this->db->executeStatement('TRUNCATE pg_temp.customer_invoice_seen');
         $part = 0;
         foreach ($parts as $documents) {
             ++$part;
-            $positions = [];
-            $valid = [];
+            $values = [];
             foreach ($documents as $index => $doc) {
-                if (null === $doc || !\in_array($doc->organization_guid, $organizations, true) || $doc->date < $from || $doc->date > $to) {
-                    ++$errors;
+                if (null === $doc || !isset($scopes[$doc->organization_guid]) || $doc->date < $from || $doc->date > $to) {
+                    $unknown = true;
+                    ++$counts['errors'];
                     if (\count($issues) < 100) {
                         $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'invalid_invoice'];
                     }
                     continue;
                 }
-                $key = $doc->organization_guid.':'.$doc->guid;
-                if (isset($valid[$key])) {
-                    ++$errors;
-                    if (\count($issues) < 100) {
-                        $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'duplicate_invoice'];
-                    }
-                    continue;
-                }
-                $positions[$key] = $index + 1;
-                $valid[$key] = $doc;
+                $values[] = ['pos' => $index + 1, 'payload' => $doc];
             }
-            if ([] === $valid) {
+            if (!$values) {
                 continue;
             }
-            $json = json_encode(array_values($valid), \JSON_THROW_ON_ERROR);
-            $unique = $this->db->fetchFirstColumn(<<<'SQL'
-                INSERT INTO pg_temp.customer_invoice_seen
-                SELECT (d->>'organization_guid')::uuid, (d->>'guid')::uuid
-                FROM jsonb_array_elements(CAST(? AS jsonb)) d ON CONFLICT DO NOTHING
-                RETURNING organization::text || ':' || invoice::text
-                SQL, [$json]);
-            foreach (array_diff_key($positions, array_flip($unique)) as $position) {
-                ++$errors;
+            $duplicates = $this->db->fetchAllAssociative(<<<'SQL'
+                WITH batch AS (
+                    SELECT (payload->>'organization_guid')::uuid AS org, (payload->>'guid')::uuid AS guid, pos, payload
+                    FROM jsonb_to_recordset(?::jsonb) d(pos int, payload jsonb)
+                ), numbered AS (
+                    SELECT org, guid, pos, payload, row_number() OVER (PARTITION BY org, guid ORDER BY pos) AS n,
+                        count(*) OVER (PARTITION BY org, guid) AS total FROM batch
+                ), saved AS (
+                    INSERT INTO pg_temp.customer_invoice_seen (organization, invoice, part, pos, payload, repeated)
+                    SELECT org, guid, ?, pos, payload, total > 1 FROM numbered WHERE n = 1
+                    ON CONFLICT (organization, invoice) DO UPDATE SET repeated = true
+                    RETURNING organization, invoice, part
+                )
+                SELECT org, numbered.pos FROM numbered JOIN saved ON organization = org AND invoice = guid
+                WHERE n > 1 OR saved.part <> ?
+                SQL, [json_encode($values, \JSON_THROW_ON_ERROR), $part, $part]);
+            foreach ($duplicates as $duplicate) {
+                ++$scopes[$duplicate['org']]['errors'];
                 if (\count($issues) < 100) {
-                    $issues[] = ['part' => $part, 'document' => $position, 'code' => 'duplicate_invoice'];
+                    $issues[] = ['part' => $part, 'document' => $duplicate['pos'], 'code' => 'duplicate_invoice'];
                 }
             }
-            // Пустой новый снимок защищает от поздней вставки ранее неизвестного счёта.
-            $applied += (int) $this->db->executeStatement(<<<'SQL'
+        }
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE pg_temp.customer_invoice_seen d SET outcome = CASE
+                WHEN i.snapshot_at > :at THEN 'stale'
+                WHEN i.payload = d.payload AND i.cancelled = (COALESCE(d.payload->>'status' = 'cancelled', false)
+                    OR (d.payload->>'deletion_mark')::boolean) THEN 'duplicates'
+                ELSE 'conflicts' END
+            FROM customer_invoice i WHERE i.company_id = :company AND i.source = :source AND i.connection_id = :connection
+                AND i.organization_id = d.organization AND i.external_id = d.invoice AND i.snapshot_at >= :at AND NOT d.repeated
+            SQL, $scope);
+        $this->db->executeStatement(<<<'SQL'
+            UPDATE pg_temp.customer_invoice_seen d SET outcome = (
+                SELECT CASE WHEN max(s.snapshot_at) > :at THEN 'stale' WHEN max(s.snapshot_at) = :at THEN 'conflicts' END
+                FROM customer_invoice_snapshot s WHERE s.company_id = :company AND s.source = :source AND s.connection_id = :connection
+                    AND s.organization_id = d.organization AND (d.payload->>'date')::date BETWEEN s.period_from AND s.period_to
+            ) WHERE NOT d.repeated AND d.outcome IS NULL
+            SQL, $scope);
+        foreach ($this->db->fetchAllAssociative('SELECT organization, outcome, count(*) AS n FROM pg_temp.customer_invoice_seen WHERE outcome IS NOT NULL GROUP BY organization, outcome') as $row) {
+            $scopes[$row['organization']][$row['outcome']] = (int) $row['n'];
+            if ('conflicts' === $row['outcome']) {
+                $scopes[$row['organization']]['errors'] += (int) $row['n'];
+            }
+        }
+        foreach ($this->db->fetchAllAssociative("SELECT part, pos FROM pg_temp.customer_invoice_seen WHERE outcome = 'conflicts' ORDER BY part, pos LIMIT 100") as $row) {
+            if (\count($issues) < 100) {
+                $issues[] = ['part' => $row['part'], 'document' => $row['pos'], 'code' => 'snapshot_collision'];
+            }
+        }
+        $written = $this->db->fetchAllKeyValue(<<<'SQL'
+            WITH applied AS (
                 INSERT INTO customer_invoice AS i
                     (company_id, source, connection_id, organization_id, external_id, invoice_date, snapshot_at, cancelled, payload)
-                SELECT :company, :source, :connection, (d->>'organization_guid')::uuid, (d->>'guid')::uuid,
-                    (d->>'date')::date, :at, COALESCE(d->>'status' = 'cancelled', false) OR (d->>'deletion_mark')::boolean, d
-                FROM jsonb_array_elements(CAST(:documents AS jsonb)) d
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM customer_invoice_snapshot s
-                    WHERE s.company_id = :company AND s.source = :source AND s.connection_id = :connection
-                      AND s.organization_id = (d->>'organization_guid')::uuid
-                      AND (d->>'date')::date BETWEEN s.period_from AND s.period_to AND s.snapshot_at >= :at
-                )
+                SELECT :company, :source, :connection, organization, invoice, (payload->>'date')::date, :at,
+                    COALESCE(payload->>'status' = 'cancelled', false) OR (payload->>'deletion_mark')::boolean, payload
+                FROM pg_temp.customer_invoice_seen WHERE NOT repeated AND outcome IS NULL
                 ON CONFLICT (company_id, source, connection_id, organization_id, external_id) DO UPDATE SET
                     invoice_date = EXCLUDED.invoice_date, snapshot_at = EXCLUDED.snapshot_at,
                     cancelled = EXCLUDED.cancelled, payload = EXCLUDED.payload
-                WHERE i.snapshot_at < EXCLUDED.snapshot_at
-                SQL, $scope + ['documents' => $json]);
+                WHERE i.snapshot_at < EXCLUDED.snapshot_at RETURNING organization_id
+            ) SELECT organization_id, count(*) FROM applied GROUP BY organization_id
+            SQL, $scope);
+        $eligible = [];
+        foreach ($scopes as $org => $stats) {
+            $scopes[$org]['applied'] = (int) ($written[$org] ?? 0);
+            if ($complete && !$unknown && !$stats['errors']) {
+                $eligible[] = $org;
+            }
         }
-        if ($complete && 0 === $errors) {
-            $params = $scope + ['start' => $from, 'end' => $to, 'orgs' => json_encode($organizations, \JSON_THROW_ON_ERROR)];
-            $cancelled = (int) $this->db->executeStatement(<<<'SQL'
-                UPDATE customer_invoice SET cancelled = true, snapshot_at = :at
+        if ($eligible) {
+            $params = $scope + ['start' => $from, 'end' => $to, 'orgs' => json_encode($eligible, \JSON_THROW_ON_ERROR)];
+            // Advance tombstones too, without counting a second cancellation.
+            $this->db->executeStatement(<<<'SQL'
+                UPDATE customer_invoice SET snapshot_at = :at
                 WHERE company_id = :company AND source = :source AND connection_id = :connection
                   AND organization_id IN (SELECT jsonb_array_elements_text(CAST(:orgs AS jsonb))::uuid)
-                  AND invoice_date BETWEEN :start AND :end AND snapshot_at < :at AND NOT cancelled
+                  AND invoice_date BETWEEN :start AND :end AND snapshot_at < :at AND cancelled
+                SQL, $params);
+            $cancelled = $this->db->fetchAllKeyValue(<<<'SQL'
+                WITH removed AS (
+                    UPDATE customer_invoice SET cancelled = true, snapshot_at = :at
+                    WHERE company_id = :company AND source = :source AND connection_id = :connection
+                      AND organization_id IN (SELECT jsonb_array_elements_text(CAST(:orgs AS jsonb))::uuid)
+                      AND invoice_date BETWEEN :start AND :end AND snapshot_at < :at AND NOT cancelled
+                    RETURNING organization_id
+                ) SELECT organization_id, count(*) FROM removed GROUP BY organization_id
                 SQL, $params);
             $this->db->executeStatement(<<<'SQL'
                 INSERT INTO customer_invoice_snapshot AS s
@@ -117,8 +164,15 @@ final readonly class CustomerInvoiceFacade
                 DO UPDATE SET snapshot_at = EXCLUDED.snapshot_at WHERE s.snapshot_at < EXCLUDED.snapshot_at
                 SQL, $params);
         }
+        foreach ($scopes as $org => $stats) {
+            $scopes[$org]['cancelled'] = (int) ($cancelled[$org] ?? 0);
+            foreach ($zero as $key => $unused) {
+                $counts[$key] += $scopes[$org][$key];
+            }
+            $scopes[$org]['success'] = $complete && !$unknown && !$stats['errors'] && (!$stats['stale'] || $stats['applied'] > 0);
+        }
 
-        return compact('applied', 'cancelled', 'errors', 'issues');
+        return $counts + compact('issues', 'scopes');
     }
 
     /**

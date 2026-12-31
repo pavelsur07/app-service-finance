@@ -9,7 +9,8 @@ import { ConnectionView } from './ConnectionView';
 
 /** Остров «Подключение 1С»: карточка из `/api/onec/connections/{id}`, после каждого действия перечитывается. */
 export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: ConnectionPageProps): JSX.Element {
-    const card = useResource<ConnectionCard>(cardUrl(connectionId));
+    const [page, setPage] = useState(1);
+    const card = useResource<ConnectionCard>(cardUrl(connectionId) + (page > 1 ? `?discrepancies_page=${page}` : ''));
     const { data, loading, reload } = card;
     const api = useMemo(() => connectionApi(connectionId, csrfToken), [connectionId, csrfToken]);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -44,6 +45,8 @@ export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: Co
         <div ref={rootRef}>
             <ConnectionView
                 connectionId={connectionId}
+                page={page}
+                onPage={setPage}
                 name={name}
                 canWrite={canWrite}
                 card={data}
@@ -55,6 +58,12 @@ export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: Co
                 token={token}
                 pending={pending}
                 busy={pending !== null || loading}
+                onAuto={(org, kind, allowed) => save({ kind: 'auto', id: org }, api.auto(org, kind, allowed),
+                    allowed ? 'Контроль автообмена включён.' : 'Контроль автообмена выключен.')}
+                onDecision={(item, decision) => api.decide(item, decision).then(() => {
+                    setNotice({ variant: 'success', text: 'Решение сохранено.' });
+                    reload();
+                })}
                 onExport={({ id, name: organization }, allowed) => save(
                     { kind: 'export', id, allowed },
                     api.setExport(id, allowed),

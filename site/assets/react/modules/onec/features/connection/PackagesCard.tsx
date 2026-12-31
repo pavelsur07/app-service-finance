@@ -1,9 +1,9 @@
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { ROUTES } from './connection.api';
-import type { Package } from './connection.types';
+import type { Organization, Package } from './connection.types';
 import { dateTimeRu, packageOutcome } from './format';
 
-export function PackagesCard({ items }: { items: readonly Package[] }): JSX.Element {
+export function PackagesCard({ items, organizations }: { items: readonly Package[]; organizations: readonly Organization[] }): JSX.Element {
     return (
         <section className="card vf-ops mb-3" aria-labelledby="onec-packages">
             <div className="card-header"><h2 className="card-title" id="onec-packages">Пакеты</h2></div>
@@ -11,18 +11,18 @@ export function PackagesCard({ items }: { items: readonly Package[] }): JSX.Elem
                 <div className="card-body text-secondary">Пакетов пока не было.</div>
             ) : (
                 <div className="list-group list-group-flush">
-                    {items.map((item) => <PackageRow key={item.package_id} item={item} />)}
+                    {items.map((item) => <PackageRow key={item.package_id} item={item} organizations={organizations} />)}
                 </div>
             )}
         </section>
     );
 }
 
-function PackageRow({ item }: { item: Package }): JSX.Element {
+function PackageRow({ item, organizations }: { item: Package; organizations: readonly Organization[] }): JSX.Element {
     const { text, failed, errors } = packageOutcome(item);
 
     return (
-        <div className="list-group-item">
+        <div className="list-group-item" id={`package-${item.package_id}`}>
             <div>
                 <strong>{item.kind === 'invoices' ? 'Счета на оплату' : 'Выписки'}</strong>, {formatDateRu(item.period_from)}–{formatDateRu(item.period_to)}, частей{' '}
                 {item.parts_received} из {item.parts_total}{' '}
@@ -32,6 +32,13 @@ function PackageRow({ item }: { item: Package }): JSX.Element {
                 {text}
                 {errors !== null && <>{' '}<span className={errors > 0 ? 'text-danger' : 'text-secondary'}>Ошибок {errors}</span></>}
             </div>
+            {item.last_issue && <div className="text-danger">Код ошибки · {item.last_issue}</div>}
+            {item.scopes?.map((row) => (
+                <div key={row.organization} className="small">
+                    {organizations.find((org) => org.id === row.organization)?.name ?? row.organization} · {row.success ? 'Успешно' : 'Проверьте результат'} ·{' '}
+                    загружено {row.applied + row.created}, обновлено {row.updated}, устарело {row.stale}, ошибок {row.errors + row.unlinked + row.missing}
+                </div>
+            ))}
             <ul className="list-inline mb-0">
                 {item.parts.map((part) => (
                     <li key={part.id} className="list-inline-item">

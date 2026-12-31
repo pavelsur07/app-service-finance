@@ -36,6 +36,12 @@ class OneCPackage
     #[ORM\Column(length: 32)]
     public private(set) string $kind;
 
+    #[ORM\Column(options: ['default' => false])]
+    public private(set) bool $reconcile = false;
+
+    #[ORM\Column(nullable: true)]
+    public private(set) ?bool $snapshotComplete = null;
+
     #[ORM\Column(type: 'date_immutable')]
     public private(set) \DateTimeImmutable $periodFrom;
 

@@ -58,6 +58,12 @@ describe('packageOutcome', () => {
         expect(packageOutcome(item({ kind: 'bank_statements' })).text).toBe('Создано 5, повторов 2, пропущено 4, без привязки 6');
     });
 
+
+    it('включает отсутствие и непривязанные движения, не удваивая конфликты', () => {
+        const outcome = packageOutcome(item({ kind: 'bank_statements', result: { ...result, updated: 3, missing: 2, conflicts: 1 } }));
+        expect(outcome.errors).toBe(15);
+        expect(outcome.text).toContain('обновлено 3');
+    });
     it('называет сбой и ожидание', () => {
         expect(packageOutcome(item({ state: 'failed', error: 'Сбой.', result: null }))).toEqual({ text: 'Сбой.', failed: true, errors: null });
         expect(packageOutcome(item({ state: 'receiving', result: null })).text).toBe('Ждём остальные части');

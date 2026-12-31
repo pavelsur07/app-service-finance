@@ -65,7 +65,7 @@ final class StatementV2
         foreach ($part->organizations as $org) {
             foreach ($org->statements as $statement) {
                 foreach ($statement->operations as $line) {
-                    $documents[] = (object) [
+                    $document = (object) [
                         'guid' => $line->id, 'organization_guid' => $org->id, 'bank_account_guid' => $statement->account->id,
                         'date' => $line->operation_date, 'direction' => 'incoming' === $line->direction ? 'inflow' : 'outflow',
                         'amount' => $line->amount, 'currency' => $line->currency,
@@ -74,6 +74,16 @@ final class StatementV2
                         'purpose' => isset($line->purpose) ? mb_substr($line->purpose, 0, 1024) : null,
                         'counterparty' => $line->counterparty ?? null,
                     ];
+                    if ('reconcile_v1' === ($part->sync_mode ?? null)) {
+                        $document->posted = $line->status->posted;
+                        $document->deletion_mark = $line->status->deletion_mark;
+                        foreach (['purpose', 'counterparty'] as $field) {
+                            if (!property_exists($line, $field)) {
+                                unset($document->$field);
+                            }
+                        }
+                    }
+                    $documents[] = $document;
                 }
             }
         }

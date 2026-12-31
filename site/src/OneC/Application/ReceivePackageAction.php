@@ -40,7 +40,7 @@ final readonly class ReceivePackageAction
     {
         $db = $this->em->getConnection();
         $tokenHash = hash('sha256', $token);
-        $connection = $db->fetchAssociative('SELECT id, company_id, status, base_id, versions FROM onec_connection WHERE token_hash = ?', [$tokenHash]);
+        $connection = $db->fetchAssociative('SELECT id, company_id, status, base_id, versions, reconcile_enabled FROM onec_connection WHERE token_hash = ?', [$tokenHash]);
         if (false === $connection) {
             throw new OneCApiException(401, 'invalid_token', 'Неверный токен подключения.');
         }
@@ -65,6 +65,7 @@ final readonly class ReceivePackageAction
 
             return $response;
         }
+        self::assertMode($connection, $envelope);
         // До записи объекта, чтобы отклонённая часть не оставила сырья; повторно — под блокировкой.
         $this->assertSiblings($connection['id'], $envelope);
         $this->assertExportAllowed($connection['id'], $envelope);
@@ -79,11 +80,12 @@ final readonly class ReceivePackageAction
             // Части одного подключения идут по очереди: строка подключения под
             // FOR NO KEY UPDATE (не FOR SHARE — тот с UPDATE last_success_at даёт
             // взаимную блокировку). Перевыпуск и отключение ждут её же.
-            $locked = $db->fetchAssociative('SELECT status, base_id, versions FROM onec_connection WHERE id = ? AND token_hash = ? FOR NO KEY UPDATE', [$connection['id'], $tokenHash]);
+            $locked = $db->fetchAssociative('SELECT status, base_id, versions, reconcile_enabled FROM onec_connection WHERE id = ? AND token_hash = ? FOR NO KEY UPDATE', [$connection['id'], $tokenHash]);
             if (false === $locked) {
                 throw new OneCApiException(401, 'invalid_token', 'Неверный токен подключения.');
             }
             self::assertAccepts($locked, $envelope);
+            self::assertMode($locked, $envelope);
             $this->assertSiblings($connection['id'], $envelope);
             // Галочку «Загружать» снимают под той же блокировкой подключения.
             $this->assertExportAllowed($connection['id'], $envelope);
@@ -91,10 +93,10 @@ final readonly class ReceivePackageAction
             $id = $db->fetchOne(<<<'SQL'
                 INSERT INTO onec_package (id, connection_id, package_id, part, parts_total, kind, period_from, period_to,
                     include_open_outside_period, processor_version, versions, warnings, document_count, storage_path,
-                    sha256, byte_size, status, received_at, snapshot_at, organization_guids, balances)
+                    sha256, byte_size, status, received_at, snapshot_at, organization_guids, balances, reconcile, snapshot_complete)
                 VALUES (:id, :connection, :package, :part, :total, :kind, :from, :to, :open, :processor,
                     CAST(:versions AS jsonb), CAST(:warnings AS jsonb), :documents, :path, :sha, :size, 'stored', :now,
-                    CAST(:snapshot AS timestamptz), CAST(:organizations AS jsonb), CAST(:balances AS jsonb))
+                    CAST(:snapshot AS timestamptz), CAST(:organizations AS jsonb), CAST(:balances AS jsonb), :reconcile, :complete)
                 ON CONFLICT (connection_id, package_id, part) DO NOTHING
                 RETURNING id
                 SQL, [
@@ -104,6 +106,8 @@ final readonly class ReceivePackageAction
                 'open' => $envelope->includeOpenOutsidePeriod ? 'true' : 'false', 'processor' => $envelope->processorVersion,
                 'versions' => $locked['versions'], 'warnings' => json_encode($envelope->warnings, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
                 'documents' => $envelope->documentCount, 'path' => $path, 'sha' => $sha256, 'size' => \strlen($body), 'now' => $now,
+                'reconcile' => $envelope->reconcile ? 'true' : 'false',
+                'complete' => null === $envelope->snapshotComplete ? null : ($envelope->snapshotComplete ? 'true' : 'false'),
                 'snapshot' => $envelope->snapshotAt->format(\DATE_ATOM),
                 'balances' => null === $envelope->balances ? null : json_encode($envelope->balances, \JSON_THROW_ON_ERROR),
                 'organizations' => json_encode($envelope->organizationGuids, \JSON_THROW_ON_ERROR),
@@ -142,6 +146,15 @@ final readonly class ReceivePackageAction
         }
     }
 
+    /** @param array<string,mixed> $connection */
+    private static function assertMode(array $connection, PackageEnvelope $envelope): void
+    {
+        if ($envelope->reconcile && (!$connection['reconcile_enabled']
+            || 'reconcile_v1' !== (json_decode($connection['versions'], true, flags: \JSON_THROW_ON_ERROR)['statement_sync_mode'] ?? null))) {
+            throw new OneCApiException(422, 'unsupported_sync_mode', 'Режим исправлений не согласован.');
+        }
+    }
+
     /** После commit. Если Redis недоступен, повтор запроса повторит постановку в очередь. */
     private function queueComplete(string $companyId, string $connectionId, PackageEnvelope $part): void
     {
@@ -164,12 +177,12 @@ final readonly class ReceivePackageAction
             'SELECT kind, period_from, period_to, include_open_outside_period, parts_total,
                 snapshot_at IS NOT DISTINCT FROM CAST(? AS timestamptz) AS same_snapshot,
                 organization_guids IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_organizations,
-                balances IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_balances, processor_version
+                balances IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_balances, processor_version, reconcile, snapshot_complete
             FROM onec_package WHERE connection_id = ? AND package_id = ? AND part <> ? LIMIT 1',
             [$envelope->snapshotAt->format(\DATE_ATOM), json_encode($envelope->organizationGuids, \JSON_THROW_ON_ERROR), null === $envelope->balances ? null : json_encode($envelope->balances, \JSON_THROW_ON_ERROR), $connectionId, $envelope->packageId, $envelope->part],
         );
-        if (false !== $sibling && [$sibling['kind'], $sibling['period_from'], $sibling['period_to'], (bool) $sibling['include_open_outside_period'], (int) $sibling['parts_total'], (bool) $sibling['same_snapshot'], (bool) $sibling['same_organizations'], (bool) $sibling['same_balances'], $sibling['processor_version']]
-            !== [$envelope->kind, $envelope->periodFrom, $envelope->periodTo, $envelope->includeOpenOutsidePeriod, $envelope->partsTotal, true, true, true, $envelope->processorVersion]) {
+        if (false !== $sibling && [$sibling['kind'], $sibling['period_from'], $sibling['period_to'], (bool) $sibling['include_open_outside_period'], (int) $sibling['parts_total'], (bool) $sibling['same_snapshot'], (bool) $sibling['same_organizations'], (bool) $sibling['same_balances'], $sibling['processor_version'], $sibling['reconcile'], $sibling['snapshot_complete']]
+            !== [$envelope->kind, $envelope->periodFrom, $envelope->periodTo, $envelope->includeOpenOutsidePeriod, $envelope->partsTotal, true, true, true, $envelope->processorVersion, $envelope->reconcile, $envelope->snapshotComplete]) {
             throw self::conflict();
         }
     }

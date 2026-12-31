@@ -3676,6 +3676,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/onec/connections/{id}/movements/{org}/{guid}/{package}/{decision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Разрешить расхождение выписки */
+        post: operations["post_api_onec_resolve_movement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/organizations/{guid}/auto/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Контроль автообмена организации */
+        put: operations["put_api_onec_auto_exchange"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/onec/connections/{id}/bank-accounts/{guid}/link": {
         parameters: {
             query?: never;
@@ -6056,11 +6090,11 @@ export interface components {
             /** @default 1 */
             page: number;
         };
-        OneCBankLinkRequest: {
-            money_account_id: string | null;
-        };
         OneCExportRequest: {
             allowed: boolean;
+        };
+        OneCBankLinkRequest: {
+            money_account_id: string | null;
         };
         CounterpartyRow: {
             id: string;
@@ -9964,6 +9998,40 @@ export interface components {
             name: string | null;
         };
         OneCConnectionCardResponse: {
+            exchange: {
+                organization_guid: string;
+                kind: string;
+                enabled: boolean;
+                overdue: boolean;
+                package_id: string | null;
+                period_from: string | null;
+                period_to: string | null;
+                success: boolean | null;
+                success_at: string | null;
+            }[];
+            can_cancel: boolean;
+            discrepancies: {
+                guid: string;
+                organization_guid: string;
+                package_id: string;
+                state: string;
+                reversible: boolean;
+                issue: string;
+                source_date: string;
+                amount: string;
+                currency: string;
+                active: boolean;
+                direction: string;
+                bank: string;
+                base_amount: string | null;
+                base_date: string | null;
+                current_version: string;
+                current_amount: string | null;
+                current_date: string | null;
+                current_currency: string | null;
+                current_direction: string | null;
+                current_account: string | null;
+            }[];
             connection: {
                 /** @enum {string} */
                 status: "pending" | "connected" | "error" | "disabled";
@@ -9976,6 +10044,9 @@ export interface components {
                 processor_version: string | null;
                 /** Format: date-time */
                 last_handshake_at: string | null;
+                /** Format: date-time */
+                last_applied_at: string | null;
+                reconcile_enabled: boolean;
                 /** Format: date-time */
                 last_success_at: string | null;
             };
@@ -10038,8 +10109,27 @@ export interface components {
                     duplicates: number;
                     skipped: number;
                     unlinked: number;
+                    updated?: number;
+                    deactivated?: number;
+                    restored?: number;
+                    stale?: number;
+                    conflicts?: number;
+                    missing?: number;
+                    matched?: number;
                     errors: number;
                 } | null;
+                last_issue?: string | null;
+                scopes?: {
+                    organization: string;
+                    success: boolean;
+                    applied: number;
+                    created: number;
+                    updated: number;
+                    errors: number;
+                    unlinked: number;
+                    missing: number;
+                    stale: number;
+                }[];
                 warnings: string[];
                 /** @description Первые части пакета для скачивания сырья */
                 parts: {
@@ -10134,6 +10224,10 @@ export interface components {
                     id: string;
                     number: string | null;
                     currency: string | null;
+                    onec_incoming?: string | null;
+                    onec_outgoing?: string | null;
+                    dds_incoming?: string | null;
+                    dds_outgoing?: string | null;
                     onec_opening: string;
                     onec_closing: string;
                     dds_opening: string | null;
@@ -21014,7 +21108,9 @@ export interface operations {
     };
     get_api_onec_connection_card: {
         parameters: {
-            query?: never;
+            query?: {
+                discrepancies_page?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -21231,6 +21327,91 @@ export interface operations {
             };
             /** @description Нет такого подключения у компании */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_onec_resolve_movement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                org: string;
+                guid: string;
+                package: string;
+                decision: "apply" | "keep" | "cancel" | "undo";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Решение принято */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Расхождение изменилось или недоступно */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_onec_auto_exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                guid: string;
+                kind: "invoices" | "bank_statements";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneCExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи, 1С отключён или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения или организации у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

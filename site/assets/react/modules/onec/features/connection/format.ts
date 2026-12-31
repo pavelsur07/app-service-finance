@@ -50,8 +50,9 @@ export function packageOutcome({ kind, state, error, result }: Package): Package
     return {
         text: kind === 'invoices'
             ? `Загружено ${result.applied}, отменено ${result.cancelled}`
-            : `Создано ${result.created}, повторов ${result.duplicates}, пропущено ${result.skipped}, без привязки ${result.unlinked}`,
+            : `Создано ${result.created}, повторов ${result.duplicates}, пропущено ${result.skipped}, без привязки ${result.unlinked}`
+                + (result.updated === undefined ? '' : `, обновлено ${result.updated}, отменено ${result.deactivated ?? 0}, восстановлено ${result.restored ?? 0}, устарело ${result.stale ?? 0}, конфликтов ${result.conflicts ?? 0}, отсутствует ${result.missing ?? 0}`),
         failed: false,
-        errors: result.errors,
+        errors: result.errors + (kind === 'invoices' ? 0 : result.unlinked + (result.missing ?? 0)),
     };
 }

@@ -76,8 +76,10 @@ function Accounts({ item }: { item: Statement }): JSX.Element {
                                 <div className="vf-ops-strong">{account.number ?? account.id}</div>
                                 {account.currency !== null && <div className="vf-ops-sub">{account.currency}</div>}
                             </td>
-                            <td className="text-end text-nowrap"><Range from={account.onec_opening} to={account.onec_closing} /></td>
-                            <td className="text-end text-nowrap"><Range from={account.dds_opening} to={account.dds_closing} /></td>
+                            <td className="text-end text-nowrap"><Range from={account.onec_opening} to={account.onec_closing} />
+                                {account.onec_incoming != null && <div className="small">+ <Money value={account.onec_incoming} /> − <Money value={account.onec_outgoing ?? null} /></div>}</td>
+                            <td className="text-end text-nowrap"><Range from={account.dds_opening} to={account.dds_closing} />
+                                {account.dds_incoming != null && <div className="small">+ <Money value={account.dds_incoming} /> − <Money value={account.dds_outgoing ?? null} /></div>}</td>
                             <td className="text-end text-nowrap"><Range from={account.delta_opening} to={account.delta_closing} /></td>
                             <td><Operations account={account} from={item.period_from} to={item.period_to} /></td>
                         </tr>
