@@ -24,11 +24,13 @@ describe('адрес отчёта', () => {
     });
 
     it('вкладки используют остаток на конец дня и движения со следующего дня', () => {
-        expect(reportTabs({ date: '2026-12-15', compare: { date: '2026-09-30', started: true, asset: '0', passive: '0' } })).toEqual({
+        expect(reportTabs('', '')).toBeNull();
+        expect(reportTabs('2026-12-15', '2026-12-15')).toBeNull();
+        expect(reportTabs('2026-12-15', '2026-09-30')).toEqual({
             statement: '?from=2026-10-01&to=2026-12-15',
             compare: '?from=2026-09-30&to=2026-12-15',
         });
-        expect(reportTabs({ date: '2026-01-10', compare: null })).toEqual({
+        expect(reportTabs('2026-01-10', 'none')).toEqual({
             statement: '?from=2026-01-01&to=2026-01-10',
             compare: '?from=2025-12-31&to=2026-01-10',
         });

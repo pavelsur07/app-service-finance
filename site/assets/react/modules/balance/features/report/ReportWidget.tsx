@@ -28,7 +28,13 @@ export function ReportWidget({ companyId, slots }: ReportWidgetProps): JSX.Eleme
     const branches = useOpenBranches(`vf.balance-report.open.${companyId}`);
     const report = resource.data;
     useEffect(() => {
-        const tabs = report === null || resource.dataUrl !== reportUrl(url) ? null : reportTabs(report);
+        const current = document.querySelector<HTMLAnchorElement>('[data-balance-nav] [aria-current="page"]');
+        if (current) {
+            current.search = toSearch(url);
+        }
+        const tabs = report !== null && resource.dataUrl === reportUrl(url)
+            ? reportTabs(report.date, report.compare?.date ?? NO_COMPARE)
+            : reportTabs(url.date, url.compare);
         for (const page of ['statement', 'compare'] as const) {
             const link = document.querySelector<HTMLAnchorElement>(`[data-balance-nav] a[href^="/balance/${page}"]`);
             if (link) {

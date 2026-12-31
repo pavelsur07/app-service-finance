@@ -890,6 +890,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client = static::createClient();
         $this->loginOwner($client);
         $this->configure($client);
+        $settings = $client->request('GET', '/balance/setup');
+        self::assertCount(1, $settings->filter('[data-balance-root] a[href="/balance/cash"]'));
         foreach ([
             '/balance/' => [['Баланс', 'Движения', 'Сравнение'], []],
             '/balance/accounts' => [['Статьи баланса', 'Счета учёта'], []],
@@ -945,7 +947,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         if ('/balance/' !== $path) {
             $expected[] = '/balance/';
         }
-        if (parse_url($path, PHP_URL_PATH) !== $sections[$section]) {
+        if (parse_url($path, \PHP_URL_PATH) !== $sections[$section]) {
             $expected[] = $sections[$section];
         }
         self::assertSame($expected, $root->filter('nav[aria-label="Путь"] a')->each(static fn ($a): ?string => $a->attr('href')), $path);
