@@ -782,6 +782,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/cash/preset/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Добавить правила из шаблона */
+        post: operations["post_api_balance_cash_preset_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Назначить счёт операциям группы или убрать назначение */
+        post: operations["post_api_balance_cash_assign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Проводки ДДС: автопроведение и операции без счёта */
+        get: operations["get_api_balance_cash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/operations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Операция ДДС: состояние, проводка и назначения */
+        get: operations["get_api_balance_cash_operation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сверка ДДС и баланса на дату без записи */
+        get: operations["get_api_balance_cash_reconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Правила проводок ДДС */
+        get: operations["get_api_balance_cash_rules"];
+        /** Сохранить пачку правил: все или ни одного */
+        put: operations["put_api_balance_cash_rules_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/preset/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Предпросмотр шаблона без записи */
+        post: operations["post_api_balance_cash_preset_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/automation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Включить автопроведение от своего имени или остановить */
+        post: operations["post_api_balance_cash_automation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/reconciliation/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Передать операции на проведение, до 100 за раз */
+        post: operations["post_api_balance_cash_transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/cash/preset/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отменить последнее применение шаблона */
+        post: operations["post_api_balance_cash_preset_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/documents": {
         parameters: {
             query?: never;
@@ -4473,6 +4644,41 @@ export interface components {
             /** @default  */
             reason: string;
         };
+        BalanceCashRuleChange: {
+            key: string;
+            accountId: string | null;
+        };
+        BalanceCashPresetApplyRequest: {
+            revision: number;
+            changes: components["schemas"]["BalanceCashRuleChange"][];
+            digest: string;
+        };
+        BalanceCashAssignRequest: {
+            revision: number;
+            /** @enum {string} */
+            scope: "operation" | "party" | "category";
+            inflow: boolean;
+            categoryId: string | null;
+            partyId: string | null;
+            sourceIds: string[];
+            accountId: string | null;
+        };
+        BalanceCashRulesRequest: {
+            revision: number;
+            changes: components["schemas"]["BalanceCashRuleChange"][];
+        };
+        BalanceCashAutomationRequest: {
+            revision: number;
+            enabled: boolean;
+        };
+        BalanceCashTransferRequest: {
+            /** Format: date */
+            date: string;
+            digest: string;
+        };
+        BalanceCashRevisionRequest: {
+            revision: number;
+        };
         BalanceDocumentLineRequest: {
             accountId: string;
             /** @enum {string} */
@@ -6468,6 +6674,224 @@ export interface components {
             };
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
+        };
+        BalanceCashRevision: {
+            revision: number;
+        };
+        BalanceCashAssigned: {
+            revision: number;
+            enabled: boolean;
+            queued: number;
+            past: number;
+            undoable: boolean;
+        };
+        BalanceCashState: {
+            revision: number;
+            enabled: boolean;
+            mine: boolean;
+            initialized: boolean;
+            /** Format: date */
+            startDate: string;
+            /** Format: date */
+            today: string;
+            currency: string;
+            digits: number;
+            undo: boolean;
+        };
+        BalanceCashGroupOperation: {
+            id: string;
+            /** Format: date */
+            date: string;
+            amount: string;
+            account: string;
+            description: string;
+            closed: boolean;
+        };
+        BalanceCashGroup: {
+            id: string;
+            inflow: boolean;
+            categoryId: string | null;
+            category: string | null;
+            partyId: string | null;
+            party: string | null;
+            count: number;
+            amount: string;
+            articleCount: number;
+            articleAmount: string;
+            /** @enum {string|null} */
+            broken: "operation" | "party" | "category" | null;
+            suggested: string | null;
+            options: string[];
+            hint: boolean;
+            operations: components["schemas"]["BalanceCashGroupOperation"][];
+        };
+        BalanceCashUnlinked: {
+            id: string;
+            name: string;
+            operations: number;
+        };
+        BalanceCashAccount: {
+            id: string;
+            name: string;
+            article: string;
+            code: string;
+            /** @enum {string} */
+            side: "asset" | "passive";
+            /** @enum {string} */
+            use: "money" | "counter";
+            marketplace: boolean;
+        };
+        BalanceCashActiveRule: {
+            key: string;
+            accountId: string;
+            operations: number;
+            amount: string;
+        };
+        BalanceCashView: {
+            state: components["schemas"]["BalanceCashState"];
+            operations: number;
+            groupsTotal: number;
+            groups: components["schemas"]["BalanceCashGroup"][];
+            unlinked: components["schemas"]["BalanceCashUnlinked"][];
+            failed: number;
+            accounts: components["schemas"]["BalanceCashAccount"][];
+            rules: components["schemas"]["BalanceCashActiveRule"][];
+        };
+        BalanceCashLine: {
+            account: string;
+            /** @enum {string} */
+            direction: "increase" | "decrease";
+            amount: string;
+        };
+        BalanceCashPart: {
+            categoryId: string | null;
+            category: string | null;
+            amount: string;
+            accountId: string | null;
+            /** @enum {string|null} */
+            level: "operation" | "party" | "category" | null;
+            broken: boolean;
+            suggested: string | null;
+            options: string[];
+            hint: boolean;
+        };
+        BalanceCashOperation: {
+            id: string;
+            /** Format: date */
+            date: string;
+            inflow: boolean;
+            amount: string;
+            currency: string;
+            digits: number;
+            account: string;
+            target: string | null;
+            partyId: string | null;
+            party: string | null;
+            description: string;
+            status: string;
+            transactionId: string;
+            targetTransactionId: string | null;
+            documentId: string | null;
+            editable: boolean;
+            lines: components["schemas"]["BalanceCashLine"][];
+            parts: components["schemas"]["BalanceCashPart"][];
+        };
+        BalanceCashReconciledAccount: {
+            name: string;
+            opening: string | null;
+            initial: string | null;
+            expected: string | null;
+            actual: string | null;
+            difference: string | null;
+            reference: string | null;
+            /** Format: date */
+            opened: string | null;
+            entry: string | null;
+            entered: boolean;
+        };
+        BalanceCashExchange: {
+            id: string;
+            reference: string;
+            /** Format: date */
+            date: string;
+            amount: string;
+        };
+        BalanceCashIssue: {
+            id: string;
+            text: string;
+        };
+        BalanceCashReconciliation: {
+            /** Format: date */
+            date: string;
+            digest: string;
+            matched: boolean;
+            openingOk: boolean;
+            manual: boolean;
+            total: number;
+            missing: number;
+            outside: number;
+            unassigned: number;
+            failed: number;
+            processing: number;
+            ready: number;
+            batch: number;
+            replace: number;
+            accounts: components["schemas"]["BalanceCashReconciledAccount"][];
+            exchanges: components["schemas"]["BalanceCashExchange"][];
+            issues: components["schemas"]["BalanceCashIssue"][];
+        };
+        BalanceCashRule: {
+            key: string;
+            /** @enum {string} */
+            section: "money" | "in" | "out";
+            parent: string | null;
+            name: string;
+            accountId: string | null;
+            /** @enum {string} */
+            origin: "preset" | "manual" | "none";
+            operations: number;
+            /** @enum {string|null} */
+            unavailable: "account" | "category" | "party" | "money" | null;
+            options: string[];
+            hint: boolean;
+            suggested: string | null;
+            marketplaces: boolean;
+            create: boolean;
+        };
+        BalanceCashRules: {
+            revision: number;
+            profile: string;
+            single: number;
+            rows: components["schemas"]["BalanceCashRule"][];
+            accounts: components["schemas"]["BalanceCashAccount"][];
+        };
+        BalanceCashPresetOpening: {
+            name: string;
+            cash: string;
+            book: string | null;
+        };
+        BalanceCashPresetEffect: {
+            account: string;
+            before: string;
+            delta: string;
+            after: string;
+            negative: boolean;
+        };
+        BalanceCashPresetPreview: {
+            digest: string;
+            ready: number;
+            transfers: number;
+            missing: number;
+            posted: number;
+            outside: number;
+            inflow: string;
+            outflow: string;
+            openings: components["schemas"]["BalanceCashPresetOpening"][];
+            effects: components["schemas"]["BalanceCashPresetEffect"][];
+            issues: components["schemas"]["BalanceCashIssue"][];
+        };
+        BalanceCashTransferred: {
+            queued: number;
         };
         BalanceJournalLink: {
             id: string;
@@ -12379,6 +12803,464 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья счёта в архиве */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_preset_apply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashPresetApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRevision"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_assign: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashAssignRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashAssigned"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина, у пачки правил — по ключам в fields */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_cash: {
+        parameters: {
+            query?: {
+                /** @description Сколько групп вернуть */
+                groups?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние и группы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashView"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_cash_operation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Операция */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashOperation"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_not_found — операции нет в компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_cash_reconciliation: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сверка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashReconciliation"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_cash_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Правила и счета для выбора */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRules"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_balance_cash_rules_save: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashRulesRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRevision"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина, у пачки правил — по ключам в fields */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_preset_preview: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashRulesRequest"];
+            };
+        };
+        responses: {
+            /** @description Расчёт */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashPresetPreview"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_automation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRevision"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_transfer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Передано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashTransferred"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_cash_preset_undo: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRevision"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или операции изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
             422: {
                 headers: {
                     [name: string]: unknown;

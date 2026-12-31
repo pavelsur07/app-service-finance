@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ApiError } from '@/api/client';
 
 export interface Notice {
@@ -8,10 +9,12 @@ export interface Notice {
 export interface NoticeBarProps {
     notice: Notice | null;
     onClose: () => void;
+    /** Действие после текста: «Отменить». */
+    children?: ReactNode;
 }
 
 /** Итог действия вверху острова вместо flash-тоста и браузерного alert. */
-export function NoticeBar({ notice, onClose }: NoticeBarProps): JSX.Element | null {
+export function NoticeBar({ notice, onClose, children }: NoticeBarProps): JSX.Element | null {
     if (notice === null) {
         return null;
     }
@@ -19,6 +22,7 @@ export function NoticeBar({ notice, onClose }: NoticeBarProps): JSX.Element | nu
     return (
         <div className={`alert alert-${notice.variant} alert-dismissible mb-3`} role={notice.variant === 'danger' ? 'alert' : 'status'}>
             <span>{notice.text}</span>
+            {children}
             <button type="button" className="btn-close" aria-label="Закрыть" onClick={onClose} />
         </div>
     );

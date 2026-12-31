@@ -25,6 +25,28 @@ final class CashPostingRulesTest extends TestCase
         CashPostingRules::resolve($keys, []);
     }
 
+    public function testNamesTheRuleAndItsLevel(): void
+    {
+        $keys = CashPostingRules::keys('tx', false, 'cat', 'party');
+        self::assertNull(CashPostingRules::match($keys, ['category:in:cat' => 'a']));
+        self::assertSame($keys[1], CashPostingRules::match($keys, [$keys[2] => 'c', $keys[1] => 'b']));
+        self::assertSame(['operation', 'party', 'category'], array_map(CashPostingRules::level(...), $keys));
+    }
+
+    public function testMoreSpecificRuleOverridesOnlyItsOwnArticleDirectionAndParty(): void
+    {
+        [$operation, $party, $category] = CashPostingRules::keys('tx', false, 'cat', 'party');
+        foreach ([[$operation, $party], [$operation, $category], [$party, $category]] as [$specific, $general]) {
+            self::assertTrue(CashPostingRules::overrides($specific, $general));
+            self::assertFalse(CashPostingRules::overrides($general, $specific));
+        }
+        self::assertFalse(CashPostingRules::overrides($party, $party));
+        self::assertFalse(CashPostingRules::overrides('tx:tx:other:out:cat', $party));
+        self::assertFalse(CashPostingRules::overrides('party:party:in:cat', $category));
+        self::assertFalse(CashPostingRules::overrides('party:party:out:other', $category));
+        self::assertFalse(CashPostingRules::overrides('money:a', 'money:a'));
+    }
+
     public function testOnlyExplicitSettlementAccountsCanBeSelected(): void
     {
         self::assertTrue(CashPostingRules::eligible('AP_SUPPLIERS', false));

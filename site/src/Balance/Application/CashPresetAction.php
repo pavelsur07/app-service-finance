@@ -48,7 +48,7 @@ final readonly class CashPresetAction
             }
             $account = $choices[$money ? 'money' : 'counter'][$target];
             if (!$money && in_array($account->code, ['ACC_AR_WB', 'ACC_AR_OZON'], true)) {
-                throw new BalanceLedgerException('Выберите контрагента площадки в расширенной настройке.');
+                throw new BalanceLedgerException('Для выплат Wildberries и Ozon добавьте исключение для контрагента.');
             }
             if ($money && in_array($target, $rules, true)) {
                 throw new BalanceLedgerException('Каждому денежному счёту нужен отдельный счёт баланса.');
@@ -80,12 +80,13 @@ final readonly class CashPresetAction
             }
         }
         hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $today], \JSON_THROW_ON_ERROR));
-        $outside = $offset = $ready = $missing = $posted = $transfers = 0;
+        $outside = $ready = $missing = $posted = $transfers = 0;
         $inflow = $outflow = '0.00';
         $effects = $issues = [];
+        $last = null;
         do {
-            $batch = $this->cash->balanceSources($companyId, $book['start_date'], $today, null, 500, $offset);
-            $offset += count($batch);
+            $batch = $this->cash->balanceSourcesAfter($companyId, $book['start_date'], $today, $last, 500);
+            $last = end($batch) ?: null;
             $states = $this->query->cashStates($companyId, array_column($batch, 'id'));
             foreach ($batch as $source) {
                 $id = $source['id'];
@@ -142,16 +143,17 @@ final readonly class CashPresetAction
     }
 
     /** @param array<string,string> $changes */
-    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest): void
+    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest): int
     {
         if (!hash_equals($this->preview($companyId, $changes)['digest'], $digest)) {
             throw new BalanceLedgerException('Данные изменились. Повторите предпросмотр.', 409);
         }
-        $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply');
+
+        return $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply');
     }
 
-    public function undo(string $companyId, string $actor, int $revision): void
+    public function undo(string $companyId, string $actor, int $revision): int
     {
-        $this->settings->save($companyId, $actor, $revision, [], batch: 'undo');
+        return $this->settings->save($companyId, $actor, $revision, [], batch: 'undo');
     }
 }

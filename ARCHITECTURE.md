@@ -874,6 +874,16 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 Экраны `/balance/` и `/balance/journal` — острова `balance-report` и `balance-journal`, состояние — в адресе; единственная
 запись — удаление черновика через `DELETE /api/balance/documents/{id}`.
 
+`/balance/cash` — остров `balance-cash` («Разбор», «Правила», «Сверка»), маршрут только `GET`; `?source=`, `?through=` и
+`?mode=advanced` открывают нужную вкладку. API `/api/balance/cash*`, всё — `manage`: `GET` — состояние и группы без счёта
+(`CashReview`), `GET|PUT /rules` — все назначения и их пачка, `GET /operations/{id}`, `POST /assignments`, `/automation`,
+`/preset/{preview,apply,undo}`, `GET /reconciliation?date=`, `POST /reconciliation/transfer`. Настройки меняет только
+`CashPostingSettings::save()`: одна транзакция, `revision` не совпала — 409, ошибка любой строки — 422 с `fields` по ключам
+правил, не сохраняется ничего; возвращает новую версию. Шаблон и передача сверяют `digest`. Счета вычисляет
+`CashPostingRules` по операциям, которые `CashOperations` читает порциями по ключу `(occurred_at, id)`
+(`CashFacade::balanceSourcesAfter()`, отдельные — `balanceSourcesByIds()`); в SQL правила не повторяются. Заранее выбран
+только `suggested`; `options` — подсказка.
+
 Экраны `/balance/accounts` и `/balance/documents/{new,id}` — React-острова `balance-accounts` и `balance-document`
 (`assets/react/modules/balance/features/`), вся запись — через этот API. Прежние адреса ведут туда же:
 `/balance/accounts/new` и `/{id}/edit` открывают окно счёта, `/balance/documents/{id}/reverse` — окно сторно
