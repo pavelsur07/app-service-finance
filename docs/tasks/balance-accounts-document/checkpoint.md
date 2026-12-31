@@ -1,11 +1,11 @@
 ## Current checkpoint
 
-**Phase:** Stage 3 / 3.1
+**Phase:** Stage 4 / 4.1
 **Status:** implementing
-**Stage base commit:** коммит Stage 2
+**Stage base commit:** коммит Stage 3
 
 ### Completed
-- Stage 1, Stage 2.
+- Stage 1–3.
 
 ### Exact next action
-- Stage 3: запросы, действия и тесты `/api/balance/documents`.
+- Stage 4: расчёты документа и Vitest.

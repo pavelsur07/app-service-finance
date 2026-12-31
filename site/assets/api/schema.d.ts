@@ -782,6 +782,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Создать документ баланса, при post — сразу провести */
+        post: operations["post_api_balance_documents_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Изменить черновик документа баланса, при post — сразу провести */
+        put: operations["put_api_balance_documents_update"];
+        post?: never;
+        /** Удалить черновик документа баланса */
+        delete: operations["delete_api_balance_documents_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/documents/{id}/post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести сохранённый черновик без права его менять */
+        post: operations["post_api_balance_documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/documents/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести сторно документа баланса */
+        post: operations["post_api_balance_documents_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/account-balances": {
         parameters: {
             query?: never;
@@ -4352,6 +4421,44 @@ export interface components {
             /** @default  */
             reason: string;
         };
+        BalanceDocumentLineRequest: {
+            accountId: string;
+            /** @enum {string} */
+            direction: "increase" | "decrease";
+            /**
+             * @description Положительная десятичная сумма с точностью валюты книги
+             * @example 1500.00
+             */
+            amount: string;
+        };
+        BalanceDocumentSaveRequest: {
+            /** @description Один на открытую форму: повтор создания возвращает тот же документ */
+            requestKey: string;
+            /** @enum {string} */
+            kind: "opening" | "operation" | "correction";
+            /** Format: date */
+            date: string;
+            reason: string;
+            lines: components["schemas"]["BalanceDocumentLineRequest"][];
+            /** @description Версия изменяемого документа; у нового — null */
+            version: number | null;
+            /** @description Сохранить и сразу провести */
+            post: boolean;
+            /** @description Подтверждение начала учёта с нулевыми остатками */
+            confirmZero: boolean;
+        };
+        BalanceDocumentPostRequest: {
+            version: number;
+            /** @description Подтверждение начала учёта с нулевыми остатками */
+            confirmZero: boolean;
+        };
+        BalanceReversalRequest: {
+            /** Format: date */
+            date: string;
+            reason: string;
+            /** @description Один на открытое окно: повтор возвращает то же сторно */
+            requestKey: string;
+        };
         AccountBalancesPeriodRequest: {
             /**
              * Format: date
@@ -6309,6 +6416,15 @@ export interface components {
             };
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
+        };
+        BalanceDocumentSaved: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            version: number;
+            /** @enum {string} */
+            status: "draft" | "posted";
+            error: string | null;
         };
         AccountBalancesResponse: {
             period: {
@@ -12061,6 +12177,253 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья счёта в архиве */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_documents_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceDocumentSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён; отказ в проведении — в error */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceDocumentSaved"];
+                };
+            };
+            /** @description Нет права подготовки или проведения, документ уже проведён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ или счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — документ изменён, ключ запроса занят другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — ошибки полей в fields, сумма, повтор счёта */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_balance_documents_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceDocumentSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён; отказ в проведении — в error */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceDocumentSaved"];
+                };
+            };
+            /** @description Нет права подготовки или проведения, документ уже проведён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ или счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — документ изменён, ключ запроса занят другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — ошибки полей в fields, сумма, повтор счёта */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_balance_documents_delete: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — документ изменён или проведён */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_documents_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceDocumentPostRequest"];
+            };
+        };
+        responses: {
+            /** @description Проведён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — документ изменён, период закрыт, расчёт корректировки устарел */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа в message */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_documents_reverse: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceReversalRequest"];
+            };
+        };
+        responses: {
+            /** @description Проведено; id сторнирующего документа */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Документ не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — уже сторнирован другим запросом, период закрыт */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — ошибки полей в fields или причина отказа в message */
             422: {
                 headers: {
                     [name: string]: unknown;

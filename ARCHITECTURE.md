@@ -852,6 +852,10 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 минимальных единиц. `accounts`: список всех счетов с деревом статей, создание, правка, архив, возврат, удаление,
 восстановление остатков. Признаки `hasPostings` и `deletable` повторяют условия `BalanceStructureService`, решение
 при записи остаётся за сервисом.
+`documents`: создание и правка черновика (`post: true` — сохранить и провести через `saveAndPost`), проведение
+сохранённого, удаление с `version`, сторно. Отказ в проведении при сохранении — ответ 2xx со `status: draft` и причиной
+в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Транзакцией владеет
+`BalanceLedgerService`.
 
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 
