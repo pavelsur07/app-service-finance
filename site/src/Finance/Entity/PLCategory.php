@@ -20,7 +20,7 @@ use Webmozart\Assert\Assert;
 #[ORM\Entity(repositoryClass: PLCategoryRepository::class)]
 #[ORM\Table(name: 'pl_categories')]
 #[ORM\UniqueConstraint(name: 'uniq_plcat_company_code', columns: ['company_id', 'code'])]
-#[UniqueEntity(fields: ['company', 'code'], message: 'Код должен быть уникален в рамках компании.')]
+#[UniqueEntity(fields: ['company', 'code'], message: 'Код должен быть уникален в рамках компании.', errorPath: 'code')]
 class PLCategory
 {
     public const MAX_LEVEL = 5;
@@ -384,6 +384,17 @@ class PLCategory
         $this->formula = $f;
 
         return $this;
+    }
+
+    /** Те же данные формы: без порядка, видимости и компании. */
+    public function hasSameContent(self $other): bool
+    {
+        $content = static fn (self $item): array => [
+            $item->name ?? null, $item->code, $item->parent?->id, $item->type, $item->flow, $item->expenseType, $item->format,
+            number_format((float) $item->weightInParent, 4, '.', ''), $item->formula, $item->calcOrder,
+        ];
+
+        return $content($this) === $content($other);
     }
 
     public function getCalcOrder(): ?int

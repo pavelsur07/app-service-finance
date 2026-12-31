@@ -61,6 +61,7 @@ class PLCategoryFormType extends AbstractType
             ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Тип строки',
+                'choice_value' => static fn (?PLCategoryTypeEnum $type): ?string => $type?->value,
                 'choice_attr' => static fn (PLCategoryTypeEnum $type): array => ['data-kind' => $type->value],
                 'choices' => [
                     'Лист (из фактов)' => PLCategoryTypeEnum::LEAF_INPUT,
@@ -69,6 +70,7 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('flow', ChoiceType::class, [
+                'choice_value' => static fn (?PLFlow $value): ?string => $value?->value,
                 'choice_attr' => static fn (PLFlow $value): array => ['data-kind' => $value->value],
                 'label' => 'Движение',
                 'choices' => [
@@ -78,6 +80,7 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('expenseType', ChoiceType::class, [
+                'choice_value' => static fn (?PLExpenseType $value): ?string => $value?->value,
                 'choice_attr' => static fn (PLExpenseType $value): array => ['data-kind' => $value->value],
                 'label' => 'Тип расхода',
                 'choices' => $options['expanded_choices'] ? [
@@ -92,6 +95,7 @@ class PLCategoryFormType extends AbstractType
                 'help' => 'variable — переменные, opex — операционные, other — прочее',
             ])
             ->add('format', ChoiceType::class, [
+                'choice_value' => static fn (?PLValueFormat $value): ?string => $value?->value,
                 'choice_attr' => static fn (PLValueFormat $value): array => ['data-kind' => $value->value],
                 'label' => 'Формат',
                 'choices' => [

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Finance\Infrastructure\Http;
 
 use App\Finance\Exception\DocumentConflictException;
+use App\Finance\Exception\PLCategoryAlreadySavedException;
 use App\Finance\Exception\PLCategoryInUseException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -55,6 +56,11 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
 
             return;
         }
+        if ($exception instanceof PLCategoryAlreadySavedException) {
+            $event->setResponse(new JsonResponse(['error' => ['code' => 'pl_category_already_saved', 'message' => $exception->getMessage()]], 409));
+
+            return;
+        }
         if ($exception instanceof \DomainException || $exception instanceof PLCategoryInUseException) {
             $event->setResponse(new JsonResponse(['error' => ['code' => 'domain_rule_violated', 'message' => $exception->getMessage()]], 422));
 
@@ -98,6 +104,10 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             'api_finance_documents_delete',
             'api_finance_documents_restore',
             'api_finance_pl_categories',
+            'api_finance_pl_categories_form',
+            'api_finance_pl_categories_get',
+            'api_finance_pl_categories_create',
+            'api_finance_pl_categories_update',
             'api_finance_pl_categories_move',
             'pl_category_assistant',
             'api_finance_pl_categories_delete',
