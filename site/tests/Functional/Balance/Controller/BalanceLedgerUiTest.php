@@ -385,7 +385,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
     public function testDateFiltersKeepTheirPurpose(): void
     {
         $client = static::createClient();
-        $this->loginOwner($client);
+        $companyId = $this->loginOwner($client);
         $client->request('GET', '/balance/?date=2026-08-15');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('[data-period-presets]');
@@ -408,6 +408,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('GET', '/balance/journal?from=2026-08-01&to=2026-08-31');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-island="balance-journal"]');
+        foreach (['2026-07-31', '2026-08-01', '2026-08-31', '2026-09-01'] as $i => $day) {
+            $this->em()->persist(new BalanceOperation($companyId, (string) ($i + 1), BalanceOperationKind::OPERATION, new \DateTimeImmutable($day), Uuid::uuid7()->toString(), 'period-'.$i, hash('sha256', (string) $i), 'Период'));
+        }
+        $this->em()->flush();
+        self::assertSame(['2026-08-31', '2026-08-01'], array_column($this->api($client, '/api/balance/documents?from=2026-08-01&to=2026-08-31')['items'], 'date'));
     }
 
     public function testCardAndHistoryPaginationKeepsRouteIdsAndFilters(): void

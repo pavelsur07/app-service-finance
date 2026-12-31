@@ -268,10 +268,10 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         return ['items' => $items, 'total' => $total, 'page' => $page, 'per_page' => 50, 'pager' => $pager];
     }
 
-    private function assertId(string $id, int $status = 404): void
+    private function assertId(string $id): void
     {
         if (!Uuid::isValid($id)) {
-            throw new BalanceLedgerException(404 === $status ? 'Объект учета не найден.' : 'Некорректный идентификатор в фильтре.', $status);
+            throw new BalanceLedgerException('Объект учета не найден.', 404);
         }
     }
 

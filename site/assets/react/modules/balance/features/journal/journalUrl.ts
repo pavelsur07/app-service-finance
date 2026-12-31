@@ -35,7 +35,8 @@ export function readUrl(search: string): JournalUrl {
             source: oneOf(get('source'), SOURCES),
             author_id: get('author_id'),
         },
-        page: Number.isSafeInteger(page) && page > 1 ? page : 1,
+        // Страница за концом списка — последняя: её определит сервер.
+        page: Number.isInteger(page) && page > 1 ? Math.min(page, Number.MAX_SAFE_INTEGER) : 1,
     };
 }
 

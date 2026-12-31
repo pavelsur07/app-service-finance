@@ -30,18 +30,22 @@ final readonly class ReportPageQuery
     public function view(string $companyId, string $date, string $compare, array $permissions, \Closure $sync): BalanceReportView
     {
         $day = LedgerAmount::date($date);
-        [$book, $initialized, $report, $compareDate, $before, $drafts] = $this->ledger->snapshot(function () use ($companyId, $day, $date, $compare): array {
+        [$book, $initialized, $report, $compareDate, $before, $drafts, $state] = $this->ledger->snapshot(function () use ($companyId, $day, $date, $compare, $permissions, $sync): array {
             $book = $this->ledger->book($companyId);
             $initialized = null !== $book && (bool) $book['initialized'];
             $compareDate = ReportCompareDate::resolve($date, $compare, $initialized ? (string) $book['start_date'] : null);
 
+            $report = $this->reports->buildForCompanyAndDate($companyId, $day);
+
             return [
                 $book,
                 $initialized,
-                $this->reports->buildForCompanyAndDate($companyId, $day),
+                $report,
                 $compareDate,
                 null === $compareDate ? null : $this->reports->buildForCompanyAndDate($companyId, LedgerAmount::date($compareDate)),
                 (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date<=?", [$companyId, $date]),
+                // В том же снимке: иначе проводка между чтениями дала бы «обработано» при прежних остатках.
+                $report->isInitialized() && $permissions['manage'] ? $sync() : null,
             ];
         });
         $started = $report->isInitialized();
@@ -53,7 +57,7 @@ final readonly class ReportPageQuery
             $report->getCurrency(),
             null === $report->getCurrency() ? 2 : Currencies::getFractionDigits($report->getCurrency()),
             $initialized,
-            null === $book ? null : (string) $book['start_date'],
+            isset($book['start_date']) ? (string) $book['start_date'] : null,
             $started,
             ['manage' => $permissions['manage'], 'prepare' => $permissions['prepare']],
             $report->getAssetMinor(),
@@ -61,7 +65,7 @@ final readonly class ReportPageQuery
             $report->getDifferenceMinor(),
             null === $compareDate ? null : new BalanceReportCompare($compareDate, null !== $was, $was?->getAssetMinor(), $was?->getPassiveMinor()),
             $drafts,
-            $started && $permissions['manage'] ? $sync() : null,
+            $state,
             $started ? self::rows($report, $was) : [],
         );
     }

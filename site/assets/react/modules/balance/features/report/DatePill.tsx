@@ -25,13 +25,14 @@ export interface DatePillProps {
 
 /** Выбор одной даты: готовые варианты и своя дата. */
 export function DatePill({ label, active, icon, dialogLabel, options, selected, noneLabel, max, maxHint, onPick }: DatePillProps): JSX.Element {
-    const items = options.map(({ label: name, date }): PickerItem => ({ id: date, label: name, hint: formatDateRu(date), disabled: date > max }));
+    // id — подпись: в январе, апреле, июле и октябре конец прошлого месяца и квартала — одна дата.
+    const items = options.map(({ label: name, date }): PickerItem => ({ id: name, label: name, hint: formatDateRu(date), disabled: date > max }));
 
     return (
         <FilterPill label={label} active={active} icon={icon} dialogLabel={dialogLabel}>
             {(close) => (
                 <>
-                    <ListPicker items={items} selectedId={selected} allLabel={noneLabel} onSelect={(item) => { close(); onPick(item?.id ?? null); }} />
+                    <ListPicker items={items} selectedId={options.find(({ date }) => date === selected)?.label ?? selected} allLabel={noneLabel} onSelect={(item) => { close(); onPick(options.find((option) => option.label === item?.id)?.date ?? null); }} />
                     <OwnDate max={max} maxHint={maxHint} onApply={(date) => { close(); onPick(date); }} />
                 </>
             )}

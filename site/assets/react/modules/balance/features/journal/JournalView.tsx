@@ -14,6 +14,8 @@ import { hasFilters, TABS } from './journalUrl';
 
 export interface JournalViewProps extends JournalPageProps, Pick<JournalTableProps, 'onDelete'> {
     journal: JournalPage;
+    /** Ответ относится к текущему адресу; прежний список виден, пока грузится новый. */
+    fresh: boolean;
     url: JournalUrl;
     onFilters: (next: Partial<JournalFilters>) => void;
     onReset: () => void;
@@ -30,9 +32,10 @@ const EMPTY: Record<JournalStatus, { title: string; hint: string }> = {
 
 /** Содержимое карточки «Документы баланса». */
 export function JournalView(props: JournalViewProps): JSX.Element {
-    const { journal, url, permissions, onReset } = props;
+    const { journal, url, fresh, permissions, onReset } = props;
     const { counts, total, items } = journal;
-    const filtered = hasFilters(url.filters);
+    // Счётчики прежнего ответа не говорят, что журнал пуст.
+    const filtered = hasFilters(url.filters) || !fresh;
 
     if (counts.all === 0 && !filtered) {
         return (

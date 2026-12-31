@@ -33,6 +33,7 @@ export function ReportView(props: ReportViewProps): JSX.Element {
         return <NotStarted report={report} />;
     }
     const { today, date, startDate, compare, started } = report;
+    const future = date > today;
 
     return (
         <>
@@ -57,8 +58,8 @@ export function ReportView(props: ReportViewProps): JSX.Element {
                             options={dateOptions(date)}
                             selected={compare?.date ?? ''}
                             noneLabel="Без сравнения"
-                            max={previousDay(date)}
-                            maxHint={`Выберите дату раньше ${formatDateRu(date)}.`}
+                            max={future ? today : previousDay(date)}
+                            maxHint={future ? 'Дата не позже сегодняшней.' : `Выберите дату раньше ${formatDateRu(date)}.`}
                             onPick={onCompare}
                         />
                         <button type="button" className="btn" disabled={!props.sections.some((section) => section.rows.some((row) => row.childCount > 0))} onClick={onToggleAll}>

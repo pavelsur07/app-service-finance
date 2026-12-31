@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Balance\Controller;
 
+use App\Balance\Application\SyncOverview;
 use App\Balance\DTO\BalanceRowView;
 use App\Balance\Enum\BalanceCategoryType;
 use App\Balance\Infrastructure\Query\BalanceReportQuery;
@@ -13,6 +14,7 @@ use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
 use App\Tests\Builders\Balance\BalanceOperationBuilder;
 use App\Tests\Builders\Balance\BalanceOperationLineBuilder;
+use App\Tests\Builders\MoySklad\MoySkladConnectionBuilder;
 use App\Tests\Support\Balance\BalanceApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
@@ -103,6 +105,12 @@ final class BalanceReportApiTest extends WebTestCaseBase
         $report = $this->ok($client, 'GET', self::URL);
         self::assertSame([null, false, null, false, [], null, null], [$report['currency'], $report['initialized'], $report['startDate'], $report['started'], $report['rows'], $report['compare'], $report['sync']]);
 
+        // Первое открытие раздела создаёт книгу без даты начала.
+        $client->request('GET', '/balance/');
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->ok($client, 'GET', self::URL)['startDate']);
+        $this->em()->getConnection()->executeStatement('DELETE FROM balance_books WHERE company_id=?', [$company->getId()]);
+
         $this->book($company);
         [$asset, $passive] = $this->pair($company);
         $report = $this->ok($client, 'GET', self::URL);
@@ -140,7 +148,7 @@ final class BalanceReportApiTest extends WebTestCaseBase
         self::assertSame(4, $this->total($company));
     }
 
-    public function testSyncIsForOwnerAndStoresNeedMarketplaceRight(): void
+    public function testSyncIsForOwnerOnly(): void
     {
         [$client, $company] = $this->started();
         self::assertSame(['connected' => false, 'pending' => 0, 'issues' => 0, 'oldSnapshots' => 0, 'oldSnapshotDate' => null], array_slice($this->ok($client, 'GET', self::URL)['sync'], 0, 5));
@@ -158,6 +166,26 @@ final class BalanceReportApiTest extends WebTestCaseBase
         $report = $this->ok($client, 'GET', self::URL);
         self::assertNull($report['sync']);
         self::assertSame(['manage' => false, 'prepare' => false], $report['permissions']);
+    }
+
+    public function testStoresNeedMarketplaceRight(): void
+    {
+        [$client, $company, , $passive] = $this->started();
+        $companyId = (string) $company->getId();
+        $connection = MoySkladConnectionBuilder::aConnection()->withCompanyId($companyId)->build();
+        $this->em()->persist($connection);
+        $this->em()->flush();
+        $this->em()->getConnection()->insert('moysklad_store_balance_settings', ['company_id' => $companyId, 'connection_id' => $connection->getId(), 'actor_user_id' => $company->getUser()?->getId(),
+            'counter_account_id' => $passive, 'enabled' => 'true', 'updated_at' => '2026-08-01 00:00:00']);
+
+        // Склад без настроенной связи — «требует внимания»; у владельца право на маркетплейсы есть.
+        $sync = $this->ok($client, 'GET', self::URL)['sync'];
+        self::assertSame([true, 1], [$sync['connected'], $sync['issues']]);
+
+        $overview = self::getContainer()->get(SyncOverview::class);
+        self::assertSame(1, $overview->forDate($companyId, '2026-08-31', true)['issues']);
+        $hidden = $overview->forDate($companyId, '2026-08-31', false);
+        self::assertSame([false, 0, []], [$hidden['connected'], $hidden['issues'], $hidden['stores']]);
     }
 
     public function testForeignCompanyAndMemberWithoutFinance(): void

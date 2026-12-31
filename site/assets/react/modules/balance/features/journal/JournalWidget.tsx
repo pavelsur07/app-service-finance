@@ -32,11 +32,12 @@ export function JournalWidget({ noticeSlot, ...props }: JournalWidgetProps): JSX
 
     // Страница за концом списка: сервер вернул последнюю — адрес показывает её же.
     const { data, dataUrl, loading } = resource;
+    const fresh = !loading && dataUrl === LIST_URL + search;
     useEffect(() => {
-        if (!loading && data !== null && dataUrl === LIST_URL + search && data.page !== url.page) {
+        if (fresh && data !== null && data.page !== url.page) {
             navigate({ ...url, page: data.page }, true);
         }
-    }, [data, dataUrl, loading, search, url, navigate]);
+    }, [data, fresh, url, navigate]);
 
     const go = (next: Partial<JournalUrl>): void => {
         setNotice(null);
@@ -72,6 +73,7 @@ export function JournalWidget({ noticeSlot, ...props }: JournalWidgetProps): JSX
                     <JournalView
                         {...props}
                         journal={journal}
+                        fresh={fresh}
                         url={url}
                         onFilters={(next) => go({ filters: { ...url.filters, ...next } })}
                         onReset={() => go({ filters: NO_FILTERS })}

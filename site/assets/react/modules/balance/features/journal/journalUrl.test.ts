@@ -18,6 +18,8 @@ describe('адрес списка документов', () => {
 
     it('неверная дата остаётся: ошибку показывает сервер', () => expect(toSearch(readUrl('?from=2026-02-30'))).toBe('?from=2026-02-30'));
 
+    it('слишком большой номер страницы не превращается в первую', () => expect(readUrl('?page=9223372036854775807').page).toBe(Number.MAX_SAFE_INTEGER));
+
     it('вкладка статуса — не фильтр', () => {
         expect(hasFilters(readUrl('?status=draft').filters)).toBe(false);
         expect(hasFilters(readUrl('?source=other').filters)).toBe(true);
