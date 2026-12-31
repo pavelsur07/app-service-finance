@@ -35,13 +35,14 @@ export const control = (name: FieldName, error: string | undefined): { id: strin
 
 /** «Основные данные» статьи ОПиУ. */
 export function CategoryFields({ isNew, options, state, errors, onField }: CategoryFieldsProps): JSX.Element {
-    const text = (name: 'name' | 'code' | 'weightInParent' | 'sortOrder' | 'calcOrder', extra: { maxLength?: number; type?: 'number'; step?: string; placeholder?: string; className?: string } = {}): JSX.Element => (
+    // Числа — текстом: number-поле отдаёт недопечатанное «5e» пустым, и порядок расчёта стёрся бы молча.
+    const text = (name: 'name' | 'code' | 'weightInParent' | 'sortOrder' | 'calcOrder', extra: { maxLength?: number; inputMode?: 'numeric'; placeholder?: string; className?: string } = {}): JSX.Element => (
         <input
             {...control(name, errors[name])}
             {...extra}
             className={cn('form-control', extra.className, errors[name] !== undefined && 'is-invalid')}
             value={state[name]}
-            onChange={(e) => onField({ [name]: e.target.value })}
+            onChange={(e) => onField({ [name]: name === 'weightInParent' ? e.target.value.replace(',', '.') : e.target.value })}
         />
     );
     const select = (name: 'type' | 'flow' | 'expenseType' | 'format', disabled = false): JSX.Element => (
@@ -69,15 +70,15 @@ export function CategoryFields({ isNew, options, state, errors, onField }: Categ
                     </select>
                 </Field>
             </div>
-            {!isNew && <div className="col-md-3"><Field name="sortOrder" label="Сортировка" error={errors.sortOrder} hint="Меньше — выше в списке.">{text('sortOrder', { type: 'number', step: '1' })}</Field></div>}
+            {!isNew && <div className="col-md-3"><Field name="sortOrder" label="Сортировка" error={errors.sortOrder} hint="Меньше — выше в списке.">{text('sortOrder', { inputMode: 'numeric' })}</Field></div>}
             <div className="col-md-3"><Field name="type" label="Тип строки" error={errors.type}>{select('type')}</Field></div>
             <div className="col-md-6">
                 <Field name="flow" label="Движение" error={errors.flow} hint={`Составная строка может быть нейтральной.${isNew ? '' : ' Смена движения пересчитает ОПиУ по всем документам статьи.'}`}>{select('flow')}</Field>
             </div>
             <div className="col-md-6"><Field name="expenseType" label="Тип расхода" error={errors.expenseType} hint="Доступно для строк с движением «Расход».">{select('expenseType', state.flow !== 'EXPENSE')}</Field></div>
             <div className="col-md-4"><Field name="format" label="Формат" error={errors.format}>{select('format')}</Field></div>
-            <div className="col-md-4"><Field name="weightInParent" label="Вес в родителе" error={errors.weightInParent} hint="Знак вклада в итог родителя (+1 / −1).">{text('weightInParent', { type: 'number', step: 'any' })}</Field></div>
-            <div className="col-md-4"><Field name="calcOrder" label="Порядок расчёта" error={errors.calcOrder} hint="Очередь вычисления зависимых строк.">{text('calcOrder', { type: 'number', step: '1' })}</Field></div>
+            <div className="col-md-4"><Field name="weightInParent" label="Вес в родителе" error={errors.weightInParent} hint="Знак вклада в итог родителя (+1 / −1).">{text('weightInParent')}</Field></div>
+            <div className="col-md-4"><Field name="calcOrder" label="Порядок расчёта" error={errors.calcOrder} hint="Очередь вычисления зависимых строк.">{text('calcOrder', { inputMode: 'numeric' })}</Field></div>
         </div>
     );
 }

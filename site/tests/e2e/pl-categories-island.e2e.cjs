@@ -139,6 +139,12 @@ let page = null;
   // Правка.
   await open(`/pl-categories/${child}/edit`, field('name'));
   await t('edit: saved values are shown', async () => same([await $value(field('formula')), await $value(field('calcOrder')), await $value(field('weightInParent')), await $value(field('parent'))].join('|'), `2 * 2|7|1|${root}`));
+  await retype(field('calcOrder'), '5e');
+  await press('Сохранить');
+  await t('edit: unfinished number is refused, not dropped', async () => same(await $text(`${field('calcOrder')}-error`), 'Введите целое число.'));
+  await retype(field('calcOrder'), '7');
+  await retype(field('weightInParent'), '0,5');
+  await t('edit: comma in weight becomes a point', async () => same(await $value(field('weightInParent')), '0.5'));
   // Устаревшее влияние останавливает сохранение: ответ подменяем, отчёт стенда не меняется.
   await press('Проверить влияние');
   await status('[data-impact-message]');

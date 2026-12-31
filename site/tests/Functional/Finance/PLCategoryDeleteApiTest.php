@@ -32,7 +32,6 @@ final class PLCategoryDeleteApiTest extends WebTestCaseBase
         $category = $this->category($company, 'Delete me');
         $this->em()->flush();
         $totals = self::getContainer()->get(PLDailyTotalRepository::class);
-        self::assertInstanceOf(PLDailyTotalRepository::class, $totals);
         $companyId = (string) $company->getId();
         $projectId = (string) $project->getId();
         $date = new \DateTimeImmutable('2026-07-18');
@@ -55,7 +54,7 @@ final class PLCategoryDeleteApiTest extends WebTestCaseBase
         $category = $this->category($company, 'Реклама');
         $other = $this->category($company, 'Прочее');
         $this->document($company, $category);
-        $deleted = $this->document($company, $category)->markDeleted(null);
+        $this->document($company, $category)->markDeleted(null);
         $this->document($company, $other)->markDeleted(null);
         $this->em()->flush();
         $id = (string) $category->getId();

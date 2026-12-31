@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
-import { leaveNotice, useNextNotice } from '@/react/shared/lib/nextNotice';
+import { leaveNotice, useArrivedNotice } from '@/react/shared/lib/nextNotice';
 import { useReloadOnReturn } from '@/react/shared/lib/useReloadOnReturn';
 import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
@@ -16,17 +16,22 @@ import type { ImportApplyRequest, ImportOptions, ImportPreview, MarketplacePlan,
 
 const HERE = { href: ROUTES.import, label: 'К импорту' };
 
+/** Итог для списка; `warning` — импорт прошёл, но формулы нужно проверить. */
+interface Done {
+    text: string;
+    warning?: boolean;
+}
+
 /** Применение: одно за раз; кнопки остаются выключенными до ухода на список. */
 interface Applying {
     busy: boolean;
-    run: (request: () => Promise<string>, refused: () => void) => void;
+    run: (request: () => Promise<Done>, refused: () => void) => void;
 }
 
 /** «Импорт категорий ОПиУ»: из базового шаблона, другой компании или файла. Предпросмотр шаблона и компании — по адресу страницы. */
 export function ImportPage(props: PlCategoriesPageProps): JSX.Element {
     const { canWrite, csrfToken, source, sourceCompanyId } = props;
-    const arrived = useNextNotice();
-    const [notice, setNotice] = useState<Notice | null>(arrived === null ? null : { variant: 'success', text: arrived });
+    const [notice, setNotice] = useState<Notice | null>(useArrivedNotice());
     const [busy, setBusy] = useState(false);
     const [file, setFile] = useState<ImportPreview | null>(null);
     const options = useResource<ImportOptions>(API_URLS.import);
@@ -41,13 +46,15 @@ export function ImportPage(props: PlCategoriesPageProps): JSX.Element {
             setBusy(true);
             setNotice(null);
             request().then(
-                (text) => {
-                    leaveNotice(text);
+                ({ text, warning }) => {
+                    leaveNotice(text, warning === true ? 'warning' : 'success');
                     window.location.assign(ROUTES.index);
                 },
                 (error: unknown) => {
                     setNotice({ variant: 'danger', text: errorText(error, 'Не удалось выполнить импорт. Попробуйте ещё раз.') });
                     setBusy(false);
+                    // Кнопка — под длинным предпросмотром, сообщение — вверху.
+                    window.scrollTo({ top: 0 });
                     // Отказ по содержанию: дерево изменилось, прежний план повторять незачем.
                     if (error instanceof ApiError && error.status === 422) {
                         refused();
@@ -56,7 +63,7 @@ export function ImportPage(props: PlCategoriesPageProps): JSX.Element {
             );
         },
     };
-    const importBy = (body: ImportApplyRequest, refused: () => void): void => applying.run(() => applyImport(body, csrfToken).then(importedText), refused);
+    const importBy = (body: ImportApplyRequest, refused: () => void): void => applying.run(() => applyImport(body, csrfToken).then((result) => ({ text: importedText(result), warning: result.unresolvedFormulaCodes.length > 0 })), refused);
 
     return (
         <CategoryShell title="Импорт категорий ОПиУ" notice={notice} onNoticeClose={() => setNotice(null)} actions={<a href={ROUTES.index} className="btn">К списку</a>}>
@@ -66,6 +73,7 @@ export function ImportPage(props: PlCategoriesPageProps): JSX.Element {
                     <>
                         <TemplateCard options={data} />
                         {data.universal && <MarketplaceCard shown={source === 'marketplace'} canWrite={canWrite} csrfToken={csrfToken} applying={applying} />}
+                        {!data.universal && source === 'marketplace' && <div className="alert alert-secondary">Статьи маркетплейса добавляются только к дереву профиля «Базовый».</div>}
                         <CompanyCard options={data} selected={sourceCompanyId} />
                     </>
                 )}
@@ -173,9 +181,9 @@ function MarketplaceCard({ shown, canWrite, csrfToken, applying }: { shown: bool
 
 function MarketplacePreview({ canWrite, csrfToken, applying }: { canWrite: boolean; csrfToken: string; applying: Applying }): JSX.Element {
     const plan = useResource<MarketplacePlan>(API_URLS.marketplace);
-    const apply = (): void => applying.run(() => applyMarketplace(csrfToken).then((done) => (done.empty
+    const apply = (): void => applying.run(() => applyMarketplace(csrfToken).then((done) => ({ text: done.empty
         ? 'Статьи маркетплейса уже есть — добавлять нечего.'
-        : `Добавлено статей: ${done.plan.created.length}. Итоги с ними: ${done.formulaChanges.map((item) => item.name).join(', ') || 'без изменений'}.`)), plan.reload);
+        : `Добавлено статей: ${done.plan.created.length}. Итоги с ними: ${done.formulaChanges.map((item) => item.name).join(', ') || 'без изменений'}.` })), plan.reload);
 
     return (
         <LoadState resource={plan} resetHref={ROUTES.import} resetLabel={HERE.label} notFound={HERE} skeleton={<BlockSkeleton label="Считаю предпросмотр" />}>

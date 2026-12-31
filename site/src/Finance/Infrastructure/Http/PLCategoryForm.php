@@ -75,10 +75,8 @@ final readonly class PLCategoryForm
     {
         $form = $this->forms->create(PLCategoryFormType::class, $category, [
             'parents' => self::parents($this->categories->findTreeByCompany($company), $current),
-            'expanded_choices' => true,
             'csrf_protection' => false,
         ]);
-        $form->remove('isVisible');
         $fields = get_object_vars($request);
         unset($fields['id']);
         if (null === $current) {

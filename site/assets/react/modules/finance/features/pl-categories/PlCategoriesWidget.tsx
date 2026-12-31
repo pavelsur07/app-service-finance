@@ -4,7 +4,7 @@ import { DeleteCategoryDialog } from '@/react/shared/category-tree/DeleteCategor
 import { useCategoryTree } from '@/react/shared/category-tree/useCategoryTree';
 import { DeleteCategoryText } from './DeleteCategoryText';
 import { PlCategoriesView } from './PlCategoriesView';
-import { useNextNotice } from '@/react/shared/lib/nextNotice';
+import { useArrivedNotice } from '@/react/shared/lib/nextNotice';
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import { deleteCategory, LIST_URL, moveCategory } from './plCategories.api';
 import type { Category, PlCategoriesPageProps } from './plCategories.types';
@@ -20,11 +20,11 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: Pick<PlCa
     const item = tree.deleting;
     const audit = useAudit(csrfToken, tree.items);
     // Итог сохранения, импорта или удаления на прошлой странице.
-    const [saved, setSaved] = useState(useNextNotice());
+    const [saved, setSaved] = useState(useArrivedNotice());
 
     return (
         <>
-            <NoticeBar notice={saved === null ? null : { variant: 'success', text: saved }} onClose={() => setSaved(null)} />
+            <NoticeBar notice={saved} onClose={() => setSaved(null)} />
             <PlCategoriesView audit={audit} canWrite={canWrite} tree={tree} />
             {item !== null && (
                 <DeleteCategoryDialog
