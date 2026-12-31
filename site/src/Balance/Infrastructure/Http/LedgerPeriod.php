@@ -9,7 +9,7 @@ use App\Balance\Domain\Policy\LedgerAmount;
 use App\Balance\Exception\BalanceLedgerException;
 use Symfony\Component\HttpFoundation\InputBag;
 
-/** Период «Движений» и карточки: по умолчанию с начала месяца по сегодня, московские даты. */
+/** Период «Движений» и карточки. */
 final readonly class LedgerPeriod
 {
     public function __construct(public string $from, public string $to)
@@ -21,12 +21,20 @@ final readonly class LedgerPeriod
         }
     }
 
-    /** @param InputBag<string> $query */
-    public static function fromQuery(InputBag $query): self
+    /** С начала месяца по сегодня, московские даты. */
+    public static function thisMonth(): self
     {
         $today = CashPostingSettings::today();
 
-        return new self($query->getString('from', substr($today, 0, 8).'01'), $query->getString('to', $today));
+        return new self(substr($today, 0, 8).'01', $today);
+    }
+
+    /** @param InputBag<string> $query */
+    public static function fromQuery(InputBag $query): self
+    {
+        $default = self::thisMonth();
+
+        return new self($query->getString('from', $default->from), $query->getString('to', $default->to));
     }
 
     /**

@@ -8,7 +8,6 @@ use App\Balance\Infrastructure\Http\LedgerPeriod;
 use App\Balance\Security\BalanceAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -32,7 +31,7 @@ final class BalanceCompareController extends AbstractController
         if (!$query->has('from') && !$query->has('to')) {
             return $this->redirectToRoute('balance_statement');
         }
-        $default = LedgerPeriod::fromQuery(new InputBag());
+        $default = LedgerPeriod::thisMonth();
         $period = LedgerPeriod::fromCompared($query->getString('from', $default->from), $query->getString('to', $default->to));
 
         return $this->redirectToRoute('balance_statement', ['from' => $period->from, 'to' => $period->to]);
