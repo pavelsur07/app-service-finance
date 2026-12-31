@@ -31,7 +31,8 @@ export interface DocumentData {
     kind: Kind;
     date: string;
     reason: string;
-    requestKey: string;
+    /** Ключ повтора — только у черновика, который пользователь может править. */
+    requestKey: string | null;
     /** `amount` — минимальные единицы. */
     lines: { accountId: string; direction: Direction; amount: string }[];
     postedAt: string | null;

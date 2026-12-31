@@ -160,9 +160,19 @@ final class BalanceDocumentsApiTest extends WebTestCaseBase
         $this->fails($client, 422, 'balance_validation_failed', 'POST', self::URL.'/'.$opening.'/reverse', $body);
 
         $cash = $this->ok($client, 'POST', self::URL, $this->body('operation', '2026-08-02', [[$asset, 'increase', '10'], [$passive, 'increase', '10']], ['post' => true]));
-        $connection->update('balance_operations', ['request_key' => 'cash:'.Uuid::uuid7()->toString().':post'], ['id' => $cash['id']]);
+        $source = Uuid::uuid7()->toString();
+        $connection->update('balance_operations', ['request_key' => 'cash:'.$source.':post'], ['id' => $cash['id']]);
         self::assertStringContainsString('ДДС', $this->fails($client, 422, 'balance_validation_failed', 'POST', $this->url($cash).'/reverse', $body)['message']);
         $this->fails($client, 422, 'balance_validation_failed', 'POST', self::URL, ['requestKey' => 'cash:x'] + $this->body('operation', '2026-08-02', []));
+
+        // Операцию ДДС за документом видит только владелец.
+        $page = '/balance/documents/'.$cash['id'];
+        $client->request('GET', $page);
+        self::assertStringContainsString($source, (string) $client->getResponse()->getContent());
+        $this->loginGranted($client, $company, prepare: true, post: true);
+        $client->request('GET', $page);
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString($source, (string) $client->getResponse()->getContent());
     }
 
     public function testFieldErrors(): void

@@ -40,7 +40,7 @@ final readonly class DocumentPageQuery
                 'allowNegative' => (bool) $account['allow_negative'],
                 'archived' => (bool) $account['is_archived'],
             ], $this->ledger->accounts($companyId)),
-            'document' => null === $document ? null : $this->document($companyId, $document, $permissions['manage']),
+            'document' => null === $document ? null : $this->document($companyId, $document, $permissions),
         ];
     }
 
@@ -54,10 +54,11 @@ final readonly class DocumentPageQuery
 
     /**
      * @param array<string, mixed> $document
+     * @param array<string, bool>  $permissions
      *
      * @return array<string, mixed>
      */
-    private function document(string $companyId, array $document, bool $manage): array
+    private function document(string $companyId, array $document, array $permissions): array
     {
         $key = (string) $document['request_key'];
         $fromCash = str_starts_with($key, 'cash:');
@@ -73,7 +74,8 @@ final readonly class DocumentPageQuery
             'kind' => (string) $document['kind'],
             'date' => (string) $document['operation_date'],
             'reason' => (string) $document['reason'],
-            'requestKey' => $key,
+            // Ключ нужен только форме черновика; у документа ДДС в нём операция, которую видит лишь владелец.
+            'requestKey' => 'draft' === $document['status'] && $permissions['prepare'] && !$fromCash ? $key : null,
             'lines' => array_map(static fn (array $line): array => ['accountId' => (string) $line['account_id'], 'direction' => (string) $line['direction'], 'amount' => (string) $line['amount']], $lines),
             // Время в базе уже московское — без перевода пояса.
             'postedAt' => null === $document['posted_at'] ? null : (new \DateTimeImmutable((string) $document['posted_at']))->format('d.m.Y, H:i'),
@@ -81,7 +83,7 @@ final readonly class DocumentPageQuery
             'original' => $this->link($companyId, $document['original_operation_id']),
             'reversal' => $this->link($companyId, $document['reversal_id']),
             'fromCash' => $fromCash,
-            'cashSource' => $fromCash && $manage ? explode(':', $key)[1] : null,
+            'cashSource' => $fromCash && $permissions['manage'] ? explode(':', $key)[1] : null,
             'target' => \is_array($target) ? ['accountId' => (string) $target['accountId'], 'balance' => (string) $target['target']] : null,
         ];
     }

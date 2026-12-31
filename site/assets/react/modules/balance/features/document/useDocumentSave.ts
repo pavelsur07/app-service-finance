@@ -39,10 +39,12 @@ type Request = (id: string | null, body: SaveRequest) => Promise<SavedDocument>;
  * Отправка с учётом создания, на которое не пришёл ответ (`lost`). Тот же запрос повторяется как был: сервер вернёт
  * прежний результат по ключу. Если форму изменили, прежний запрос повторяется только как черновик — он находит или
  * создаёт документ, но ничего не проводит, а правки ложатся поверх. Повторно провести старые данные нельзя.
+ * Вид сохранённого документа не меняется, поэтому с другим видом уходит сразу новый запрос с тем же ключом:
+ * если прежний успел выполниться, сервер ответит конфликтом, а форма останется как есть.
  */
 export async function sendDocument(saved: Pick<SavedState, 'id' | 'version'>, lost: SaveRequest | null, build: (version: number | null) => SaveRequest, request: Request): Promise<SavedDocument> {
     const body = build(saved.version);
-    if (saved.id !== null || lost === null || JSON.stringify(lost) === JSON.stringify(body)) {
+    if (saved.id !== null || lost === null || lost.kind !== body.kind || JSON.stringify(lost) === JSON.stringify(body)) {
         return request(saved.id, body);
     }
     const earlier = await request(null, { ...lost, post: false, confirmZero: false });
@@ -72,7 +74,7 @@ export function useDocumentSave(initial: SavedState, csrfToken: string): Documen
 
             return result;
         } catch (error) {
-            lost.current = id === null && isLost(error) ? body : null;
+            lost.current = id !== null ? null : isLost(error) ? body : lost.current;
             editLost.current = id !== null && (isLost(error) || (editLost.current && isRejected(error)));
             throw error;
         }

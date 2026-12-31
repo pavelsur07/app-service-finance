@@ -20,6 +20,13 @@ describe('повтор после обрыва связи', () => {
         expect(request.mock.calls).toEqual([[null, body('Старое')], ['d', body('Новое', { version: 1 })]]);
     });
 
+    it('другой вид документа не создаёт черновик прежнего вида', async () => {
+        const request = vi.fn().mockResolvedValue(answer('draft', 1));
+        const next = body('Старое', { kind: 'correction' });
+        await sendDocument(fresh, body('Старое'), () => next, request);
+        expect(request.mock.calls).toEqual([[null, next]]);
+    });
+
     it('если прежний запрос успел провести документ, правки не отправляются', async () => {
         const request = vi.fn().mockResolvedValue(answer('posted', 2));
         await expect(sendDocument(fresh, body('Старое', { post: true }), (version) => body('Новое', { version }), request)).rejects.toBeInstanceOf(PostedEarlier);

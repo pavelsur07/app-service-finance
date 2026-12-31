@@ -1,11 +1,11 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** reviewing
+**Status:** checking
 **Stage base commit:** 850d7ce62 (база задачи)
 
 ### Completed
 - Stage 1–4.
 
 ### Exact next action
-- Внутреннее ревью в свежей сессии, внешнее ревью, `make site-accept`, снимки рядом с refs, `handoff.md`.
+- `make site-accept` на итоговом коммите, PR Ready, вопрос о merge and deploy.

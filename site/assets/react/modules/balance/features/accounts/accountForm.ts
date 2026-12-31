@@ -61,10 +61,11 @@ export function articleGroups(articles: readonly ArticleRow[]): ArticleGroup[] {
 
     const options = (type: ArticleRow['type']): ArticleGroup['options'] => {
         const rows = articles.filter((item) => item.kind === 'article' && !item.archived && item.type === type);
-        const labels = rows.map(label);
+        const counts = new Map<string, number>();
+        rows.forEach((item) => counts.set(label(item), (counts.get(label(item)) ?? 0) + 1));
 
         // Одинаковые подписи из разных групп различает полный путь.
-        return rows.map((item, i) => ({ id: item.id, label: labels.filter((text) => text === labels[i]).length > 1 ? item.path : label(item) }));
+        return rows.map((item) => ({ id: item.id, label: (counts.get(label(item)) ?? 0) > 1 ? item.path : label(item) }));
     };
 
     return ([['Актив', 'asset'], ['Пассив', 'passive']] as const)

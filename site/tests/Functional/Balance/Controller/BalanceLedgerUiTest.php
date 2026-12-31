@@ -72,7 +72,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(['6300000', '15000000'], array_column($kept['lines'], 'amount'));
 
         $equal = [[$asset, 'increase', '153000'], [$passive, 'increase', '153000']];
-        $submit = ['reason' => $reason, 'post' => true, 'version' => 2];
+        $submit = ['requestKey' => $kept['requestKey'], 'reason' => $reason, 'post' => true, 'version' => 2];
         $posted = $this->saveDocument($client, 'opening', '2026-08-01', $equal, $submit, $draft['id']);
         self::assertSame(['posted', null], [$posted['status'], $posted['error']]);
         self::assertSame($posted, $this->saveDocument($client, 'opening', '2026-08-01', $equal, $submit, $draft['id']));
