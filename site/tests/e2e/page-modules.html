@@ -23,21 +23,6 @@
   <span data-money-account-default-badge class="badge d-none">Основной</span>
 </form>
 
-<!-- pl_category/edit -->
-<div class="page-body">
-  <form id="pl" data-pl-category-form="1">
-    <span data-pl-category-badge="KPI" hidden>KPI</span>
-    <span data-pl-category-badge="SUBTOTAL" hidden>SUBTOTAL</span>
-    <span data-pl-category-badge="LEAF_INPUT" hidden>LEAF</span>
-    <select data-pl-category-type="1"><option value="LEAF_INPUT" selected>Лист</option><option value="KPI">KPI</option></select>
-    <select data-pl-category-flow="1"><option value="INCOME" selected>Доход</option><option value="EXPENSE">Расход</option></select>
-    <select data-pl-category-expense-type="1"><option value="">—</option></select>
-    <textarea id="formula" data-pl-category-formula="1"></textarea>
-    <small data-pl-category-formula-hint data-hint-leaf="Лист: без формулы" data-hint-formula="Вставляйте коды"></small>
-  </form>
-  <button type="button" id="ins" data-insert-code="REV" data-insert-target="#formula">REV</button>
-</div>
-
 <!-- catalog/product/import_status -->
 <span id="status-badge" data-import-status-badge class="badge bg-secondary">В очереди</span>
 <div id="import-body" data-import-status data-status-url="/api/status" data-import-url="/import" data-products-url="/products" data-poll-interval="50">
@@ -47,11 +32,9 @@
 <script type="module">
   import { initTaxProfileFields } from '/assets/tax_profile_fields.js';
   import { initMoneyAccountForm } from '/assets/pages/money_account.js';
-  import { initPlCategoryEdit } from '/assets/pages/pl_category_edit.js';
   import { initProductImportStatus } from '/assets/pages/product_import_status.js';
   initTaxProfileFields();
   initMoneyAccountForm();
-  initPlCategoryEdit();
   initProductImportStatus();
   window.ready = true;
 </script>

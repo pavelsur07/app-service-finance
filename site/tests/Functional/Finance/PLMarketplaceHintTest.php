@@ -16,55 +16,9 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
-final class PLMarketplaceExtensionControllerTest extends WebTestCaseBase
+/** Подсказка о статьях маркетплейса на странице подключений. */
+final class PLMarketplaceHintTest extends WebTestCaseBase
 {
-    public function testUniversalCompanyPreviewsAndAddsMarketplaceLines(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->company(BusinessProfile::UNIVERSAL);
-        $this->login($client, $user, $company);
-
-        $crawler = $client->request('GET', '/pl-categories/import?source=marketplace');
-        self::assertResponseIsSuccessful();
-        $card = $crawler->filter('[data-marketplace-extension]');
-        self::assertStringContainsString('REV_SALES_TOTAL + REV_NOT_SPP_TOTAL', $card->text());
-        self::assertStringContainsString('COGS_MP_COMMISSION', $card->text());
-
-        $client->request('POST', '/pl-categories/import/marketplace-extension', ['_token' => $this->csrfToken($client, 'pl-marketplace-extension'.(string) $company->getId())]);
-        self::assertResponseRedirects('/pl-categories/');
-        self::assertSame(68, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM pl_categories WHERE company_id = ?', [(string) $company->getId()]));
-
-        $crawler = $client->request('GET', '/pl-categories/import?source=marketplace');
-        self::assertStringContainsString('Статьи маркетплейса уже есть', $crawler->filter('[data-marketplace-extension]')->text());
-    }
-
-    public function testApplyRequiresCsrfToken(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->company(BusinessProfile::UNIVERSAL);
-        $this->login($client, $user, $company);
-
-        $client->request('POST', '/pl-categories/import/marketplace-extension', ['_token' => 'bad']);
-
-        self::assertResponseStatusCodeSame(403);
-        self::assertSame(43, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM pl_categories WHERE company_id = ?', [(string) $company->getId()]));
-    }
-
-    public function testMarketplaceCompanyHasNoCardAndApplyIsRefused(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->company(BusinessProfile::MARKETPLACE);
-        $this->login($client, $user, $company);
-
-        $crawler = $client->request('GET', '/pl-categories/import');
-        self::assertCount(0, $crawler->filter('[data-marketplace-extension]'));
-
-        $client->request('POST', '/pl-categories/import/marketplace-extension', ['_token' => $this->csrfToken($client, 'pl-marketplace-extension'.(string) $company->getId())]);
-        self::assertResponseRedirects('/pl-categories/import?source=marketplace');
-        $client->followRedirect();
-        self::assertSelectorTextContains('.toast.text-bg-danger', 'уже есть');
-    }
-
     public function testConnectionsPageHintsUniversalCompanyWithoutMarketplaceLines(): void
     {
         $client = static::createClient();
@@ -79,7 +33,8 @@ final class PLMarketplaceExtensionControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filter('[data-pl-extension-hint] a[href="/pl-categories/import?source=marketplace"]'));
 
-        $client->request('POST', '/pl-categories/import/marketplace-extension', ['_token' => $this->csrfToken($client, 'pl-marketplace-extension'.(string) $company->getId())]);
+        $client->jsonRequest('POST', '/api/finance/pl-categories/import/marketplace', [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
+        self::assertResponseIsSuccessful();
         $crawler = $client->request('GET', '/marketplace/connections');
         self::assertCount(0, $crawler->filter('[data-pl-extension-hint]'));
     }

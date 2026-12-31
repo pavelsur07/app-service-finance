@@ -127,6 +127,34 @@ final class PLCategoryImportApiTest extends WebTestCaseBase
         self::assertSame(PLCategoryType::SUBTOTAL, $this->saved($existing)->getType());
     }
 
+    public function testUpdateWarnsAboutFormulaOfLineAbsentFromFile(): void
+    {
+        $client = static::createClient();
+        $target = $this->login($client);
+        $this->category($target, 'Расходы', 'OLD');
+        $this->category($target, 'Маржа', 'MARGIN')->setFormula('OLD * 2');
+        $this->em()->flush();
+
+        // Статья файла совпадает по имени и не имеет кода: обновление освободит код OLD, на который ссылается «Маржа».
+        $preview = $this->upload($client, $this->file([$this->node('Расходы')]));
+        self::assertSame([[], ['OLD']], [$preview['keep']['unresolvedFormulaCodes'], $preview['update']['unresolvedFormulaCodes']]);
+        $result = $this->ok($client, 'POST', self::URL.'/apply', ['source' => 'file', 'payload' => $preview['payload'], 'updateExisting' => true, 'fingerprint' => $preview['update']['fingerprint']]);
+        self::assertSame(['OLD'], $result['unresolvedFormulaCodes']);
+    }
+
+    public function testCompanyIsNotAppliedWithoutPreview(): void
+    {
+        $client = static::createClient();
+        $target = $this->login($client);
+        $source = $this->ownCompany($target);
+        $this->category($source, 'Расходы', 'EXP');
+        $this->em()->flush();
+
+        $error = $this->fails($client, 422, 'domain_rule_violated', 'POST', self::URL.'/apply', ['source' => 'company', 'sourceCompanyId' => (string) $source->getId()]);
+        self::assertStringContainsString('откройте предпросмотр заново', $error['message']);
+        self::assertSame(0, $this->categoryCount($target));
+    }
+
     public function testBadFilesAreRefused(): void
     {
         $client = static::createClient();

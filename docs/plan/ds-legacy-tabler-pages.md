@@ -133,10 +133,7 @@
 | moy_sklad | `moy_sklad/index.html.twig` | перенесено (глобальный слой) | — |
 | moy_sklad | `moy_sklad/layout.html.twig` | перенесено (глобальный слой) | — |
 | payment_calendar | `payment_calendar/index.html.twig` | перенесено (глобальный слой) | — |
-| pl_category | `pl_category/edit.html.twig` | перенесено (глобальный слой) | — |
-| pl_category | `pl_category/import.html.twig` | перенесено (глобальный слой) | — |
-| pl_category | `pl_category/index.html.twig` | перенесено (глобальный слой) | — |
-| pl_category | `pl_category/new.html.twig` | перенесено (глобальный слой) | — |
+| pl_category | `pl_category/page.html.twig` | React-остров `pl-categories` | — |
 | profile | `profile/money_account/edit.html.twig` | перенесено (глобальный слой) | — |
 | profile | `profile/money_account/index.html.twig` | перенесено (глобальный слой) | — |
 | profile | `profile/money_account/new.html.twig` | перенесено (глобальный слой) | — |

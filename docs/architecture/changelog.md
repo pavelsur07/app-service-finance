@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.478 | 2026-12-31 | Finance — форма статьи ОПиУ, импорт дерева, статьи маркетплейса и сопоставление с шаблоном на React (остров `pl-categories`) и JSON API `/api/finance/pl-categories/*`; создание идемпотентно по `id`. Удалены HTML POST раздела (создание, правка, удаление, загрузка и применение импорта, маркетплейс, сопоставление), их Twig-страницы и `assets/pages/pl_category_{edit,advice,impact}.js`. |
 | 2.477 | 2026-12-30 | Cash — форма статьи ДДС, загрузка дерева из JSON и «Эталон группы» на React (остров `cashflow-categories`) и JSON API `/api/cash/cashflow-categories/*`, `/api/cash/cashflow-group-chart`. Удалены HTML POST раздела (создание, правка, удаление, загрузка, применение эталона, привязка кода), их Twig-страницы и Stimulus `cashflow_category_flow_kind`. |
 | 2.476 | 2026-12-30 | Cash — импорт выписки 1С, файла, профили и журнал на React (`cash-import-pages`) и JSON API `/api/cash/import/*`; сменившийся в другой вкладке файл — 409. Удалены HTML POST импорта, Twig-страницы `cash/bank1c_import_*`, `cash/file_import_*`, `import_log/index` и `assets/pages/cash_import_preview.js`. Время журнала — московское вместо UTC, маска счёта больше не ломает UTF-8. |
 | 2.475 | 2026-12-30 | Balance, Cash — изменение даты открытия счёта ставит затронутые источники в очередь. При выпадении одной стороны перевода из периода требуется ручная сверка оставшейся стороны. |
