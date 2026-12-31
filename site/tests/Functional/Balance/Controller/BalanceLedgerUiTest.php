@@ -32,7 +32,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('GET', '/balance/sync');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('main', 'Настроить книгу');
-        self::assertSelectorTextSame('#navbar-balance .active', 'Синхронизация');
+        self::assertSelectorTextSame('#navbar-balance .active', 'Настройки');
         $this->configure($client);
         [$asset, $passive] = $this->accounts($id);
         $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100.00'], [$passive, 'increase', '100.00']]);
@@ -202,41 +202,45 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         foreach ([
             '/balance/' => 'Баланс',
             '/balance/sync' => 'Синхронизация',
-            '/balance/accounts' => 'Счета',
-            '/balance/accounts/'.$asset.'/card' => 'Счета',
-            '/balance/accounts/'.$asset.'/target' => 'Счета',
+            '/balance/accounts' => 'Счета учёта',
+            '/balance/accounts/'.$asset.'/card' => 'Счета учёта',
+            '/balance/accounts/'.$asset.'/target' => 'Счета учёта',
             '/balance/journal' => 'Документы',
             '/balance/statement' => 'Движения',
             '/balance/compare' => 'Сравнение',
             '/balance/periods' => 'Периоды',
-            '/balance/setup' => 'Настройка',
-            '/balance/cash?through=2026-08-03' => 'Настройка',
-            '/balance/access' => 'Права',
-            '/balance/structure/' => 'Статьи',
-            '/balance/structure/new' => 'Статьи',
-            '/balance/structure/'.$articleId.'/edit' => 'Статьи',
-            '/balance/articles/'.$articleId.'/card' => 'Статьи',
-            '/balance/history/account/'.$asset => 'Счета',
-            '/balance/history/article/'.$articleId => 'Статьи',
+            '/balance/setup' => 'Основные',
+            '/balance/cash?through=2026-08-03' => 'Проводки ДДС',
+            '/balance/access' => 'Права доступа',
+            '/balance/structure/' => 'Статьи баланса',
+            '/balance/structure/new' => 'Статьи баланса',
+            '/balance/structure/'.$articleId.'/edit' => 'Статьи баланса',
+            '/balance/articles/'.$articleId.'/card' => 'Статьи баланса',
+            '/balance/history/account/'.$asset => 'Счета учёта',
+            '/balance/history/article/'.$articleId => 'Статьи баланса',
             '/balance/history/operation/'.$documentId => 'Документы',
             '/balance/history/period/'.$documentId => 'Периоды',
-            '/balance/history/book/'.$documentId => 'Настройка',
-            '/balance/history/access/'.$documentId => 'Права',
+            '/balance/history/book/'.$documentId => 'Основные',
+            '/balance/history/access/'.$documentId => 'Права доступа',
         ] as $path => $section) {
             $client->request('GET', $path);
             self::assertResponseIsSuccessful($path);
             self::assertSelectorExists('html[data-ui-mode="legacy"]', $path);
             self::assertSelectorExists('main[data-balance-root]', $path);
             self::assertSelectorExists('#sidebar-menu.d-lg-flex:not(.d-flex)', $path);
-            self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', $section, $path);
+            $group = match ($section) {
+                'Баланс', 'Движения', 'Сравнение' => 'Отчёты',
+                'Статьи баланса', 'Счета учёта' => 'Структура баланса',
+                'Документы', 'Периоды' => $section,
+                default => 'Настройки',
+            };
+            self::assertSelectorTextSame('#navbar-balance .active', $group, $path);
+            if ($group === $section) {
+                self::assertSelectorNotExists('[data-balance-nav]', $path);
+            } else {
+                self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', $section, $path);
+            }
             $this->assertSectionHead($client, $section, $path);
-            if ('Документы' === $section) {
-                self::assertSelectorTextSame('#navbar-balance .active', 'Документы', $path);
-            }
-            if ('Статьи' === $section) {
-                self::assertSelectorNotExists('#navbar-balance a[href="/balance/structure/"]');
-                self::assertSelectorExists('aside a.active[href="/balance/structure/"]', $path);
-            }
         }
         // Документ открывается без вкладок раздела: путь ведёт в «Документы», пункт меню активен.
         foreach (['/balance/documents/new' => 'Новый документ', '/balance/documents/'.$documentId => 'Документ № 2'] as $path => $title) {
@@ -666,8 +670,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame('Черновик для проверки доступа', $props['document']['reason']);
         self::assertSame(['manage' => false, 'prepare' => false, 'post' => false], $props['permissions']);
         $client->request('GET', '/balance/journal');
-        self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/setup"]');
-        self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
+        self::assertSelectorNotExists('#navbar-balance a[href="/balance/setup"]');
+        self::assertSelectorNotExists('a[href="/balance/access"]');
         $client->request('GET', '/balance/sync/status?ids='.$companyId);
         self::assertResponseIsSuccessful();
         self::assertSame([], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['items']);
@@ -719,50 +723,61 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
 
         $client->request('GET', '/balance/journal');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('section.vf-card > .card-header > [data-balance-nav]');
+        self::assertSelectorNotExists('[data-balance-nav]');
         self::assertSelectorTextSame('[data-balance-root] h1.page-title', 'Документы баланса');
-        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Документы');
         $first = $this->api($client, '/api/balance/documents')['items'][0];
         self::assertSame(['2026-08-10', 'posted', '150000'], [$first['date'], $first['status'], $first['amount']]);
 
         $crawler = $client->request('GET', '/balance/accounts');
-        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
-        // Десять разделов владельца: пять вкладок видны, остальные — в «Ещё».
-        self::assertCount(5, $crawler->filter('[data-balance-nav] .nav-link:not(.dropdown-toggle)'));
-        self::assertSame(['Сравнение', 'Периоды', 'Синхронизация', 'Настройка', 'Права'], $crawler->filter('[data-balance-nav] .dropdown-menu a:not(.d-md-none)')->each(static fn ($a): string => trim($a->text())));
+        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета учёта');
+        self::assertSame(['Отчёты', 'Документы', 'Структура баланса', 'Периоды', 'Настройки'], $crawler->filter('#navbar-balance a')->each(static fn ($a): string => trim($a->text())));
+        self::assertCount(1, $crawler->filter('aside a[href="/balance/structure/"]'));
 
         $client->request('GET', '/balance/accounts/'.$asset.'/card?from=2026-08-01&to=2026-08-31');
-        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
+        self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета учёта');
         // Список движений: знак у изменения — U+2212 у уменьшения, плюс у увеличения.
         self::assertSelectorTextSame('tbody td.text-end', "\u{2212}1\u{00A0}500,00");
 
         $client->request('GET', '/balance/periods');
-        self::assertSelectorTextSame('[data-balance-nav] .dropdown-toggle.active', 'Периоды');
+        self::assertSelectorTextSame('#navbar-balance .active', 'Периоды');
 
         // Баланс — до копейки, без сокращения.
         $report = $this->api($client, '/api/balance/report?date=2026-08-31');
         self::assertSame(['9850000', '9850000', '0'], [$report['asset'], $report['passive'], $report['difference']]);
     }
 
-    public function testPhoneShowsThreeTabsIncludingTheActiveOne(): void
+    public function testReportTabsPreservePeriodBoundaries(): void
     {
         $client = static::createClient();
         $this->loginOwner($client);
         $this->configure($client);
+        $client->request('GET', '/balance/statement?from=2026-09-01&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/?date=2026-09-30&compare=2026-08-31"]');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/compare?from=2026-08-31&to=2026-09-30"]');
+        $client->request('GET', '/balance/compare?from=2026-08-31&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/statement?from=2026-09-01&to=2026-09-30"]');
+        $client->request('GET', '/balance/compare?from=2026-09-30&to=2026-09-30');
+        self::assertSelectorExists('[data-balance-nav] a[href="/balance/?date=2026-09-30&compare=none"]');
+    }
+
+    public function testLocalTabsKeepActivePageVisibleOnPhone(): void
+    {
+        $client = static::createClient();
+        $this->loginOwner($client);
+        $this->configure($client);
+        $settings = $client->request('GET', '/balance/setup');
+        self::assertCount(1, $settings->filter('[data-balance-root] a[href="/balance/cash"]'));
         foreach ([
-            '/balance/' => [['Баланс', 'Статьи', 'Счета'], ['Документы', 'Движения'], 'Ещё'],
-            '/balance/journal' => [['Баланс', 'Статьи', 'Документы'], ['Счета', 'Движения'], 'Ещё'],
-            '/balance/statement' => [['Баланс', 'Статьи', 'Движения'], ['Счета', 'Документы'], 'Ещё'],
-            '/balance/periods' => [['Баланс', 'Статьи', 'Счета'], ['Документы', 'Движения'], 'Периоды'],
-        ] as $path => [$visible, $moved, $toggle]) {
+            '/balance/' => [['Баланс', 'Движения', 'Сравнение'], []],
+            '/balance/accounts' => [['Статьи баланса', 'Счета учёта'], []],
+            '/balance/access' => [['Основные', 'Права доступа'], ['Проводки ДДС', 'Синхронизация']],
+        ] as $path => [$visible, $moved]) {
             $crawler = $client->request('GET', $path);
             self::assertResponseIsSuccessful($path);
             $texts = static fn (string $selector): array => $crawler->filter('[data-balance-nav] '.$selector)->each(static fn ($node): string => trim($node->text()));
             self::assertSame($visible, $texts('.nav-item:not(.d-none):not(.dropdown) .nav-link'), $path);
-            // Скрытые на телефоне вкладки есть в «Ещё» и только там.
             self::assertSame($moved, $texts('.nav-item.d-none.d-md-block .nav-link'), $path);
             self::assertSame($moved, $texts('.dropdown-menu a.d-md-none'), $path);
-            self::assertSame([$toggle], $texts('.dropdown-toggle'), $path);
             self::assertCount(1, $crawler->filter('[data-balance-nav] [aria-current="page"]'), $path);
         }
     }
@@ -788,25 +803,26 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
     private function assertSectionHead(KernelBrowser $client, string $section, string $path): void
     {
         $root = $client->getCrawler()->filter('[data-balance-root]');
-        self::assertCount(1, $root->filter('[data-balance-nav]'), $path);
-        self::assertCount(1, $root->filter('.vf-card > .card-header > [data-balance-nav] > .card-header-tabs'), $path);
+        $count = in_array($section, ['Документы', 'Периоды'], true) ? 0 : 1;
+        self::assertCount($count, $root->filter('[data-balance-nav]'), $path);
+        self::assertCount($count, $root->filter('.vf-card > .card-header > [data-balance-nav] > .card-header-tabs'), $path);
         self::assertCount(1, $root->filter('h1'), $path);
-        self::assertCount(1, $root->filterXPath('//h1[contains(@class, "page-title")]/following::nav[@data-balance-nav]'), $path);
+        self::assertCount($count, $root->filterXPath('//h1[contains(@class, "page-title")]/following::nav[@data-balance-nav]'), $path);
         self::assertCount(1, $root->filterXPath('//nav[@aria-label="Путь"]/following::h1'), $path);
         self::assertCount(0, $root->filter('.card .card'), $path);
         // Отрицательный отступ .row сразу под шапкой накрывает низ вкладок и съедает клики.
         self::assertCount(0, $root->filter('.card-header + .row'), $path);
 
         $sections = [
-            'Баланс' => '/balance/', 'Статьи' => '/balance/structure/', 'Счета' => '/balance/accounts', 'Документы' => '/balance/journal',
+            'Баланс' => '/balance/', 'Статьи баланса' => '/balance/structure/', 'Счета учёта' => '/balance/accounts', 'Документы' => '/balance/journal',
             'Движения' => '/balance/statement', 'Сравнение' => '/balance/compare', 'Периоды' => '/balance/periods',
-            'Синхронизация' => '/balance/sync', 'Настройка' => '/balance/setup', 'Права' => '/balance/access',
+            'Синхронизация' => '/balance/sync', 'Основные' => '/balance/setup', 'Проводки ДДС' => '/balance/cash', 'Права доступа' => '/balance/access',
         ];
         $expected = [];
         if ('/balance/' !== $path) {
             $expected[] = '/balance/';
         }
-        if ($path !== $sections[$section]) {
+        if (parse_url($path, \PHP_URL_PATH) !== $sections[$section]) {
             $expected[] = $sections[$section];
         }
         self::assertSame($expected, $root->filter('nav[aria-label="Путь"] a')->each(static fn ($a): ?string => $a->attr('href')), $path);

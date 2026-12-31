@@ -19,7 +19,6 @@
         {% endif %}
         {{ form_end(form) }}
     </div></section>
-    <a class="btn btn-outline-primary mb-3" href="{{ path('balance_cash') }}">Проводки ДДС</a>
     {% if book %}
         <p>
             <a href="{{ path('balance_audit', {type: 'book', id: book.id}) }}">История настроек учета</a>
