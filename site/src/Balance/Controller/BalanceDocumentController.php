@@ -42,7 +42,8 @@ final class BalanceDocumentController extends AbstractController
         $document = null === $id ? null : $this->query->document($companyId, $id);
         $book = $this->query->book($companyId);
         $permissions = $this->access->permissions($companyId);
-        if (null !== $document && ('posted' === $document['status'] || !$permissions['prepare'])) {
+        $post = $request->isMethod('POST') && 'post' === $request->request->getString('intent');
+        if (null !== $document && (('posted' === $document['status'] && !$post) || !$permissions['prepare'])) {
             if ($request->isMethod('POST')) {
                 throw $this->createAccessDeniedException('Проведенный документ неизменяем.');
             }
@@ -70,8 +71,22 @@ final class BalanceDocumentController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var array{kind:string,date:string,reason:string,requestKey:string,version:string|int,lines:array<int,array{accountId:string,direction:string,amount:string}>} $data */
             $data = $form->getData();
+            if ($post) {
+                $this->access->require($companyId, $actor, 'post');
+            }
             try {
-                $saved = $this->ledger->saveDraft($companyId, $actor, $data['requestKey'], $data['kind'], $data['date'], $data['reason'], array_values($data['lines']), $id, null === $id ? null : (int) $data['version']);
+                $version = null === $id ? null : (int) $data['version'];
+                $lines = array_values($data['lines']);
+                if ($post) {
+                    $result = $this->ledger->saveAndPost($companyId, $actor, $data['requestKey'], $data['kind'], $data['date'], $data['reason'], $lines, $id, $version, $request->request->getBoolean('confirm_zero'));
+                    $saved = $result['id'];
+                    if (null !== $result['error']) {
+                        $this->addFlash('balance_post_'.$saved, $result['error']);
+                    }
+                } else {
+                    $saved = $this->ledger->saveDraft($companyId, $actor, $data['requestKey'], $data['kind'], $data['date'], $data['reason'], $lines, $id, $version);
+                    $this->addFlash('success', 'Черновик сохранён.');
+                }
 
                 return $this->redirectToRoute('balance_document', ['id' => $saved]);
             } catch (BalanceLedgerException $error) {
@@ -81,6 +96,10 @@ final class BalanceDocumentController extends AbstractController
                 $form->addError(new FormError($error->getMessage()));
                 $status = Response::HTTP_UNPROCESSABLE_ENTITY;
             }
+        }
+
+        if ('posted' === ($document['status'] ?? null)) {
+            throw $this->createAccessDeniedException('Проведенный документ неизменяем.');
         }
 
         return $this->render('balance/document_edit.html.twig', ['form' => $form->createView(), 'document' => $document, 'permissions' => $this->access->permissions($companyId), 'book' => $this->query->book($companyId)], new Response(status: $status));
