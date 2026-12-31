@@ -7,6 +7,7 @@ namespace App\Balance\Facade;
 use App\Balance\Application\BalanceLedgerService;
 use App\Balance\Application\DTO\BalanceBookStatus;
 use App\Balance\Application\DTO\BalancePostingAccount;
+use App\Balance\Application\DTO\CashSyncItem;
 use App\Balance\Application\EnsureBalanceStructureAction;
 use App\Balance\Application\SeedBalanceStructureAction;
 use App\Balance\Infrastructure\Query\BalanceReportQuery;
@@ -129,20 +130,29 @@ final readonly class BalanceFacade
 
     public function cashStatus(string $companyId, string $sourceId, string $actorId): ?string
     {
+        return $this->cashStatuses($companyId, [$sourceId], $actorId)[$sourceId]->label ?? null;
+    }
+
+    /**
+     * @param list<string> $sources
+     *
+     * @return array<string,CashSyncItem>
+     */
+    public function cashStatuses(string $companyId, array $sources, string $actorId): array
+    {
         try {
             $this->access->require($companyId, $actorId, 'manage');
         } catch (\Symfony\Component\Security\Core\Exception\AccessDeniedException) {
-            return null;
+            return [];
         }
-        $state = $this->ledgerQuery->cashStates($companyId, [$sourceId])[$sourceId] ?? null;
+        $enabled = $this->ledgerQuery->cashEnabled($companyId);
+        $states = $enabled ? $this->ledgerQuery->cashStates($companyId, $sources) : [];
+        $items = [];
+        foreach ($sources as $source) {
+            $items[$source] = CashSyncItem::from($source, $enabled, $states[$source] ?? null);
+        }
 
-        return match (true) {
-            null === $state => 'Нет проводки',
-            null !== $state['due'] => 'Ожидает обработки',
-            null !== $state['failure'] => 'Требует разбора',
-            null !== $state['document_id'] => 'Проведено',
-            default => 'Нет проводки',
-        };
+        return $items;
     }
 
     public function getBookStatus(string $companyId): BalanceBookStatus

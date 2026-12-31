@@ -107,6 +107,15 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
         $this->enable();
         self::assertSame('posted', ($this->action([$this->costs()]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT));
 
+        $sync = new \App\MoySklad\Facade\MoySkladFacade(new \App\MoySklad\Infrastructure\Query\StoreBalanceQuery($this->connection), $this->createMock(MessageBusInterface::class));
+        self::assertSame([], $sync->balanceSync(self::CONNECTION, '2025-01-06'));
+        self::assertNull($sync->balanceSync(self::COMPANY, '2025-01-05')[0]->snapshot);
+        self::assertSame('posted', $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->status);
+        self::assertSame(1, $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->attempts);
+
+        self::assertSame(1, $sync->balanceHistory(self::COMPANY)[0]['attempts']);
+        self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT));
+
         // A: 2 × 154,333333 ₽ = 308,67 ₽ (вариант без себестоимости); B: 1,5 × 154,333333 ₽ = 231,50 ₽.
         self::assertSame([
             ['store_external_id' => $this->storeA, 'valuation_date' => '2025-01-06', 'amount_minor' => 30867, 'unpriced_positions' => 1],

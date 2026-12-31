@@ -48,6 +48,18 @@ final readonly class BalanceSourcesQuery
         return $result;
     }
 
+    /** @param list<string> $ids
+     * @return array<string,string> дата платежа или исходной стороны перевода, включая удалённые
+     */
+    public function balanceSourceDates(string $companyId, array $ids): array
+    {
+        return $this->connection->fetchAllKeyValue(<<<'SQL'
+            SELECT i.id, t.occurred_at::date FROM jsonb_array_elements_text(?::jsonb) i(id)
+            LEFT JOIN cash_transfer tr ON tr.company_id=? AND tr.id=i.id::uuid
+            JOIN cash_transaction t ON t.company_id=? AND t.id=COALESCE(tr.source_transaction_id,i.id::uuid)
+            SQL, [json_encode($ids, \JSON_THROW_ON_ERROR), $companyId, $companyId]);
+    }
+
     /** @return list<BalanceSource> */
     public function fetch(string $companyId, string $from, string $to, ?string $sourceId, ?int $limit, int $offset): array
     {

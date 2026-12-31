@@ -117,6 +117,14 @@ final readonly class CashFacade
         return $this->balanceSources->categories($companyId);
     }
 
+    /** @param list<string> $ids
+     * @return array<string,string> дата платежа или исходной стороны перевода, включая удалённые
+     */
+    public function balanceSourceDates(string $companyId, array $ids): array
+    {
+        return $this->balanceSources->balanceSourceDates($companyId, $ids);
+    }
+
     /** @return list<BalanceSource> */
     public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array
     {
