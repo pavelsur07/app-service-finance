@@ -36,7 +36,7 @@ export function ReportWidget({ companyId, slots }: ReportWidgetProps): JSX.Eleme
             ? reportTabs(report.date, report.compare?.date ?? NO_COMPARE)
             : reportTabs(url.date, url.compare);
         for (const page of ['statement', 'compare'] as const) {
-            const link = document.querySelector<HTMLAnchorElement>(`[data-balance-nav] a[href^="/balance/${page}"]`);
+            const link = document.querySelector<HTMLAnchorElement>(`[data-balance-nav] a[href*="/balance/${page}"]`);
             if (link) {
                 link.search = tabs?.[page] ?? '';
             }

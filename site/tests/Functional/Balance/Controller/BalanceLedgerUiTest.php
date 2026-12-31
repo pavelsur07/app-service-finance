@@ -796,7 +796,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(['manage' => false, 'prepare' => false, 'post' => false], $props['permissions']);
         $client->request('GET', '/balance/journal');
         self::assertSelectorNotExists('#navbar-balance a[href="/balance/setup"]');
-        self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
+        self::assertSelectorNotExists('a[href="/balance/access"]');
         $client->request('GET', '/balance/sync/status?ids='.$companyId);
         self::assertResponseIsSuccessful();
         self::assertSame([], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['items']);

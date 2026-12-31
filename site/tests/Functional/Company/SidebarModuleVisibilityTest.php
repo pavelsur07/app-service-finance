@@ -60,7 +60,7 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertStringNotContainsString('Кредиты', $sidebar);
         self::assertStringContainsString('Отчёты', $sidebar);
         self::assertStringContainsString('href="/balance/"', $sidebar, 'Раздел «Баланс» должен быть в меню.');
-        self::assertStringContainsString('Статьи баланса', $sidebar);
+        self::assertStringContainsString('Структура баланса', $sidebar);
         // Финансовые raw-отчёты доступны этому участнику, значит должны быть и в меню.
         self::assertStringContainsString('Отладка', $sidebar);
         self::assertStringNotContainsString('Маркетплейсы', $sidebar);
@@ -96,7 +96,7 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertStringNotContainsString('Доходы и расходы', $sidebar);
         self::assertStringNotContainsString('Категории ДДС', $sidebar);
         self::assertStringNotContainsString('href="/balance/"', $sidebar);
-        self::assertStringNotContainsString('Статьи баланса', $sidebar);
+        self::assertStringNotContainsString('Структура баланса', $sidebar);
         self::assertStringNotContainsString('Журнал импорта', $sidebar);
         self::assertStringNotContainsString('1С:Предприятие', $sidebar);
         self::assertStringNotContainsString('Отладка', $sidebar);
