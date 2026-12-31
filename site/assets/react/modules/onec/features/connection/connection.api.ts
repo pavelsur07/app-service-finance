@@ -24,7 +24,7 @@ export function connectionApi(connectionId: string, csrfToken: string): Connecti
 
     return {
         auto: (org, kind, allowed) => send('PUT', `/organizations/${org}/auto/${kind}`, { allowed }),
-        decide: (item, decision) => send('POST', `/movements/${item.organization_guid}/${item.guid}/${item.package_id}/${decision}`),
+        decide: (item, decision) => send('POST', `/movements/${item.organization_guid}/${item.guid}/${item.package_id}/${decision}`, { current_version: item.current_version }),
         setExport: (id, allowed) => send('PUT', `/organizations/${id}/export`, { allowed }),
         setLink: (id, moneyAccountId) => send('PUT', `/bank-accounts/${id}/link`, { money_account_id: moneyAccountId }),
         reissue: () => send('POST', '/token'),

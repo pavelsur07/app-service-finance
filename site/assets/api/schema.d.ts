@@ -9596,10 +9596,12 @@ export interface components {
                 source_date: string;
                 amount: string;
                 currency: string;
+                active: boolean;
                 direction: string;
                 bank: string;
                 base_amount: string | null;
                 base_date: string | null;
+                current_version: string;
                 current_amount: string | null;
                 current_date: string | null;
                 current_currency: string | null;
@@ -20224,7 +20226,9 @@ export interface operations {
     };
     get_api_onec_connection_card: {
         parameters: {
-            query?: never;
+            query?: {
+                discrepancies_page?: number;
+            };
             header?: never;
             path: {
                 id: string;

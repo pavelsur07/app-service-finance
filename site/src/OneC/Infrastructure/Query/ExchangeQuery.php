@@ -9,7 +9,7 @@ use Doctrine\DBAL\Connection;
 final readonly class ExchangeQuery
 {
     public const OVERDUE = <<<'SQL'
-        c.status = 'connected' AND o.present AND o.export_allowed AND e.enabled_at IS NOT NULL
+        c.status IN ('connected', 'error') AND o.present AND o.export_allowed AND e.enabled_at IS NOT NULL
         AND GREATEST(e.enabled_at, e.success_at) < clock_timestamp() - interval '24 hours'
         SQL;
 

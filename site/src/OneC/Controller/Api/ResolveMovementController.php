@@ -27,14 +27,14 @@ final class ResolveMovementController extends AbstractController
     #[OA\Post(summary: 'Разрешить расхождение выписки', tags: ['OneC'])]
     #[OA\Response(response: 204, description: 'Решение принято')]
     #[OA\Response(response: 409, description: 'Расхождение изменилось или недоступно')]
-    public function __invoke(string $id, string $org, string $guid, string $package, string $decision, #[CurrentUser] User $user, ActiveCompanyService $activeCompany, ResolveMovementAction $resolve): JsonResponse
+    public function __invoke(string $id, string $org, string $guid, string $package, string $decision, \Symfony\Component\HttpFoundation\Request $request, #[CurrentUser] User $user, ActiveCompanyService $activeCompany, ResolveMovementAction $resolve): JsonResponse
     {
         $company = $activeCompany->getActiveCompany();
         if (\in_array($decision, ['cancel', 'undo'], true)) {
             $this->denyAccessUnlessGranted(ModuleAccess::ADMIN_WRITE);
         }
         try {
-            $resolve((string) $company->getId(), $id, $org, strtolower($guid), $package, $decision, (string) $user->getId());
+            $resolve((string) $company->getId(), $id, $org, strtolower($guid), $package, $decision, (string) $user->getId(), $request->getPayload()->getString('current_version'));
         } catch (\DomainException $e) {
             return $this->json(['error' => ['code' => 'decision_rejected', 'message' => $e->getMessage()]], 409);
         }

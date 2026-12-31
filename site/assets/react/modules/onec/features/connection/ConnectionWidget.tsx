@@ -9,7 +9,8 @@ import { ConnectionView } from './ConnectionView';
 
 /** Остров «Подключение 1С»: карточка из `/api/onec/connections/{id}`, после каждого действия перечитывается. */
 export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: ConnectionPageProps): JSX.Element {
-    const card = useResource<ConnectionCard>(cardUrl(connectionId));
+    const [page, setPage] = useState(1);
+    const card = useResource<ConnectionCard>(cardUrl(connectionId) + (page > 1 ? `?discrepancies_page=${page}` : ''));
     const { data, loading, reload } = card;
     const api = useMemo(() => connectionApi(connectionId, csrfToken), [connectionId, csrfToken]);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -44,6 +45,8 @@ export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: Co
         <div ref={rootRef}>
             <ConnectionView
                 connectionId={connectionId}
+                page={page}
+                onPage={setPage}
                 name={name}
                 canWrite={canWrite}
                 card={data}

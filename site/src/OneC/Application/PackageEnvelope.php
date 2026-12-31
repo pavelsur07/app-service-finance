@@ -23,8 +23,8 @@ final readonly class PackageEnvelope
 
     /**
      * @param list<array<string,string>>|null $balances
-     * @param list<mixed>                     $warnings
-     * @param list<string>                    $organizationGuids отсортированы, в нижнем регистре
+     * @param list<mixed> $warnings
+     * @param list<string> $organizationGuids отсортированы, в нижнем регистре
      */
     private function __construct(
         public string $packageId,

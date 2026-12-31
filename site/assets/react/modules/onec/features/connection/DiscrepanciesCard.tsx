@@ -24,12 +24,14 @@ const commands: Record<Decision, string> = {
 
 interface DiscrepanciesProps {
     card: ConnectionCard;
+    page: number;
+    onPage: (page: number) => void;
     canWrite: boolean;
     busy: boolean;
     onDecision: (item: Discrepancy, decision: Decision) => Promise<void>;
 }
 
-export function DiscrepanciesCard({ card, canWrite, busy, onDecision }: DiscrepanciesProps): JSX.Element {
+export function DiscrepanciesCard({ card, page, onPage, canWrite, busy, onDecision }: DiscrepanciesProps): JSX.Element {
     const [org, setOrg] = useState('');
     const [type, setType] = useState('');
     const [from, setFrom] = useState('');
@@ -66,16 +68,23 @@ export function DiscrepanciesCard({ card, canWrite, busy, onDecision }: Discrepa
                     <div className="col-md-2"><input className="form-control" aria-label="Дата по" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></div>
                 </div>
                 {items.length === 0 && <div className="text-secondary mt-3">По выбранным условиям записей нет.</div>}
-                {card.discrepancies.length >= 100 && <div className="text-secondary mt-3">Фильтры действуют на последние 100 записей.</div>}
+                {(page > 1 || card.discrepancies.length >= 100) && (
+                    <div className="d-flex flex-wrap gap-2 mt-3 align-items-center">
+                        <button className="btn btn-sm" type="button" disabled={busy || page === 1} onClick={() => onPage(page - 1)}>Назад</button>
+                        <span className="text-secondary">Страница {page} · фильтры применяются к текущей странице</span>
+                        <button className="btn btn-sm" type="button" disabled={busy || card.discrepancies.length < 100} onClick={() => onPage(page + 1)}>Далее</button>
+                    </div>
+                )}
             </div>
             <div className="list-group list-group-flush">
                 {items.map((item) => {
                     const open = item.state === 'open';
                     const actions: Decision[] = [];
                     if (canWrite && open && card.connection.reconcile_enabled) {
-                        if (item.issue === 'manual_override_conflict') actions.push('apply');
-                        if (item.issue === 'missing_in_snapshot' && card.can_cancel) actions.push('cancel');
-                        if (['manual_override_conflict', 'missing_in_snapshot', 'manual_deletion'].includes(item.issue)) actions.push('keep');
+                        if (item.issue === 'manual_override_conflict' && item.active) actions.push('apply');
+                        if ((item.issue === 'missing_in_snapshot' || (item.issue === 'manual_override_conflict' && !item.active)) && card.can_cancel) actions.push('cancel');
+                        if (item.current_amount !== null && ['manual_override_conflict', 'missing_in_snapshot', 'manual_deletion', 'linked_transaction',
+                            'closed_period', 'currency_mismatch', 'account_unlinked', 'ambiguous_source'].includes(item.issue)) actions.push('keep');
                     }
                     if (canWrite && !open && item.reversible && card.can_cancel) actions.push('undo');
 
@@ -88,7 +97,7 @@ export function DiscrepanciesCard({ card, canWrite, busy, onDecision }: Discrepa
                                 <div className="col-md-4">В сервисе · {item.current_direction === 'OUTFLOW' && '−'}<Money value={item.current_amount} currency={item.current_currency} /> {item.current_date && formatDateRu(item.current_date)}
                                     <div className="small text-secondary">{card.money_accounts.find((row) => row.id === item.current_account)?.name}</div>
                                 </div>
-                                <div className="col-md-4">Из 1С · {item.issue === 'missing_in_snapshot' ? 'Нет в выборке' : <>{item.direction === 'OUTFLOW' && '−'}<Money value={item.amount} currency={item.currency} /> {formatDateRu(item.source_date)}</>}
+                                <div className="col-md-4">Из 1С · {!item.active && <strong>Отмена движения · </strong>}{item.issue === 'missing_in_snapshot' ? 'Нет в выборке' : <>{item.direction === 'OUTFLOW' && '−'}<Money value={item.amount} currency={item.currency} /> {formatDateRu(item.source_date)}</>}
                                     <div className="small text-secondary">{card.bank_accounts.find((row) => row.id === item.bank)?.number}</div>
                                 </div>
                             </div>

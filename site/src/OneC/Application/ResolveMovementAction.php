@@ -20,15 +20,15 @@ final readonly class ResolveMovementAction
     ) {
     }
 
-    public function __invoke(string $company, string $connection, string $org, string $guid, string $package, string $decision, string $actor): void
+    public function __invoke(string $company, string $connection, string $org, string $guid, string $package, string $decision, string $actor, string $version = ''): void
     {
-        $this->em->wrapInTransaction(function () use ($company, $connection, $org, $guid, $package, $decision, $actor): void {
+        $this->em->wrapInTransaction(function () use ($company, $connection, $org, $guid, $package, $decision, $actor, $version): void {
             $db = $this->em->getConnection();
             $this->companies->lockFinancialMaintenance($company);
             $owner = $this->connections->lockForCompany($connection, $company);
             $key = [$connection, $org, $guid, $package];
             $row = $db->fetchAssociative(<<<'SQL'
-                SELECT m.received, m.applied, m.transaction_id, m.issue, b.money_account_id, b.currency
+                SELECT (m.received->>'active')::boolean AS active, m.received, m.applied, m.transaction_id, m.issue, b.money_account_id, b.currency
                 FROM onec_movement m JOIN onec_organization o ON o.connection_id = m.connection_id AND o.guid = m.organization_guid
                 JOIN onec_bank_account b ON b.connection_id = m.connection_id AND b.organization_guid = m.organization_guid
                     AND b.guid = (m.received->>'bank')::uuid
@@ -38,8 +38,8 @@ final readonly class ResolveMovementAction
             if (!$row || ('undo' !== $decision && !$owner->reconcileEnabled) || 'connected' !== $owner->status
                 || !\in_array($decision, match ($row['issue']) {
                     null => ['undo'],
-                    'manual_deletion' => ['keep'],
-                    'manual_override_conflict' => ['apply', 'keep'],
+                    'manual_deletion', 'linked_transaction', 'closed_period', 'currency_mismatch', 'account_unlinked', 'ambiguous_source' => ['keep'],
+                    'manual_override_conflict' => [$row['active'] ? 'apply' : 'cancel', 'keep'],
                     'missing_in_snapshot' => ['cancel', 'keep'],
                     default => [],
                 }, true)) {
@@ -57,11 +57,20 @@ final readonly class ResolveMovementAction
             }
             $before = $this->cash->findStatementMovements($company, 'onec', [$external], true)[$external] ?? null;
             $source = json_decode($row['received'], true, flags: \JSON_THROW_ON_ERROR);
-            $base = json_decode($row['applied'], true, flags: \JSON_THROW_ON_ERROR);
+            $base = json_decode($row['applied'] ?? 'null', true, flags: \JSON_THROW_ON_ERROR);
             $closed = $this->companies->getFinanceLockBefore($company)?->format('Y-m-d');
             if (!$before || $before['id'] !== $row['transaction_id'] || ('apply' === $decision && null !== $before['deleted_at']) || ('cancel' === $decision && null !== $before['deleted_at'])
-                || $row['currency'] !== $source['currency'] || (null !== $closed && min($before['occurred_at'], $source['date']) < $closed)) {
+                || ('keep' !== $decision && $row['currency'] !== $source['currency']) || ('keep' !== $decision && null !== $closed && min($before['occurred_at'], $source['date']) < $closed)) {
                 throw new \DomainException('Операция недоступна для изменения.');
+            }
+            if ('cancel' === $decision && 'missing_in_snapshot' === $row['issue'] && $version !== MovementDecision::version($before)) {
+                throw new \DomainException('Операция изменилась. Обновите карточку.');
+            }
+            if ('manual_override_conflict' === $row['issue'] && !$db->fetchOne(<<<'SQL'
+                SELECT 1 FROM onec_decision WHERE connection_id = ? AND organization_guid = ? AND guid = ? AND package_id = ?
+                  AND action = 'manual_override_conflict' AND changes->'before' = ?::jsonb
+                SQL, [...$key, json_encode($before, \JSON_THROW_ON_ERROR)])) {
+                throw new \DomainException('Операция изменилась. Повторите выгрузку.');
             }
             $next = $source + ['account' => $target];
             if ('undo' === $decision) {
@@ -97,29 +106,44 @@ final readonly class ResolveMovementAction
             }
             if ('cancel' === $decision) {
                 $next['active'] = false;
-                $next['reason'] = 'confirmed_missing';
+                $next['reason'] = 'missing_in_snapshot' === $row['issue'] ? 'confirmed_missing' : $source['reason'];
             }
             if ('keep' !== $decision) {
-                $changes = [$before['id'] => $next + ['old_account' => $before['money_account_id'], 'external_id' => $external]];
+                $values = 'apply' === $decision ? MovementDecision::merge($before, $base, $next, true) : $next;
+                if (null === $values) {
+                    throw new \DomainException('Не удалось согласовать изменения.');
+                }
+                $changes = [$before['id'] => $values + ['old_account' => $before['money_account_id'], 'external_id' => $external]];
                 if ([] !== $this->cash->correctStatement($company, $changes)) {
                     throw new \DomainException('Изменение нарушит связи операции.');
                 }
             }
             $after = $this->cash->findStatementMovements($company, 'onec', [$external], true)[$external];
             $applied = $next + ['party_id_known' => true, 'party_id' => $after['counterparty_id'], 'party_manual' => false] + ($base ?? []);
+            if ('apply' === $decision && !\array_key_exists('party', $values)) {
+                $applied['party_id'] = $base['party_id'] ?? null;
+                $applied['party_manual'] = $base['party_manual'] ?? false;
+            }
+            if ('cancel' === $decision && null !== $base) {
+                $applied = ['active' => false, 'reason' => $next['reason']] + $base;
+            }
             if ('keep' === $decision) {
                 $applied['party_manual'] = true;
                 $applied['keep_missing'] = 'missing_in_snapshot' === $row['issue'];
                 $applied['keep_deleted'] = null !== $before['deleted_at'];
+                if (!\in_array($row['issue'], ['manual_override_conflict', 'missing_in_snapshot', 'manual_deletion'], true)) {
+                    // Acknowledging a technical obstacle cannot establish a trusted Cash baseline.
+                    $applied = $base;
+                }
             }
             if ('undo' === $decision) {
                 $applied['keep_missing'] = true;
             }
             $db->executeStatement(<<<'SQL'
                 UPDATE onec_movement SET issue = NULL, applied = ?::jsonb,
-                    fingerprint = CASE WHEN ? = 'cancel' THEN 'confirmed_missing' ELSE fingerprint END
+                    fingerprint = CASE WHEN ? = 'cancel' AND issue = 'missing_in_snapshot' THEN 'confirmed_missing' ELSE fingerprint END
                 WHERE connection_id = ? AND organization_guid = ? AND guid = ? AND package_id = ?
-                SQL, [json_encode($applied, \JSON_THROW_ON_ERROR), $decision, ...$key]);
+                SQL, [null === $applied ? null : json_encode($applied, \JSON_THROW_ON_ERROR), $decision, ...$key]);
             $db->executeStatement(<<<'SQL'
                 INSERT INTO onec_decision (connection_id, organization_guid, guid, package_id, actor, decided_at, action, changes)
                 VALUES (?, ?, ?, ?, ?, now(), ?, ?::jsonb)

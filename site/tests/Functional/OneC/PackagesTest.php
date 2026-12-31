@@ -62,6 +62,10 @@ final class PackagesTest extends WebTestCaseBase
         $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
         $dir = __DIR__.'/../../../src/OneC/Contract/';
         $hello = json_decode((string) file_get_contents($dir.'v1/examples/handshake_request.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $secondBank = Uuid::uuid4()->toString();
+        $hello['organizations'][0]['bank_accounts'][] = array_replace($hello['organizations'][0]['bank_accounts'][0], [
+            'guid' => $secondBank, 'number' => '40702810900000000002',
+        ]);
         $hello['statement_schema_version'] = '2.0';
         $db = $this->em()->getConnection();
         $db->update('onec_connection', ['reconcile_enabled' => 1], ['token_hash' => hash('sha256', $token)]);
@@ -80,17 +84,32 @@ final class PackagesTest extends WebTestCaseBase
         $this->em()->persist($center);
         $this->em()->persist(new FinancialResponsibilityCenterProject($company, $project, $center));
         $account = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($owner)->build();
+        $other = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($owner)->withId(Uuid::uuid7()->toString())->withIndex(2)->build();
+        $category = \App\Tests\Builders\Cash\CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($owner)->build();
+        $this->em()->persist($category);
+        $this->em()->persist($other);
         $this->em()->persist($account);
         $this->em()->flush();
-        $db->executeStatement('UPDATE onec_bank_account SET money_account_id = ? WHERE connection_id = ?', [$account->getId(), $id]);
+        $db->executeStatement('UPDATE onec_bank_account SET money_account_id = ? WHERE connection_id = ? AND guid <> ?', [$account->getId(), $id, $secondBank]);
+        $db->executeStatement('UPDATE onec_bank_account SET money_account_id = ? WHERE connection_id = ? AND guid = ?', [$other->getId(), $id, $secondBank]);
         $package = json_decode((string) file_get_contents($dir.'v2/examples/bank_statements.json'), true, flags: \JSON_THROW_ON_ERROR);
         $package += ['sync_mode' => 'reconcile_v1', 'snapshot_complete' => true];
         $package['period'] = ['from' => '2026-09-01', 'to' => '2026-10-31'];
-        $apply = function (int $day, array $rows) use ($client, $headers, $package, $db, $id, $company): array {
+        $empty = $package['organizations'][0]['statements'][0];
+        $empty['operations'] = [];
+        $empty['balances'] = array_fill_keys(array_keys($empty['balances']), '0.00');
+        $empty['account']['id'] = $secondBank;
+        $empty['account']['number'] = '40702810900000000002';
+        $package['organizations'][0]['statements'][] = $empty;
+        $apply = function (int $day, array $rows, bool $append = false, int $hour = 10, int $bank = 0) use ($client, $headers, $package, $db, $id, $company): array {
             $pid = Uuid::uuid7()->toString();
-            $package['snapshot_at'] = sprintf('2026-12-%02dT10:00:00Z', $day);
+            if ($append) {
+                unset($package['sync_mode'], $package['snapshot_complete']);
+            }
+            $package['snapshot_at'] = sprintf('2026-12-%02dT%02d:00:00Z', $day, $hour);
             $package['package_id'] = $pid;
-            $package['organizations'][0]['statements'][0]['operations'] = $rows;
+            $package['organizations'][0]['statements'][0]['operations'] = [];
+            $package['organizations'][0]['statements'][$bank]['operations'] = $rows;
             $client->jsonRequest('POST', '/api/onec/v1/bank-statements', $package, $headers);
             self::assertResponseIsSuccessful();
             $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
@@ -99,6 +118,9 @@ final class PackagesTest extends WebTestCaseBase
                 self::assertSame(1, $handler->preview($message)['created']);
                 self::assertSame(0, $db->fetchOne('SELECT count(*) FROM cash_transaction WHERE company_id = ?', [$company]));
                 self::assertSame(0, $db->fetchOne('SELECT count(*) FROM onec_movement WHERE connection_id = ?', [$id]));
+            }
+            if (19 === $day) {
+                $db->update('onec_connection', ['reconcile_enabled' => 0], ['id' => $id]);
             }
             $handler($message);
             $handler($message);
@@ -111,7 +133,21 @@ final class PackagesTest extends WebTestCaseBase
         $read = static fn () => $db->fetchAllAssociative('SELECT id, amount, occurred_at, deleted_at, project_direction_id FROM cash_transaction WHERE company_id = ?', [$company]);
         self::assertSame(1, $apply(1, [$line])['created']);
         self::assertNotNull($db->fetchOne('SELECT last_applied_at FROM onec_connection WHERE id = ?', [$id]));
+        $otherSession = \Doctrine\DBAL\DriverManager::getConnection($db->getParams());
+        try {
+            self::assertFalse($otherSession->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?), hashtext(?))', ['onec_import', $id]));
+            self::assertTrue($otherSession->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?), hashtext(?))', ['onec_import', Uuid::uuid7()->toString()]));
+        } finally {
+            $otherSession->close();
+        }
         $original = $read()[0];
+        $db->update('cash_transaction', ['cashflow_category_id' => $category->getId(), 'project_direction_id' => $project->getId()], ['id' => $original['id']]);
+        $db->insert('cash_transaction_split', [
+            'id' => Uuid::uuid7()->toString(), 'cash_transaction_id' => $original['id'], 'company_id' => $company,
+            'cashflow_category_id' => $category->getId(), 'amount' => $original['amount'], 'source' => 'manual',
+        ]);
+        $original = $read()[0];
+        self::assertSame($project->getId(), $original['project_direction_id']);
         self::assertSame(1, $apply(2, [$line])['duplicates']);
         self::assertSame(1, $apply(3, [])['missing']);
         self::assertSame([$original], $read());
@@ -119,17 +155,48 @@ final class PackagesTest extends WebTestCaseBase
         $line['operation_date'] = '2026-10-18';
         self::assertSame(1, $apply(4, [$line])['updated']);
         self::assertSame([array_replace($original, ['amount' => '95000.00', 'occurred_at' => '2026-10-18'])], $read());
+        $split = static fn () => $db->fetchAssociative('SELECT cashflow_category_id, amount, source FROM cash_transaction_split WHERE company_id = ? AND cash_transaction_id = ?', [$company, $original['id']]);
+        self::assertSame(['cashflow_category_id' => $category->getId(), 'amount' => '95000.00', 'source' => 'manual'], $split());
         $cash = self::getContainer()->get(\App\Cash\Facade\CashFacade::class);
         $turnover = static fn (string $month): string => $cash->sumTurnoversByAccount($company, [(string) $account->getId()], new \DateTimeImmutable($month.'-01'), new \DateTimeImmutable($month.'-30'))[$account->getId()]['inflow'] ?? '0.00';
         self::assertSame('0.00', $turnover('2026-09'));
         self::assertSame('95000.00', $turnover('2026-10'));
+        $balances = static fn () => self::getContainer()->get(\App\Cash\Facade\CashFacade::class)->getClosingBalancesUpToDate($company, new \DateTimeImmutable('2026-10-31'), [(string) $account->getId(), (string) $other->getId()]);
+        self::assertSame(1, $apply(4, [$line], hour: 11, bank: 1)['updated']);
+        self::assertSame('0.00', $turnover('2026-10'));
+        self::assertSame('95000.00', $balances()[$other->getId()]);
+        self::assertSame('0.00', $balances()[$account->getId()] ?? '0.00');
+        self::assertSame(1, $apply(4, [$line], hour: 12)['updated']);
+        self::assertSame('95000.00', $balances()[$account->getId()]);
+        self::assertSame('0.00', $balances()[$other->getId()]);
+        $db->update('cash_transaction', ['description' => 'Вручную', 'imported_description_overridden' => 1], ['id' => $original['id']]);
+        $line['purpose'] = 'Обновлённое назначение';
+        $line['counterparty']['inn'] = '7707083893';
+        self::assertSame(1, $apply(4, [$line], hour: 13)['updated']);
+        self::assertSame('Вручную', $db->fetchOne('SELECT description FROM cash_transaction WHERE id = ?', [$original['id']]));
+        self::assertSame('7707083893', $db->fetchOne('SELECT c.inn FROM cash_transaction t JOIN counterparty c ON c.id = t.counterparty_id AND c.company_id = t.company_id WHERE t.id = ?', [$original['id']]));
+        self::assertSame('Обновлённое назначение', $db->fetchOne("SELECT received->>'description' FROM onec_movement WHERE connection_id = ?", [$id]));
+        foreach (['deletion_mark' => true, 'confirmation' => 'unconfirmed'] as $field => $value) {
+            $inactive = $line;
+            $inactive['status'][$field] = $value;
+            $hour = 'deletion_mark' === $field ? 14 : 17;
+            self::assertSame(1, $apply(4, [$inactive], hour: $hour)['deactivated']);
+            self::assertSame(1, $apply(4, [$inactive], hour: $hour + 1)['duplicates']);
+            self::assertSame('0.00', $turnover('2026-10'));
+            self::assertSame(1, $apply(4, [$line], hour: $hour + 2)['restored']);
+            self::assertSame('95000.00', $turnover('2026-10'));
+        }
         $line['status']['posted'] = false;
+        $line['amount'] = '93000.00';
         self::assertSame(1, $apply(5, [$line])['deactivated']);
         self::assertNotNull($read()[0]['deleted_at']);
         $line['status']['posted'] = true;
         self::assertSame(1, $apply(4, [$line])['stale']);
         self::assertSame('snapshot_collision', $apply(5, [$line])['issues'][0]['code']);
+        $line['amount'] = '92000.00';
         self::assertSame(1, $apply(6, [$line])['restored']);
+        self::assertSame('92000.00', $read()[0]['amount']);
+        self::assertSame(['cashflow_category_id' => $category->getId(), 'amount' => '92000.00', 'source' => 'manual'], $split());
         self::assertNull($read()[0]['deleted_at']);
         self::assertSame($original['id'], $read()[0]['id']);
         $line['status']['posted'] = null;
@@ -146,11 +213,17 @@ final class PackagesTest extends WebTestCaseBase
         self::assertSame(1, $apply(9, [$line])['duplicates']);
         self::assertSame('90000.00', $read()[0]['amount']);
         $line['amount'] = '80000.00';
+        $db->update('cash_transaction', ['counterparty_id' => null], ['id' => $original['id']]);
         self::assertSame(1, $apply(10, [$line])['conflicts']);
         $pid = $db->fetchOne('SELECT package_id FROM onec_movement WHERE connection_id = ?', [$id]);
         $resolve($company, $id, self::ORG, $line['id'], $pid, 'apply', $actor);
         self::assertSame('80000.00', $read()[0]['amount']);
         self::assertSame(2, $db->fetchOne('SELECT count(*) FROM onec_decision WHERE connection_id = ? AND actor = ?', [$id, $actor]));
+        self::assertNull($db->fetchOne('SELECT counterparty_id FROM cash_transaction WHERE id = ?', [$original['id']]));
+        $changedParty = $line;
+        $changedParty['counterparty']['inn'] = '7701234567';
+        self::assertSame('manual_override_conflict', $apply(10, [$changedParty], hour: 11)['issues'][0]['code']);
+        self::assertNull($db->fetchOne('SELECT counterparty_id FROM cash_transaction WHERE id = ?', [$original['id']]));
         $line['purpose'] = 'Другое назначение';
         self::assertSame(1, $apply(11, [$line])['updated']);
         self::assertSame(1, $apply(12, [])['missing']);
@@ -167,7 +240,17 @@ final class PackagesTest extends WebTestCaseBase
         $path = '/api/onec/connections/'.$id.'/movements/'.self::ORG.'/'.$line['id'].'/'.$pid.'/cancel';
         $client->request('POST', $path);
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', $path, server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        $client->request('GET', '/api/onec/connections/'.$id.'?discrepancies_page=2');
+        $secondPage = $this->decode($client);
+        self::assertSame([], $secondPage['discrepancies']);
+        $client->request('GET', '/api/onec/connections/'.$id);
+        $version = $this->decode($client)['discrepancies'][0]['current_version'];
+        $db->update('cash_transaction', ['amount' => '79000.00'], ['id' => $original['id']]);
+        $client->jsonRequest('POST', $path, ['current_version' => $version], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertNull($read()[0]['deleted_at']);
+        $db->update('cash_transaction', ['amount' => '80000.00'], ['id' => $original['id']]);
+        $client->jsonRequest('POST', $path, ['current_version' => $version], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
         self::assertResponseStatusCodeSame(204);
         self::assertNotNull($read()[0]['deleted_at']);
         $undoPath = substr($path, 0, -6).'undo';
@@ -176,6 +259,56 @@ final class PackagesTest extends WebTestCaseBase
         self::assertNull($read()[0]['deleted_at']);
         $client->request('POST', $undoPath, server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
         self::assertResponseStatusCodeSame(409);
+        self::assertNull($apply(13, [])['applied_at']);
+        $unknown = array_replace($line, ['id' => Uuid::uuid4()->toString()]);
+        self::assertSame(1, $apply(13, [$unknown], true)['stale']);
+        self::assertCount(1, $read());
+        $db->update('cash_transaction', ['amount' => '77000.00'], ['id' => $original['id']]);
+        $line['status']['posted'] = false;
+        self::assertSame(1, $apply(16, [$line])['conflicts']);
+        self::assertSame('unresolved_conflict', $apply(16, [], hour: 11)['issues'][0]['code']);
+        $latest = $db->fetchOne('SELECT package_id FROM onec_movement WHERE connection_id = ?', [$id]);
+        $decisionPath = str_replace($pid, $latest, substr($path, 0, -6));
+        $client->request('POST', $decisionPath.'apply', server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(409);
+        $db->update('cash_transaction', ['amount' => '76000.00'], ['id' => $original['id']]);
+        $client->request('POST', $decisionPath.'cancel', server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertNull($read()[0]['deleted_at']);
+        self::assertSame(1, $apply(16, [$line], hour: 12)['conflicts']);
+        $latest = $db->fetchOne('SELECT package_id FROM onec_movement WHERE connection_id = ?', [$id]);
+        $client->request('POST', str_replace($pid, $latest, $path), server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(1, $apply(16, [$line], hour: 12)['duplicates']);
+        self::assertSame(1, $apply(16, [$line], hour: 13)['duplicates']);
+        $line['status']['posted'] = true;
+        $line['amount'] = '76000.00';
+        self::assertSame(1, $apply(16, [$line], hour: 14)['restored']);
+        $line['status']['posted'] = false;
+        self::assertSame(1, $apply(16, [$line], hour: 15)['deactivated']);
+        $latest = $db->fetchOne('SELECT package_id FROM onec_movement WHERE connection_id = ?', [$id]);
+        $client->request('POST', str_replace($pid, $latest, $undoPath), server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(1, $apply(16, [$line], hour: 16)['duplicates']);
+        self::assertSame('true', $db->fetchOne("SELECT applied->>'active' FROM onec_movement WHERE connection_id = ?", [$id]));
+        self::assertNull($read()[0]['deleted_at']);
+        $line['status']['posted'] = true;
+        $db->executeStatement('DELETE FROM onec_movement WHERE connection_id = ?', [$id]);
+        $db->update('cash_transaction', ['deleted_at' => '2026-12-17', 'delete_reason' => 'manual'], ['id' => $original['id']]);
+        self::assertSame('manual_deletion', $apply(17, [$line])['issues'][0]['code']);
+        $db->update('companies', ['finance_lock_before' => '2026-11-01'], ['id' => $company]);
+        $latest = $db->fetchOne('SELECT package_id FROM onec_movement WHERE connection_id = ?', [$id]);
+        $client->request('POST', str_replace($pid, $latest, substr($path, 0, -6)).'keep', server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(1, $apply(18, [$line])['duplicates']);
+        $db->update('onec_bank_account', ['money_account_id' => null], ['connection_id' => $id, 'guid' => $secondBank]);
+        self::assertSame(1, $apply(18, [$unknown], hour: 11, bank: 1)['unlinked']);
+        $db->update('onec_bank_account', ['money_account_id' => $other->getId()], ['connection_id' => $id, 'guid' => $secondBank]);
+        $cleared = $apply(18, [], hour: 12);
+        self::assertTrue($cleared['scopes'][self::ORG]['success']);
+        self::assertNull($db->fetchOne('SELECT issue FROM onec_movement WHERE connection_id = ? AND guid = ?', [$id, $unknown['id']]));
+        self::assertSame(1, $apply(18, [$unknown], hour: 11, bank: 1)['stale']);
+        self::assertSame('unsupported_sync_mode', $apply(19, [$line])['code']);
         $this->expectException(\DomainException::class);
         $resolve($company, $id, self::ORG, $line['id'], $pid, 'apply', $actor);
     }
@@ -482,6 +615,7 @@ final class PackagesTest extends WebTestCaseBase
         $read = static fn () => json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame('queued', $read()['status']);
         $subscriber->onFailure($failure);
+        self::assertSame('false', $this->em()->getConnection()->fetchOne("SELECT result->>'success' FROM onec_exchange WHERE package_id = ?", [$id]));
         $client->request('GET', $url.'/errors', server: $auth);
         self::assertSame('failed', $read()['status']);
         self::assertSame('processing_failed', $read()['items'][0]['code']);
@@ -632,6 +766,8 @@ final class PackagesTest extends WebTestCaseBase
         $row = $read();
         self::assertIsArray($row);
         self::assertTrue($row['cancelled']);
+        $apply(11, []);
+        self::assertSame('2026-12-11', $db->fetchOne('SELECT snapshot_at::date FROM customer_invoice WHERE connection_id = ? AND external_id = ?', [$connection['id'], $invoice['guid']]));
     }
 
     private function pipeline(): \Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport

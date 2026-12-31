@@ -20,6 +20,8 @@ const STATUS_CLASS: Record<ConnectionState['status'], string> = {
 
 export interface ConnectionViewProps {
     connectionId: string;
+    page: number;
+    onPage: (page: number) => void;
     name: string;
     canWrite: boolean;
     card: ConnectionCard | null;
@@ -78,7 +80,7 @@ export function ConnectionView(props: ConnectionViewProps): JSX.Element {
                     <OrganizationsCard items={card.organizations} canWrite={canWrite} busy={busy} pending={pending} onExport={props.onExport} />
                     <BankAccountsCard items={card.bank_accounts} moneyAccounts={card.money_accounts} canWrite={canWrite} busy={busy} pending={pending} onLink={props.onLink} />
                     <ExchangeCard card={card} canWrite={canWrite} busy={busy} onAuto={props.onAuto} />
-                    <DiscrepanciesCard card={card} canWrite={canWrite} busy={busy} onDecision={props.onDecision} />
+                    <DiscrepanciesCard page={props.page} onPage={props.onPage} card={card} canWrite={canWrite} busy={busy} onDecision={props.onDecision} />
                     <PackagesCard items={card.packages} organizations={card.organizations} />
                 </>
             )}

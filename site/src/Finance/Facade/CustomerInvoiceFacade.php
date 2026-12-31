@@ -16,8 +16,8 @@ final readonly class CustomerInvoiceFacade
     }
 
     /**
-     * @param list<string>                   $organizations
-     * @param iterable<list<\stdClass|null>> $parts         null означает ошибку документа
+     * @param list<string> $organizations
+     * @param iterable<list<\stdClass|null>> $parts null означает ошибку документа
      *
      * @return array{applied:int, cancelled:int, errors:int, conflicts:int, stale:int, duplicates:int, scopes:array<string,array<string,int|bool>>, issues:list<array{part:int,document:int,code:string}>}
      */
@@ -140,6 +140,13 @@ final readonly class CustomerInvoiceFacade
         }
         if ($eligible) {
             $params = $scope + ['start' => $from, 'end' => $to, 'orgs' => json_encode($eligible, \JSON_THROW_ON_ERROR)];
+            // Advance tombstones too, without counting a second cancellation.
+            $this->db->executeStatement(<<<'SQL'
+                UPDATE customer_invoice SET snapshot_at = :at
+                WHERE company_id = :company AND source = :source AND connection_id = :connection
+                  AND organization_id IN (SELECT jsonb_array_elements_text(CAST(:orgs AS jsonb))::uuid)
+                  AND invoice_date BETWEEN :start AND :end AND snapshot_at < :at AND cancelled
+                SQL, $params);
             $cancelled = $this->db->fetchAllKeyValue(<<<'SQL'
                 WITH removed AS (
                     UPDATE customer_invoice SET cancelled = true, snapshot_at = :at

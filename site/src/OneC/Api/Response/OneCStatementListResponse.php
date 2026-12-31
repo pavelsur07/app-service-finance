@@ -57,7 +57,7 @@ use OpenApi\Attributes as OA;
 final readonly class OneCStatementListResponse
 {
     /**
-     * @param list<PackageSummary>  $packages
+     * @param list<PackageSummary> $packages
      * @param list<OneCBankAccount> $banks
      */
     public function __construct(private array $packages, private array $banks)

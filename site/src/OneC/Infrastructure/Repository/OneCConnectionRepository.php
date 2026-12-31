@@ -35,7 +35,7 @@ final readonly class OneCConnectionRepository
     }
 
     /** @return list<array<string,mixed>> */
-    public function discrepancies(string $companyId, string $connectionId): array
+    public function discrepancies(string $companyId, string $connectionId, int $page = 1): array
     {
         return $this->em->getConnection()->fetchAllAssociative(<<<'SQL'
             WITH entries AS (
@@ -54,11 +54,11 @@ final readonly class OneCConnectionRepository
             )
             SELECT m.guid, m.organization_guid, m.package_id, m.issue, m.source_date, m.state, m.reversible,
                 m.received->>'amount' AS amount, m.received->>'currency' AS currency,
-                m.received->>'direction' AS direction, m.received->>'bank' AS bank,
+                (m.received->>'active')::boolean AS active, m.received->>'direction' AS direction, m.received->>'bank' AS bank,
                 m.applied->>'amount' AS base_amount, m.applied->>'date' AS base_date, c.base_id
             FROM entries m JOIN onec_connection c ON c.id = :id AND c.company_id = :company
-            ORDER BY m.state, m.stamp DESC, m.guid LIMIT 100
-            SQL, ['company' => $companyId, 'id' => $connectionId]);
+            ORDER BY m.state, m.stamp DESC, m.guid, m.package_id, m.issue LIMIT 100 OFFSET CAST(:offset AS integer)
+            SQL, ['company' => $companyId, 'id' => $connectionId, 'offset' => ($page - 1) * 100]);
     }
 
     /** Подключение с самой свежей загрузкой; без загрузок — первое по названию. */

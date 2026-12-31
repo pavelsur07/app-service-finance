@@ -34,6 +34,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $db = $this->em()->getConnection();
         $db->executeStatement("UPDATE onec_exchange SET enabled_at = now() - interval '25 hours' WHERE connection_id = ?", [$id]);
         $this->put($client, $auto, ['allowed' => true], 204);
+        $db->update('onec_connection', ['status' => 'error'], ['id' => $id]);
         self::assertTrue($this->json($client, $url)['exchange'][0]['overdue']);
         $companies = self::getContainer()->get(\App\Company\Facade\CompanyFacade::class);
         $sender = $this->createMock(\App\Notification\Contract\NotificationSenderInterface::class);
@@ -44,6 +45,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
         self::assertSame(0, $tester->execute([]));
         self::assertSame(0, $tester->execute([]));
+        $db->update('onec_connection', ['status' => 'connected'], ['id' => $id]);
         $body = (string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/package_part.json');
         $client->request('POST', '/api/onec/v1/packages', server: ['HTTP_AUTHORIZATION' => 'Bearer '.$token], content: $body);
         self::assertResponseIsSuccessful();

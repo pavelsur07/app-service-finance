@@ -440,3 +440,6 @@
 # МойСклад: пересчёт устаревших отчётов диагностики маппинга (синхронизации, ручные связи, настройки).
 # Только чтение и dispatch; повтор для тех же данных попадает в тот же runId.
 */5 * * * * cd /app && php bin/console app:moysklad:mapping-diagnostics:refresh --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
+
+# 1С. Контроль автообмена по организации и виду данных, одно письмо владельцу за сбой.
+*/15 * * * * cd /app && php bin/console app:onec:notify-overdue --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2

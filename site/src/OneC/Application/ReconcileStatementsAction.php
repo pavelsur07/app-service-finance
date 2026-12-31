@@ -18,9 +18,9 @@ final readonly class ReconcileStatementsAction
     }
 
     /**
-     * @param array<string,mixed>               $header
+     * @param array<string,mixed> $header
      * @param array<string,array<string,mixed>> $accounts
-     * @param iterable<list<mixed>>             $parts
+     * @param iterable<list<mixed>> $parts
      *
      * @return array<string,mixed>
      */
@@ -126,7 +126,7 @@ final readonly class ReconcileStatementsAction
                     || (null !== $row['transaction_id'] && $row['transaction_id'] !== ($current['id'] ?? null))) {
                     $code = 'ambiguous_source';
                     $save = null === $row['organization_guid'] || $org === $row['organization_guid'];
-                } elseif (($sameTime && $hash !== $row['fingerprint']) || (!$sameTime && $row['covered'] === $at)) {
+                } elseif (($sameTime && ('missing_in_snapshot' === $row['issue'] || $hash !== $row['fingerprint'])) || (!$sameTime && $row['covered'] === $at)) {
                     $code = 'snapshot_collision';
                     $save = false;
                 } elseif ($sameTime && null === $row['issue']) {
@@ -206,7 +206,10 @@ final readonly class ReconcileStatementsAction
                 ++$scopes[$item['org']][$outcome];
                 $applied = $item['base'];
                 if (null === $code) {
-                    $applied = $item['next'] + ($applied ?? []);
+                    // Cash only changes deletion state while the document is inactive.
+                    $applied = !$item['source']['active'] && !$item['next']['active'] && null !== $applied
+                        ? ['active' => false, 'reason' => $item['source']['reason']] + $applied
+                        : $item['next'] + ($applied ?? []);
                     unset($applied['keep_missing']);
                     if (null === $item['base'] && 'duplicates' === $outcome) {
                         $applied['party_manual'] = ($cash['party_inn'] ?? null) !== ($item['source']['party']['inn'] ?? null)
@@ -238,8 +241,38 @@ final readonly class ReconcileStatementsAction
             }
         }
         if (null !== $log && $header['snapshot_complete'] && !isset($blocked['*'])) {
-            $orgs = array_values(array_diff(json_decode($header['organization_guids'], true, flags: \JSON_THROW_ON_ERROR), array_keys($blocked)));
+            // An earlier unresolved document can be absent from this delivery.
+            $unresolved = $db->fetchFirstColumn(<<<'SQL'
+                SELECT DISTINCT m.organization_guid FROM onec_movement m
+                WHERE m.connection_id = ? AND m.source_date BETWEEN ? AND ?
+                  AND m.organization_guid IN (SELECT jsonb_array_elements_text(?::jsonb)::uuid)
+                  AND m.transaction_id IS NOT NULL AND m.issue IS NOT NULL AND m.issue <> 'missing_in_snapshot'
+                  AND NOT EXISTS (SELECT 1 FROM pg_temp.onec_seen s WHERE s.guid = m.guid)
+                SQL, [$connection, $header['period_from'], $header['period_to'], $header['organization_guids']]);
+            foreach ($unresolved as $org) {
+                $blocked[$org] = true;
+                ++$scopes[$org]['errors'];
+                ++$counts['errors'];
+                if (\count($issues) < 100) {
+                    $issues[] = ['part' => null, 'document' => null, 'code' => 'unresolved_conflict'];
+                }
+            }
+            $orgs = array_values(array_diff($organizations, array_keys($blocked)));
             $params = [$connection, $header['period_from'], $header['period_to'], $at, json_encode($orgs, \JSON_THROW_ON_ERROR)];
+            // No movement was created. Retire the obsolete diagnostic, but keep a version barrier.
+            $db->executeStatement(<<<'SQL'
+                WITH retired AS (
+                    UPDATE onec_movement m SET issue = NULL, snapshot_at = ?, package_id = ?, fingerprint = 'absent'
+                    WHERE connection_id = ? AND source_date BETWEEN ? AND ? AND snapshot_at < ?
+                      AND organization_guid IN (SELECT jsonb_array_elements_text(?::jsonb)::uuid)
+                      AND transaction_id IS NULL AND issue IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM pg_temp.onec_seen s WHERE s.guid = m.guid)
+                    RETURNING connection_id, organization_guid, guid, package_id, received
+                )
+                INSERT INTO onec_decision (connection_id, organization_guid, guid, package_id, decided_at, action, changes)
+                SELECT connection_id, organization_guid, guid, package_id, now(), 'absent_without_movement',
+                    jsonb_build_object('source', received) FROM retired
+                SQL, [$at, $message->packageId, ...$params]);
             $missing = $db->fetchAllKeyValue(<<<'SQL'
                 WITH missing AS (
                 UPDATE onec_movement m SET issue = 'missing_in_snapshot', snapshot_at = ?, package_id = ?

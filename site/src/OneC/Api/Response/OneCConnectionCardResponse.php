@@ -32,7 +32,7 @@ use OpenApi\Attributes as OA;
             ], type: 'object')),
         new OA\Property(property: 'can_cancel', type: 'boolean'),
         new OA\Property(property: 'discrepancies', type: 'array', items: new OA\Items(
-            required: ['state', 'reversible', 'guid', 'organization_guid', 'package_id', 'issue', 'source_date', 'amount', 'currency', 'direction', 'bank', 'base_amount', 'base_date', 'current_amount', 'current_date', 'current_currency', 'current_direction', 'current_account'],
+            required: ['state', 'reversible', 'guid', 'organization_guid', 'package_id', 'issue', 'source_date', 'amount', 'currency', 'direction', 'active', 'bank', 'base_amount', 'base_date', 'current_version', 'current_amount', 'current_date', 'current_currency', 'current_direction', 'current_account'],
             properties: [
                 new OA\Property(property: 'guid', type: 'string'),
                 new OA\Property(property: 'organization_guid', type: 'string'),
@@ -43,10 +43,12 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'source_date', type: 'string'),
                 new OA\Property(property: 'amount', type: 'string'),
                 new OA\Property(property: 'currency', type: 'string'),
+                new OA\Property(property: 'active', type: 'boolean'),
                 new OA\Property(property: 'direction', type: 'string'),
                 new OA\Property(property: 'bank', type: 'string'),
                 new OA\Property(property: 'base_amount', type: 'string', nullable: true),
                 new OA\Property(property: 'base_date', type: 'string', nullable: true),
+                new OA\Property(property: 'current_version', type: 'string'),
                 new OA\Property(property: 'current_amount', type: 'string', nullable: true),
                 new OA\Property(property: 'current_date', type: 'string', nullable: true),
                 new OA\Property(property: 'current_currency', type: 'string', nullable: true),
@@ -163,12 +165,12 @@ final readonly class OneCConnectionCardResponse
     private const COUNTERS = ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'updated', 'deactivated', 'restored', 'stale', 'conflicts', 'missing', 'matched'];
 
     /**
-     * @param list<OneCOrganization>       $organizations
-     * @param list<OneCBankAccount>        $banks
+     * @param list<OneCOrganization> $organizations
+     * @param list<OneCBankAccount> $banks
      * @param list<StatementLinkCandidate> $moneyAccounts
-     * @param list<array<string,mixed>>    $discrepancies
-     * @param list<array<string,mixed>>    $exchange
-     * @param list<PackageSummary>         $packages
+     * @param list<array<string,mixed>> $discrepancies
+     * @param list<array<string,mixed>> $exchange
+     * @param list<PackageSummary> $packages
      */
     public function __construct(
         private OneCConnection $connection,
@@ -202,6 +204,16 @@ final readonly class OneCConnectionCardResponse
     public function toArray(): array
     {
         $versions = $this->connection->versions;
+        // A concurrent receipt can hold the connection row during projection.
+        $applied = $this->connection->lastAppliedAt;
+        foreach ($this->exchange as $scope) {
+            if (null !== $scope['success_at']) {
+                $success = new \DateTimeImmutable($scope['success_at']);
+                if (null === $applied || $success > $applied) {
+                    $applied = $success;
+                }
+            }
+        }
 
         return [
             'discrepancies' => $this->discrepancies,
@@ -217,7 +229,7 @@ final readonly class OneCConnectionCardResponse
                 'processor_version' => $versions['processor_version'] ?? null,
                 'last_handshake_at' => $this->connection->lastHandshakeAt?->format(\DATE_ATOM),
                 'reconcile_enabled' => $this->connection->reconcileEnabled,
-                'last_applied_at' => $this->connection->lastAppliedAt?->format(\DATE_ATOM),
+                'last_applied_at' => $applied?->format(\DATE_ATOM),
                 'last_success_at' => $this->connection->lastSuccessAt?->format(\DATE_ATOM),
             ],
             'organizations' => array_map(static fn (OneCOrganization $item): array => [

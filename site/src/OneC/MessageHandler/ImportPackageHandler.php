@@ -34,8 +34,11 @@ final readonly class ImportPackageHandler
         if (isset($result['applied_at']) || [] === $result) {
             $this->em->getConnection()->executeStatement(
                 <<<'SQL'
+                    WITH available AS (
+                        SELECT id FROM onec_connection WHERE id = ? AND company_id = ? FOR NO KEY UPDATE SKIP LOCKED
+                    )
                     UPDATE onec_connection c SET last_applied_at = (p.import_result->>'applied_at')::timestamp
-                    FROM onec_package p WHERE c.id = ? AND c.company_id = ? AND p.connection_id = c.id
+                    FROM onec_package p JOIN available a ON a.id = p.connection_id WHERE c.id = a.id
                         AND p.package_id = ? AND p.part = 1 AND p.import_result->>'applied_at' IS NOT NULL
                         AND (c.last_applied_at IS NULL OR c.last_applied_at < (p.import_result->>'applied_at')::timestamp)
                     SQL, [$message->connectionId, $message->companyId, $message->packageId],
@@ -86,7 +89,7 @@ final readonly class ImportPackageHandler
             }
             $db->executeQuery('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['onec_import', $message->connectionId]);
             $header = $db->fetchAssociative(<<<'SQL'
-                SELECT p.*, c.base_id FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
+                SELECT p.*, c.base_id, c.reconcile_enabled FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
                 WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
                   AND p.part = 1 AND (CAST(? AS boolean) OR p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR (NOT p.reconcile AND CAST(? AS boolean)))
                 FOR KEY SHARE OF c FOR UPDATE OF p
@@ -104,7 +107,9 @@ final readonly class ImportPackageHandler
             if ($preview && 'bank_statements' !== $header['kind']) {
                 return [];
             }
-            if ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
+            if (!$preview && $header['reconcile'] && !$header['reconcile_enabled']) {
+                $result = ['code' => 'unsupported_sync_mode', 'error' => 'Исправления выписок отключены.'];
+            } elseif ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
                 $result = ['code' => 'organization_unavailable', 'error' => 'Загрузка организации недоступна'];
             } elseif ('invoices' === $header['kind']) {
                 $result = ($this->invoices)($message, $header, $this->documents($file, $lengths, $header['kind']));
@@ -124,11 +129,26 @@ final readonly class ImportPackageHandler
             $documents = array_sum(array_column($parts, 'document_count'));
             $result['processing_ms'] = (int) ((hrtime(true) - $started) / 1000000);
             $result['queue_seconds'] = max(0, time() - strtotime($header['queued_at'] ?? 'now'));
+            if (isset($result['scopes'])) {
+                $coverage = 'invoices' === $header['kind']
+                    ? "SELECT organization_id AS org, period_from, period_to FROM customer_invoice_snapshot WHERE company_id = ? AND source = 'onec' AND connection_id = ? AND snapshot_at > ?"
+                    : 'SELECT organization_guid AS org, period_from, period_to FROM onec_coverage WHERE connection_id = ? AND snapshot_at > ?';
+                $params = [$message->connectionId, $header['snapshot_at']];
+                if ('invoices' === $header['kind']) {
+                    array_unshift($params, $message->companyId);
+                }
+                $covered = $db->fetchFirstColumn("SELECT org FROM ($coverage) c GROUP BY org HAVING range_agg(daterange(period_from, period_to, '[]')) @> daterange(?, ?, '[]')",
+                    [...$params, $header['period_from'], $header['period_to']]);
+                foreach (array_intersect($organizations, $covered) as $org) {
+                    $result['scopes'][$org]['success'] = false;
+                }
+            }
             $result['applied_at'] = null;
             if (!isset($result['error']) && !$warnings && empty($result['errors']) && empty($result['unlinked']) && empty($result['missing'])
                 && (!$header['reconcile'] || $header['snapshot_complete'])
                 && ('invoices' !== $header['kind'] || !$header['include_open_outside_period'])
                 && (0 === $documents || ($result['stale'] ?? 0) < $documents)
+                && (!isset($result['scopes']) || \in_array(true, array_column($result['scopes'], 'success'), true))
                 && !$message->reprocess) {
                 $result['applied_at'] = $db->fetchOne('SELECT clock_timestamp()::timestamp(0)');
             }

@@ -568,6 +568,7 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 | Команда | Расписание | Назначение |
 |---|---|---|
+| `app:onec:notify-overdue` | `*/15 * * * *` | Проверка 24 часов без успешного автообмена по организации и виду данных. Одно письмо владельцу компании до восстановления обмена. |
 | **Marketplace — WB** | | |
 | `app:marketplace:wb-financial-reports:sync --mode=daily --max-days=1` | `10 3 * * *` | Ежедневное планирование WB financial sync за вчерашний день (date-based команда); задачи — `SyncWbFinancialReportDayMessage` → `async_wb_finance` |
 | `app:marketplace:wb-financial-reports:orchestrate --refresh-days-back=14` | `20 3-23 * * *` | Почасовой (с 03:20 до 23:20, 21 прогон в сутки) safe planner: current-month daily/retry/missing/empty recovery, затем rolling refresh последних 14 дней; не больше одной задачи на подключение за прогон |

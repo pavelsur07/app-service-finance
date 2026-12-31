@@ -19,7 +19,7 @@ final readonly class ImportStatementsAction
     }
 
     /**
-     * @param array<string,mixed>   $header
+     * @param array<string,mixed> $header
      * @param iterable<list<mixed>> $parts
      *
      * @return array<string,mixed>
@@ -55,7 +55,7 @@ final readonly class ImportStatementsAction
                 + ['reconciliation' => $this->balances($company, $header, $accounts, $balances)];
         }
         $log = $this->cash->startStatementImportLog($company, 'onec');
-        $created = $duplicates = $errors = $skipped = $unlinked = 0;
+        $stale = $created = $duplicates = $errors = $skipped = $unlinked = 0;
         $matched = \count(array_filter(array_column($accounts, 'money_account_id')));
         try {
             $this->em->flush();
@@ -68,7 +68,14 @@ final readonly class ImportStatementsAction
             $issues = [];
             $unknown = false;
             $scopes = array_fill_keys(json_decode($header['organization_guids'], true, flags: \JSON_THROW_ON_ERROR),
-                ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'errors' => 0, 'unlinked' => 0]);
+                ['stale' => 0, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'errors' => 0, 'unlinked' => 0]);
+            $coverage = [];
+            foreach ($db->fetchAllAssociative(<<<'SQL'
+                SELECT organization_guid, period_from, period_to FROM onec_coverage
+                WHERE connection_id = ? AND snapshot_at >= ? AND period_from <= ? AND period_to >= ?
+                SQL, [$message->connectionId, $header['snapshot_at'], $header['period_to'], $header['period_from']]) as $period) {
+                $coverage[$period['organization_guid']][] = $period;
+            }
             $owners = [];
             foreach ($accounts as $account) {
                 if (null !== $account['money_account_id']) {
@@ -104,6 +111,13 @@ final readonly class ImportStatementsAction
                     $target = $account['money_account_id'];
                     $guid = Uuid::fromString($doc->guid)->toString();
                     $externalId = $header['base_id'].':'.$guid;
+                    foreach ($coverage[$org] ?? [] as $period) {
+                        if ($period['period_from'] <= $doc->date && $doc->date <= $period['period_to'] && !isset($existing[$externalId]) && !isset($existing[$guid])) {
+                            ++$stale;
+                            ++$scopes[$org]['stale'];
+                            continue 2;
+                        }
+                    }
                     if (\in_array($guid, $known, true) && !isset($existing[$externalId]) && !isset($existing[$guid])) {
                         ++$errors;
                         ++$scopes[$org]['errors'];
@@ -177,14 +191,14 @@ final readonly class ImportStatementsAction
         $reconciliation = $this->balances($company, $header, $accounts, $balances);
 
         foreach ($scopes as $org => $stats) {
-            $scopes[$org]['success'] = !$unknown && !$stats['errors'] && !$stats['unlinked'];
+            $scopes[$org]['success'] = !$unknown && (!$stats['stale'] || $stats['created'] || $stats['duplicates']) && !$stats['errors'] && !$stats['unlinked'];
         }
 
-        return compact('scopes', 'reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched', 'issues');
+        return compact('scopes', 'stale', 'reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched', 'issues');
     }
 
     /**
-     * @param array<string,mixed>               $header
+     * @param array<string,mixed> $header
      * @param array<string,array<string,mixed>> $accounts
      * @param array<string,array<string,mixed>> $balances
      *

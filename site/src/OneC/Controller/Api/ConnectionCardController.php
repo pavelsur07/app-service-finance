@@ -27,11 +27,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class ConnectionCardController extends AbstractController
 {
     #[OA\Get(summary: 'Карточка подключения 1С: состояние, организации, банковские счета и пакеты', tags: ['OneC'])]
+    #[OA\Parameter(name: 'discrepancies_page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1))]
     #[OA\Response(response: 200, description: 'Карточка', content: new OA\JsonContent(ref: new Model(type: OneCConnectionCardResponse::class)))]
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Финансы» или 1С отключён')]
     #[OA\Response(response: 404, description: 'Нет такого подключения у компании')]
-    public function __invoke(string $id, ActiveCompanyService $activeCompany, OneCConnectionRepository $connections, CashFacade $cash, ClockInterface $clock, \App\OneC\Infrastructure\Query\ExchangeQuery $exchange): JsonResponse
+    public function __invoke(string $id, \Symfony\Component\HttpFoundation\Request $request, ActiveCompanyService $activeCompany, OneCConnectionRepository $connections, CashFacade $cash, ClockInterface $clock, \App\OneC\Infrastructure\Query\ExchangeQuery $exchange): JsonResponse
     {
         $company = (string) $activeCompany->getActiveCompany()->getId();
         $connection = $connections->getForCompany($id, $company);
@@ -40,12 +41,14 @@ final class ConnectionCardController extends AbstractController
         foreach (array_unique(array_map(static fn (OneCBankAccount $bank): string => $bank->currency, $banks)) as $currency) {
             array_push($moneyAccounts, ...$cash->listStatementLinkCandidates($company, $currency));
         }
-        $issues = $connections->discrepancies($company, $id);
+        $page = max(1, min(21474836, $request->query->getInt('discrepancies_page', 1)));
+        $issues = $connections->discrepancies($company, $id, $page);
         $keys = array_map(static fn (array $issue): string => $issue['base_id'].':'.$issue['guid'], $issues);
         $current = $cash->findStatementMovements($company, 'onec', $keys);
         foreach ($issues as $index => $issue) {
             $operation = $current[$keys[$index]] ?? [];
             unset($issues[$index]['base_id']);
+            $issues[$index]['current_version'] = \App\OneC\Application\MovementDecision::version($operation);
             $issues[$index]['current_amount'] = $operation['amount'] ?? null;
             $issues[$index]['current_date'] = $operation['occurred_at'] ?? null;
             $issues[$index]['current_currency'] = $operation['currency'] ?? null;

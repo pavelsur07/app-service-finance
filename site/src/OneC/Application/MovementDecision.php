@@ -6,6 +6,12 @@ namespace App\OneC\Application;
 
 final class MovementDecision
 {
+    /** @param array<string,mixed> $operation */
+    public static function version(array $operation): string
+    {
+        return hash('sha256', json_encode($operation, \JSON_THROW_ON_ERROR));
+    }
+
     /** @return array<string,mixed> */
     public static function normalize(\stdClass $doc, string $currency): array
     {
@@ -40,7 +46,7 @@ final class MovementDecision
      *
      * @return array<string,mixed>|null
      */
-    public static function merge(array $current, array $base, array $next): ?array
+    public static function merge(array $current, array $base, array $next, bool $resolve = false): ?array
     {
         foreach (['account' => 'money_account_id', 'amount' => 'amount', 'direction' => 'direction', 'currency' => 'currency', 'date' => 'occurred_at'] as $field => $column) {
             $value = $current[$column];
@@ -48,6 +54,10 @@ final class MovementDecision
                 continue;
             }
             if ($next[$field] !== ($base[$field] ?? null) || !$next['active']) {
+                if ($resolve) {
+                    continue;
+                }
+
                 return null;
             }
             $next[$field] = $value;
@@ -58,7 +68,7 @@ final class MovementDecision
         if (array_key_exists('party', $next) && isset($base['party_id_known'])) {
             if (array_key_exists('party', $base) && $base['party'] == $next['party']) {
                 unset($next['party']);
-            } elseif (!empty($base['party_manual']) || $base['party_id'] !== $current['counterparty_id']) {
+            } elseif (!$resolve && (!empty($base['party_manual']) || $base['party_id'] !== $current['counterparty_id'])) {
                 return null;
             }
         }

@@ -24,6 +24,7 @@ MEDIUM.
 - Приёмка — 12, 16, 19–21, lint, typecheck, unit, build, api:types:check, smoke. Ревью прав и состояния UI.
 
 ## Stage 4. Выпуск
+stage_base_commit c917ff5c8.
 HIGH-LOCAL.
 - 4.1 Протокол API, примеры, инструкции пилота и отката.
 - 4.2 Нагрузка и сквозные проверки 01–23, полные гейты и отдельное ревью.
