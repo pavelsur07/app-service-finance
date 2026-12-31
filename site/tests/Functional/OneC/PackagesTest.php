@@ -23,6 +23,41 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testUnsupportedModeAndIncompleteInvoicesAreRejected(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        foreach (['reconcile_v1', 'future'] as $mode) {
+            $this->send($client, $token, $this->body($base, [
+                'kind' => 'bank_statements', 'sync_mode' => $mode, 'snapshot_complete' => true,
+                'balances' => [], 'parts_total' => 1, 'documents' => [],
+            ]));
+            self::assertResponseStatusCodeSame(422);
+            self::assertSame('unsupported_sync_mode', $this->error($client));
+        }
+        $this->send($client, $token, $this->body($base, ['snapshot_complete' => false, 'parts_total' => 1]));
+        self::assertResponseStatusCodeSame(422);
+        self::assertCount(0, $this->pipeline()->getSent());
+    }
+
+    public function testMissingCountsSeparatelyFromConflicts(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1]));
+        $url = '/api/onec/v1/imports/'.$id;
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $db = $this->em()->getConnection();
+        $result = ['missing' => 1, 'updated' => 2, 'deactivated' => 3, 'restored' => 4, 'stale' => 5];
+        $db->update('onec_package', ['import_result' => json_encode($result, \JSON_THROW_ON_ERROR)], ['package_id' => $id]);
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('completed_with_errors', $this->decode($client)['status']);
+        self::assertEquals($result, $this->decode($client)['result']);
+        $result += ['errors' => 2, 'conflicts' => 1, 'unlinked' => 3];
+        $db->update('onec_package', ['import_result' => json_encode($result, \JSON_THROW_ON_ERROR)], ['package_id' => $id]);
+        $client->request('GET', $url.'/errors', server: $auth);
+        self::assertSame(6, $this->decode($client)['total']);
+    }
+
     public function testUniversalStatementRequiresHandshakeFirst(): void
     {
         [$client, $token] = $this->connection();

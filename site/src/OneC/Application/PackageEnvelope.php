@@ -23,8 +23,8 @@ final readonly class PackageEnvelope
 
     /**
      * @param list<array<string,string>>|null $balances
-     * @param list<mixed> $warnings
-     * @param list<string> $organizationGuids отсортированы, в нижнем регистре
+     * @param list<mixed>                     $warnings
+     * @param list<string>                    $organizationGuids отсортированы, в нижнем регистре
      */
     private function __construct(
         public string $packageId,
@@ -57,6 +57,12 @@ final readonly class PackageEnvelope
         }
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
+        }
+        if (property_exists($data, 'sync_mode') && ('append_only' !== $data->sync_mode || self::KIND_STATEMENTS !== ($kind ?? $data->kind ?? null))) {
+            throw new OneCApiException(422, 'unsupported_sync_mode', 'Режим обмена не поддерживается.');
+        }
+        if (property_exists($data, 'snapshot_complete') && true !== $data->snapshot_complete) {
+            throw self::invalid('Ожидается полный снимок.');
         }
         $universal = self::KIND_STATEMENTS === $kind && '2.0' === ($data->schema_version ?? null);
         if (!$universal && '2.0' === ($data->schema_version ?? null)) {

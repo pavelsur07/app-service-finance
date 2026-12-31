@@ -64,9 +64,10 @@ final readonly class ImportQuery
         foreach ($rows as $row) {
             $row['received_at'] = (new \DateTimeImmutable($row['received_at'], $timezone))->format(\DATE_ATOM);
             $result = json_decode($row['result'] ?? 'null', true, flags: \JSON_THROW_ON_ERROR);
+            $total = ($result['errors'] ?? 0) + ($result['unlinked'] ?? 0) + ($result['missing'] ?? 0);
             $status = match (true) {
                 isset($result['error']) => 'failed',
-                ($result['errors'] ?? 0) > 0 || ($result['unlinked'] ?? 0) > 0 => 'completed_with_errors',
+                $total > 0 => 'completed_with_errors',
                 null !== $result => 'completed',
                 $row['parts_received'] < $row['parts_total'] => 'receiving',
                 null !== $row['queued_at'] => 'queued',
@@ -76,11 +77,11 @@ final readonly class ImportQuery
             $row['status'] = $status;
             $row['result'] = null === $result || isset($result['error']) ? null : array_intersect_key($result, array_flip([
                 'applied', 'cancelled', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched',
+                'updated', 'deactivated', 'restored', 'stale', 'conflicts', 'missing',
             ]));
             if (null !== $id) {
                 if ($errorsOnly) {
                     $issues = $result['issues'] ?? [];
-                    $total = ($result['errors'] ?? 0) + ($result['unlinked'] ?? 0);
                     if (isset($result['error'])) {
                         $issues = [['part' => null, 'document' => null, 'code' => $result['code'] ?? 'import_failed']];
                         $total = 1;
