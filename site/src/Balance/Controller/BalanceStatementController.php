@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Balance\Controller;
 
+use App\Balance\Infrastructure\Http\LedgerPeriod;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -26,14 +27,15 @@ final class BalanceStatementController extends AbstractController
     #[Route('/balance/statement', name: 'balance_statement', methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $companyId = $this->activeCompany->getActiveCompany()->getId();
-        if (null === $companyId) {
-            throw $this->createAccessDeniedException();
-        }
+        $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $this->access->actor($companyId);
-        $from = $request->query->getString('from', (new \DateTimeImmutable('first day of this month', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'));
-        $to = $request->query->getString('to', (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'));
 
-        return $this->render('balance/statement.html.twig', ['statement' => $this->query->statement($companyId, $from, $to), 'from' => $from, 'to' => $to, 'permissions' => $this->access->permissions($companyId), 'book' => $this->query->book($companyId)]);
+        // Неверный период в старой ссылке — страница ошибки, а не пустой экран.
+        return $this->render('balance/statement.html.twig', [
+            'period' => LedgerPeriod::fromQuery($request->query),
+            'permissions' => $this->access->permissions($companyId),
+            'book' => $this->query->book($companyId),
+            'props' => ['companyId' => $companyId],
+        ]);
     }
 }

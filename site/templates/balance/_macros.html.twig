@@ -1,13 +1,3 @@
-{#
-  Деньги Баланса (DS-Money): учёт хранит копейки валюты книги; одна валюта на книгу,
-  поэтому символ — в заголовке колонки (col), а в ячейке только число.
-  signed — плюс у увеличения в списке движений; negate — уменьшение, хранящееся положительной суммой.
-#}
-{% macro amount(minor, currency, signed=false, negate=false) %}
-    {%- set digits = vf_currency_digits(currency) -%}
-    {{- minor|vf_minor(digits)|vf_amount(digits, null, signed, null, negate) -}}
-{% endmacro %}
-{% macro col(label, currency) %}{{ label }}, {{ vf_currency_symbol(currency) }}{% endmacro %}
 {# Учётные даты приходят строкой из БД (Y-m-d, время — МСК без зоны): зону не пересчитываем. #}
 {% macro date(value) %}{{ value ? value|date('d.m.Y', false) : '—' }}{% endmacro %}
 {% macro datetime(value) %}{{ value ? value|date('d.m.Y H:i', false) : '—' }}{% endmacro %}

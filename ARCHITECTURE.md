@@ -866,12 +866,22 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 отчёта — 422), обе даты одним снимком через `BalanceReportQuery`. Скрытая статья не выводится, вложенные поднимаются к
 ближайшей видимой группе, суммы прежние. `drafts` — черновики с датой не позже даты отчёта. `sync` (`SyncOverview`) — только
 при `manage` и начатом учёте.
+`GET /api/balance/movements?from=&to=` (`MovementsPageQuery`) — «Движения» (`/balance/statement`): остатки и обороты
+`LedgerQuery::statement()` группами в порядке дерева и счетами; итоги сторон и групп — по всем счетам, обороты без
+зачёта. Скрытая группа отдаёт содержимое ближайшей видимой, счета скрытой статьи остаются. Счета без движений, поиск и
+раскрытие — на клиенте. `GET /api/balance/{accounts,articles}/{id}/card` (`CardQuery`) — карточка: полоса за весь период,
+счета статьи со вложенными и движения по 50, сверху свежие; фильтры `search`, `direction=increase|decrease`, у статьи
+`account_id` (не из статьи — 404). Остаток после документа считается по всем движениям до отбора; «с каким счётом» — счета
+противоположной стороны документа, одним запросом на страницу; страница за концом — последняя. Период обеих — `LedgerPeriod`:
+по умолчанию с начала месяца по сегодня (Москва), неверный — 422. `/balance/compare` — перенаправление на «Движения»:
+первая дата сдвигается на день вперёд.
+
 `GET /api/balance/documents` (`JournalQuery`) — список по 50: фильтры `search`, `status`, `kind`, `source` (`cash|other`),
 `from`, `to`, `account_id`, `author_id`; `counts` вкладок — по остальным фильтрам; страница за концом — последняя. `amount` —
 оборот только для показа («актив, увеличение» + «пассив, уменьшение»), `null` при неравных сторонах. `cashSource` — только
 при `manage`. Число запросов от числа строк не зависит.
-Экраны `/balance/` и `/balance/journal` — острова `balance-report` и `balance-journal`, состояние — в адресе; единственная
-запись — удаление черновика через `DELETE /api/balance/documents/{id}`.
+Экраны `/balance/`, `/balance/journal`, `/balance/statement` и карточка — острова `balance-report`, `balance-journal`,
+`balance-movements` и `balance-card`, состояние — в адресе; единственная запись — удаление черновика через `DELETE /api/balance/documents/{id}`.
 
 `/balance/cash` — остров `balance-cash` («Разбор», «Правила», «Сверка»), маршрут только `GET`; `?source=`, `?through=` и
 `?mode=advanced` открывают нужную вкладку. API `/api/balance/cash*`, всё — `manage`: `GET` — состояние и группы без счёта
@@ -978,10 +988,10 @@ prepareTargetCorrection, postTargetCorrection и rebuildCurrentStates (влад�
 с проверяемым снимком расчета, без автоматического изменения капитала.
 
 `LedgerQuery`: book, articles/categories/category, accounts/account, document,
-balance, accountCard, articleCard, statement, compare, periods, grants,
+balance, statement, draftsThrough, periods, grants,
 audit. Каждый запрос принимает `companyId`; суммы — строки минимальных единиц.
 Обороты могут превышать диапазон отдельного BIGINT остатка и форматируются без float.
-Карточки движений и аудит используют Pagerfanta; карточки сохраняют итоги всего периода и сквозной остаток. Многозапросные отчеты читают согласованный снимок.
+Аудит использует Pagerfanta. Карточки читает `CardQuery`. Многозапросные отчеты читают согласованный снимок.
 
 `BalancePeriodAction`: последовательное закрытие завершенных месяцев после сверки,
 переоткрытие только последнего закрытого месяца с основанием. Черновики предупреждаются,

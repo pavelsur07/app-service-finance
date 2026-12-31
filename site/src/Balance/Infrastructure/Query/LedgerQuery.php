@@ -180,41 +180,6 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         return (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date<=?", [$companyId, $date]);
     }
 
-    /** @return array<string, mixed> */
-    public function compare(string $companyId, string $date1, string $date2): array
-    {
-        return $this->snapshot(function () use ($companyId, $date1, $date2): array {
-            $before = $this->balance($companyId, $date1);
-            $after = $this->balance($companyId, $date2);
-            $amounts = [];
-            foreach ($before['accounts'] as $row) {
-                $amounts[$row['id']] = $row['closing'];
-            }
-            foreach ($after['accounts'] as &$row) {
-                $row['before'] = $amounts[$row['id']] ?? '0';
-                $row['change'] = bcsub($row['closing'], $row['before'], 0);
-            } unset($row);
-
-            return ['before' => $before, 'after' => $after];
-        });
-    }
-
-    /** @return array<string,mixed> */
-    public function accountCard(string $companyId, string $accountId, string $from, string $to, int $page = 1, int $perPage = 50): array
-    {
-        $this->assertId($accountId);
-
-        return $this->card($companyId, $accountId, $from, $to, false, $page, $perPage);
-    }
-
-    /** @return array<string,mixed> */
-    public function articleCard(string $companyId, string $articleId, string $from, string $to, int $page = 1, int $perPage = 50): array
-    {
-        $this->assertId($articleId);
-
-        return $this->card($companyId, $articleId, $from, $to, true, $page, $perPage);
-    }
-
     /** @return array<string,mixed> */
     public function document(string $companyId, string $id): array
     {
@@ -262,9 +227,9 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         });
     }
 
-    private function assertPage(int $page, int $total, int $perPage = 50): void
+    private function assertPage(int $page, int $total): void
     {
-        $pages = max(1, intdiv($total, $perPage) + (0 === $total % $perPage ? 0 : 1));
+        $pages = max(1, (int) ceil($total / 50));
         if ($page > $pages) {
             throw new BalanceLedgerException('Запрошенная страница не существует.', 422);
         }
@@ -303,45 +268,6 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         }
 
         return $value;
-    }
-
-    /** @return array<string,mixed> */
-    private function card(string $companyId, string $id, string $from, string $to, bool $article, int $page, int $perPage): array
-    {
-        return $this->snapshot(function () use ($companyId, $id, $from, $to, $article, $page, $perPage): array {
-            $statement = $this->statement($companyId, $from, $to);
-            $ids = $article ? $this->db->fetchFirstColumn('WITH RECURSIVE tree AS (SELECT id FROM balance_articles WHERE company_id=:company AND id=:id UNION ALL SELECT c.id FROM balance_articles c JOIN tree t ON c.parent_id=t.id WHERE c.company_id=:company) SELECT a.id FROM balance_accounts a JOIN tree t ON a.article_id=t.id WHERE a.company_id=:company', ['company' => $companyId, 'id' => $id]) : [$id];
-            $rows = array_values(array_filter($statement['accounts'], static fn (array $r): bool => in_array($r['id'], $ids, true)));
-            if ([] === $rows && (!$article || !$this->db->fetchOne('SELECT id FROM balance_articles WHERE company_id=? AND id=?', [$companyId, $id]))) {
-                throw new BalanceLedgerException('Счет или статья не найдены.', 404);
-            }
-            $opening = '0';
-            $closing = '0';
-            foreach ($rows as $r) {
-                $opening = bcadd($opening, $r['opening'], 0);
-                $closing = bcadd($closing, $r['closing'], 0);
-            }
-            $params = ['company' => $companyId, 'from' => $statement['effective_from'] ?? $from, 'to' => $to, 'accounts' => $ids];
-            $types = ['accounts' => \Doctrine\DBAL\ArrayParameterType::STRING];
-            $source = "FROM balance_operations o JOIN balance_operation_lines l ON l.company_id=o.company_id AND l.operation_id=o.id JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id WHERE o.company_id=:company AND o.status='posted' AND o.kind<>'opening' AND o.operation_date BETWEEN :from AND :to AND l.account_id IN (:accounts)";
-            $total = (int) $this->db->fetchOne('SELECT COUNT(*) '.$source, $params, $types);
-            $page = max(1, $page);
-            $perPage = max(1, min(200, $perPage));
-            $this->assertPage($page, $total, $perPage);
-            $params['opening'] = $opening;
-            $entries = $this->db->fetchAllAssociative('WITH entries AS (SELECT o.id,o.number,o.operation_date,o.posting_sequence,o.kind,o.reason,l.id AS line_id,l.account_id,a.name AS account_name,l.direction,l.amount::text AS amount '.$source."), deltas AS (SELECT id,operation_date,posting_sequence,SUM(CASE WHEN direction='increase' THEN amount::numeric ELSE -amount::numeric END) AS delta FROM entries GROUP BY id,operation_date,posting_sequence), running AS (SELECT id,CAST(:opening AS numeric)+SUM(delta) OVER(ORDER BY operation_date,posting_sequence ROWS UNBOUNDED PRECEDING) AS balance FROM deltas) SELECT e.id,e.number,e.operation_date,e.kind,e.reason,e.account_id,e.account_name,e.direction,e.amount,r.balance::text AS balance FROM entries e JOIN running r ON r.id=e.id ORDER BY e.operation_date,e.posting_sequence,e.line_id LIMIT ".$perPage.' OFFSET '.(($page - 1) * $perPage), $params, $types);
-            foreach ($entries as $entry) {
-                LedgerAmount::assertRange($entry['balance']);
-            }
-            $pager = new \Pagerfanta\Pagerfanta(new \Pagerfanta\Adapter\FixedAdapter($total, $entries));
-            $pager->setMaxPerPage($perPage);
-            $pager->setCurrentPage($page);
-
-            LedgerAmount::assertRange($opening);
-            LedgerAmount::assertRange($closing);
-
-            return ['accounts' => $rows, 'opening' => $opening, 'closing' => $closing, 'entries' => $entries, 'from' => $from, 'to' => $to, 'effective_from' => $statement['effective_from'], 'accounting_started' => $statement['accounting_started'], 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'pager' => $pager];
-        });
     }
 
     /**

@@ -1,53 +1,29 @@
 {% extends 'balance/layout.html.twig' %}
-{% import 'balance/_macros.html.twig' as ui %}
+{% block title %}Движения{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_movements_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_movements_page') }}
+{% endblock %}
+
 {% block balance_content %}
-    {% set title = 'Ведомость изменений' %}
+    {% set title = 'Движения' %}
     <div class="vf-page-head">
         <div class="vf-page-head__title">
             {% include 'balance/_path.html.twig' %}
             <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead" data-report-lead></p>
         </div>
     </div>
-    {% include 'balance/_period.html.twig' %}
-    {% if not statement.accounting_started %}
-        <div class="d-flex flex-wrap gap-3 mb-4">
-            <div class="alert alert-info" role="status"><div><p class="mb-0">Учет не начат в выбранном периоде.</p></div></div>
+    <section class="card vf-card vf-cat vf-br vf-mv mb-4" aria-label="Движения">
+        <div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+        <div data-island="balance-movements" data-props="{{ props|json_encode|e('html_attr') }}">
+            <div class="vf-ops-empty" role="status">Загрузка…</div>
         </div>
-    {% elseif statement.effective_from != from %}
-        <div class="d-flex flex-wrap gap-3 mb-4">
-            <div class="alert alert-info" role="status"><div><p class="mb-0">Фактическое начало периода учета: {{ ui.date(statement.effective_from) }}. Начальные остатки показаны на эту дату.</p></div></div>
-        </div>
-    {% endif %}
-    <section class="card vf-card mb-4"><div class="card-body">
-        <div class="table-responsive"><table class="table table-vcenter vf-table">
-            <thead>
-                <tr>
-                    <th>Счет / статья</th>
-                    <th class="text-end text-nowrap">{{ ui.col('На начало', currency) }}</th>
-                    <th class="text-end text-nowrap">{{ ui.col('Увеличение', currency) }}</th>
-                    <th class="text-end text-nowrap">{{ ui.col('Уменьшение', currency) }}</th>
-                    <th class="text-end text-nowrap">{{ ui.col('На конец', currency) }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in statement.accounts %}
-                    <tr>
-                        <td>
-                            <a href="{{ path('balance_account_card', {id: row.id, from: from, to: to}) }}">{{ row.name }}</a>
-                            {% if row.is_archived %} <span class="badge bg-secondary-lt">В архиве</span>{% endif %}
-                            <p class="text-secondary small mb-0">{{ row.article_name }}</p>
-                        </td>
-                        {% for key in ['opening', 'increase', 'decrease', 'closing'] %}
-                            <td class="text-end text-nowrap">{{ ui.amount(attribute(row, key), currency) }}</td>
-                        {% endfor %}
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td class="text-center text-secondary py-5" colspan="5">Нет учетных счетов.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table></div>
-        <p class="text-secondary small mb-0">Начальные остатки не включены в обороты периода.</p>
-    </div></section>
+    </section>
 {% endblock %}

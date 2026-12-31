@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.488 | 2026-12-31 | Balance — «Движения» и карточка счёта и статьи на React, чтение `GET /api/balance/movements` и `/api/balance/{accounts,articles}/{id}/card`. «Сравнение» удалено, `/balance/compare` перенаправляет на «Движения». Удалены `LedgerQuery::accountCard()`, `articleCard()`, `compare()`; `statement()` прежний. |
 | 2.487 | 2026-12-31 | Balance — «Проводки ДДС» на React и JSON API `/api/balance/cash*`: разбор группами, пачка правил, сверка. `POST /balance/cash` и шаблоны `_cash_*` удалены. Cash — `CashFacade::balanceSourcesAfter()` и `balanceSourcesByIds()`. Расчёт проводок прежний. |
 | 2.486 | 2026-12-31 | Balance — пять групп меню, локальные вкладки отчётов, структуры и настроек. |
 | 2.485 | 2026-12-31 | Balance — отчёт «Баланс» и «Документы баланса» на React, чтение `GET /api/balance/{report,documents}`: сравнение с более ранней датой, источник, счета и сумма документа. Удалены `LedgerQuery::journal()`, `_sync_report.html.twig` и макрос `ui.tree`. |
