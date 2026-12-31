@@ -1,8 +1,19 @@
 {# Вкладки раздела «Баланс» — в .card-header первой карточки страницы; sections и balanceSection считает layout. #}
+{% set params = {} %}
+{% if route in ['balance_statement', 'balance_compare'] %}
+    {# Движения включают первый день, сравнение берёт остатки на конец дня. #}
+    {% set before = route == 'balance_statement' ? from|date_modify('-1 day')|date('Y-m-d') : from %}
+    {% set start = before < to ? before|date_modify('+1 day')|date('Y-m-d') : to %}
+    {% set params = {
+        balance_index: {date: to, compare: before < to ? before : 'none'},
+        balance_statement: {from: start, to: to},
+        balance_compare: {from: before, to: to},
+    } %}
+{% endif %}
 {% set tabs = [] %}
 {% for tabRoute, label in sections %}
-    {% set tabs = tabs|merge([{label: label, href: path(tabRoute), active: tabRoute == balanceSection}]) %}
+    {% set tabs = tabs|merge([{label: label, href: path(tabRoute, params[tabRoute]|default({})), active: tabRoute == balanceSection}]) %}
 {% endfor %}
 <nav aria-label="Разделы баланса" data-balance-nav>
-    {% include 'partials/_tabs.html.twig' with {tabs: tabs, class: 'card-header-tabs', phoneVisible: 3} only %}
+    {% include 'partials/_tabs.html.twig' with {tabs: tabs, class: 'card-header-tabs', phoneVisible: balanceGroup == 'balance_setup' ? 2 : 3} only %}
 </nav>

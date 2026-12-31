@@ -14,16 +14,27 @@
     balance_compare: 'balance_compare',
     balance_periods: 'balance_periods',
     balance_sync: 'balance_sync',
-    balance_setup: 'balance_setup', balance_cash: 'balance_setup',
+    balance_setup: 'balance_setup', balance_cash: 'balance_cash',
     balance_access: 'balance_access',
 }[route]|default(null) %}
 {% if route == 'balance_audit' %}
     {% set balanceSection = {article: 'balance_structure_index', account: 'balance_accounts', operation: 'balance_journal', period: 'balance_periods', book: 'balance_setup', access: 'balance_access'}[app.request.attributes.get('type')]|default('balance_index') %}
 {% endif %}
-{% set sections = {'balance_index': 'Баланс', 'balance_structure_index': 'Статьи', 'balance_accounts': 'Счета', 'balance_journal': 'Документы', 'balance_statement': 'Движения', 'balance_compare': 'Сравнение', 'balance_periods': 'Периоды'} %}
-{% if permissions.manage %}
-    {% set sections = sections|merge({'balance_sync': 'Синхронизация', 'balance_setup': 'Настройка', 'balance_access': 'Права'}) %}
-{% endif %}
+{% set groups = {
+    balance_index: {balance_index: 'Баланс', balance_statement: 'Движения', balance_compare: 'Сравнение'},
+    balance_journal: {balance_journal: 'Документы'},
+    balance_structure_index: {balance_structure_index: 'Статьи баланса', balance_accounts: 'Счета учёта'},
+    balance_periods: {balance_periods: 'Периоды'},
+    balance_setup: {balance_setup: 'Основные', balance_cash: 'Проводки ДДС', balance_sync: 'Синхронизация', balance_access: 'Права доступа'},
+} %}
+{% set balanceGroup = null %}
+{% set sections = {} %}
+{% for group, pages in groups %}
+    {% if pages[balanceSection] is defined and (group != 'balance_setup' or permissions.manage) %}
+        {% set balanceGroup = group %}
+        {% set sections = pages %}
+    {% endif %}
+{% endfor %}
 {% block content %}
     <main class="vf-balance" data-balance-root>
         {% block balance_content %}

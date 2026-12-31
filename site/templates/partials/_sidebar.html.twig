@@ -137,24 +137,20 @@
 
             <!-- Баланс -->
             {% if is_granted('module.finance.read') %}
-            {# «Статьи баланса» живут в «Справочниках» (balance_structure_*), здесь их нет — не дублируем. #}
-            {% set balance_articles_active = (balanceSection|default(null) == 'balance_structure_index') or current_route starts with 'balance_structure_' or current_route == 'balance_article_card' %}
-            {% set balance_active = current_route starts with 'balance_' and not balance_articles_active %}
+            {% set balance_active = current_route starts with 'balance_' %}
+            {% set balanceMenu = {balance_index: 'Отчёты', balance_journal: 'Документы', balance_structure_index: 'Структура баланса', balance_periods: 'Периоды'} %}
+            {% if balanceSection is defined ? permissions.manage : (active_company and active_company.user.id == app.user.id and is_granted('module.finance.write')) %}
+                {% set balanceMenu = balanceMenu|merge({balance_setup: 'Настройки'}) %}
+            {% endif %}
             <li class="nav-item dropdown {{ balance_active ? 'show' : '' }}">
                 <a class="nav-link dropdown-toggle {{ balance_active ? 'show active' : '' }}" href="#navbar-balance" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ balance_active ? 'true' : 'false' }}">
                     <span class="nav-link-icon"><i class="ti ti-scale"></i></span>
                     <span class="nav-link-title">Баланс</span>
                 </a>
                 <div class="dropdown-menu {{ balance_active ? 'show' : '' }}" id="navbar-balance">
-                    <a class="dropdown-item {{ current_route == 'balance_index' ? 'active' : '' }}" href="{{ path('balance_index') }}">Баланс</a>
-                    <a class="dropdown-item {{ (balanceSection|default(null) == 'balance_accounts' or current_route starts with 'balance_account') ? 'active' : '' }}" href="{{ path('balance_accounts') }}">Счета</a>
-                    <a class="dropdown-item {{ (balanceSection|default(null) == 'balance_journal' or current_route == 'balance_journal' or current_route starts with 'balance_document') ? 'active' : '' }}" href="{{ path('balance_journal') }}">Документы</a>
-                    <a class="dropdown-item {{ current_route == 'balance_statement' ? 'active' : '' }}" href="{{ path('balance_statement') }}">Движения</a>
-                    <a class="dropdown-item {{ current_route == 'balance_compare' ? 'active' : '' }}" href="{{ path('balance_compare') }}">Сравнение</a>
-                    <a class="dropdown-item {{ (balanceSection|default(null) == 'balance_periods' or current_route == 'balance_periods') ? 'active' : '' }}" href="{{ path('balance_periods') }}">Периоды</a>
-                    {% if (balanceSection is defined and permissions.manage|default(false)) or (active_company and active_company.user.id == app.user.id and is_granted('module.finance.write')) %}
-                        <a class="dropdown-item {{ current_route == 'balance_sync' ? 'active' : '' }}" href="{{ path('balance_sync') }}">Синхронизация</a>
-                    {% endif %}
+                    {% for group, label in balanceMenu %}
+                        <a class="dropdown-item {{ balanceGroup|default(null) == group ? 'active' : '' }}" href="{{ path(group) }}">{{ label }}</a>
+                    {% endfor %}
                 </div>
             </li>
             {% endif %}
@@ -165,8 +161,7 @@
                хотя бы один из модулей, а пункты внутри гейтим по своему модулю. #}
             {% if is_granted('module.finance.read') or is_granted('module.catalog.read') %}
             {% set responsibility_centers_active = current_route starts with 'financial_responsibility_center_' %}
-            {% set balance_articles_active = balance_articles_active|default(false) %}
-            {% set directories_active = responsibility_centers_active or balance_articles_active %}
+            {% set directories_active = responsibility_centers_active %}
             <li class="nav-item dropdown {{ directories_active ? 'show' : '' }}">
                 <a class="nav-link dropdown-toggle {{ directories_active ? 'show active' : '' }}" href="#navbar-base" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ directories_active ? 'true' : 'false' }}">
                     <span class="nav-link-icon"><i class="ti ti-books"></i></span>
@@ -178,7 +173,6 @@
                             {% if is_granted('module.finance.read') %}
                             <a class="dropdown-item" href="{{ path('cashflow_category_index') }}">Категории ДДС</a>
                             <a class="dropdown-item" href="{{ path('pl_category_index') }}">Категории ОПиУ</a>
-                            <a class="dropdown-item {{ balance_articles_active ? 'active' : '' }}" href="{{ path('balance_structure_index') }}">Статьи баланса</a>
                             <a class="dropdown-item" href="{{ path('money_account_index') }}">Счета и кассы</a>
                             <a class="dropdown-item" href="{{ path('counterparty_index') }}">Контрагенты</a>
                             <a class="dropdown-item" href="{{ path('project_direction_index') }}">Проекты</a>
@@ -199,7 +193,7 @@
             <!-- Справочники -->
 
 
-            {% set handbooks_menu_open = current_route == 'cashflow_category_index' or current_route == 'pl_category_index' or current_route starts with 'balance_structure_' or current_route == 'money_account_index' or current_route == 'counterparty_index' or current_route == 'project_direction_index' or current_route starts with 'catalog_products_' or current_route == 'cash_transaction_auto_rule_index' %}
+            {% set handbooks_menu_open = current_route == 'cashflow_category_index' or current_route == 'pl_category_index' or current_route == 'money_account_index' or current_route == 'counterparty_index' or current_route == 'project_direction_index' or current_route starts with 'catalog_products_' or current_route == 'cash_transaction_auto_rule_index' %}
 
 
             {% if is_granted('module.finance.read') %}
