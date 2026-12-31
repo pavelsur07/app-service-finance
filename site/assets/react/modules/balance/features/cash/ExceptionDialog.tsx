@@ -14,14 +14,15 @@ export interface ExceptionDialogProps {
     taken: ReadonlySet<string>;
     accounts: readonly CashAccount[];
     onSave: (key: string, accountId: string, party: string) => Promise<void>;
-    onConflict: (error: unknown) => void;
+    /** Настройки изменились: перечитать, окно и выбор остаются. */
+    onReload: () => void;
     onClose: () => void;
 }
 
 const Required = (): JSX.Element => <span className="vf-docform-req" aria-hidden="true">*</span>;
 
 /** Счёт для одного контрагента вместо правила статьи. */
-export function ExceptionDialog({ rule, taken, accounts, onSave, onConflict, onClose }: ExceptionDialogProps): JSX.Element {
+export function ExceptionDialog({ rule, taken, accounts, onSave, onReload, onClose }: ExceptionDialogProps): JSX.Element {
     const [party, setParty] = useState<PickerItem | null>(null);
     const [accountId, setAccountId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -35,13 +36,11 @@ export function ExceptionDialog({ rule, taken, accounts, onSave, onConflict, onC
         setBusy(true);
         setError(null);
         onSave(key, accountId, party.label).then(onClose, (e: unknown) => {
-            if (isConflict(e)) {
-                onConflict(e);
-
-                return;
-            }
             setBusy(false);
-            setError(errorText(e));
+            setError(isConflict(e) ? 'Настройки изменились. Данные обновлены, ваш выбор сохранён — сохраните ещё раз.' : errorText(e));
+            if (isConflict(e)) {
+                onReload();
+            }
         });
     };
 

@@ -143,7 +143,7 @@ export function CashWidget({ slots, csrfToken, today, startDate, currency, digit
 
     return (
         <>
-            {slots.state !== null && view !== null && createPortal(<AutomationControl view={view} onSwitch={automation} />, slots.state)}
+            {slots.state !== null && view !== null && createPortal(<AutomationControl view={view} disabled={resource.loading} onSwitch={automation} />, slots.state)}
             {slots.notice !== null && createPortal(
                 <NoticeBar notice={notice} onClose={() => setNotice(null)}>
                     {canUndo && <button type="button" className="btn btn-link vf-ops-undo" onClick={() => runUndo(undo)}>Отменить</button>}
@@ -162,7 +162,7 @@ export function CashWidget({ slots, csrfToken, today, startDate, currency, digit
                 <LoadState resource={resource} inCard resetHref={PAGES.cash} notFound={{ href: PAGES.cash, label: 'Обновить страницу' }} skeleton={<TableSkeleton label="Загружаю операции без счёта" columns={['Платежи', `Сумма, ${money.symbol}`, 'Счёт баланса', 'Для чего действует']} />}>
                     {(data) => (
                         <>
-                            {url.source !== '' && <OperationCard key={url.source} id={url.source} accounts={data.accounts.filter(({ use }) => use === 'counter')} money={money} onAssign={assign} onClose={() => go({ source: '' })} />}
+                            {url.source !== '' && <OperationCard key={url.source} id={url.source} accounts={data.accounts.filter(({ use }) => use === 'counter')} rules={data.rules} groups={data.groups} money={money} onAssign={assign} onClose={() => go({ source: '' })} />}
                             <ReviewTab
                                 view={data}
                                 money={money}

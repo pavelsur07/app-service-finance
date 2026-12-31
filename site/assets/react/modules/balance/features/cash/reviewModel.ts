@@ -1,7 +1,7 @@
 import { formatDecimal } from '@/react/shared/format/amount';
 import { pluralRu } from '@/react/shared/format/plural';
 import { formatMinor, sum, withSymbol } from '../common/money';
-import type { CashAccount, CashGroup, CashPart, Money, Scope } from './cash.types';
+import type { ActiveRule, CashAccount, CashGroup, CashPart, Money, Scope } from './cash.types';
 
 /** Выбор владельца в группе; чего нет — по умолчанию. */
 export interface Choice {
@@ -67,6 +67,25 @@ export function scopeHint(group: CashGroup, scope: Scope, account: CashAccount |
     }
 
     return account?.marketplace === true && group.categoryId !== null ? 'Правило не создаётся. Для выплат площадок правило на всю статью недоступно' : 'Правило не создаётся';
+}
+
+interface RuleTarget {
+    inflow: boolean;
+    categoryId: string | null;
+    partyId: string | null;
+}
+
+/** Правило того же уровня уже действует: новое назначение заменит его у всех, не только у операций без счёта. */
+export function replaceText({ inflow, categoryId, partyId }: RuleTarget, scope: Scope, account: CashAccount | null, rules: readonly ActiveRule[], accounts: readonly CashAccount[], money: Money): string | null {
+    const suffix = `${inflow ? 'in' : 'out'}:${categoryId ?? ''}`;
+    const key = scope === 'category' ? `category:${suffix}` : `party:${partyId ?? ''}:${suffix}`;
+    const rule = scope === 'operation' ? undefined : rules.find((item) => item.key === key);
+    if (rule === undefined || account === null || account.id === rule.accountId) {
+        return null;
+    }
+    const used = rule.operations === 0 ? '' : ` Сейчас по нему идут ${operationsText(rule.operations)} на ${amountText(rule.amount, money)}, их документы «Сверка» предложит заменить.`;
+
+    return `Заменит действующее правило: счёт «${accounts.find(({ id }) => id === rule.accountId)?.name ?? ''}».${used}`;
 }
 
 /** Сумма, на которую изменится счёт при выбранном охвате. */

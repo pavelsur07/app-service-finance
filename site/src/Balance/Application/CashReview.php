@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Balance\Application;
 
 use App\Balance\Api\Response\BalanceCashAccount;
+use App\Balance\Api\Response\BalanceCashActiveRule;
 use App\Balance\Api\Response\BalanceCashGroup;
 use App\Balance\Api\Response\BalanceCashGroupOperation;
 use App\Balance\Api\Response\BalanceCashState;
@@ -63,7 +64,7 @@ final readonly class CashReview
 
         /** @var array<string, Group> $groups */
         $groups = [];
-        $articles = $waiting = [];
+        $articles = $waiting = $active = [];
         $total = 0;
         foreach ($this->operations->each($companyId, (string) $book['start_date'], $today) as $source) {
             foreach ($unlinked = CashPostingSettings::unlinked($source, $currency, $rules, $choices) as $accountId) {
@@ -74,6 +75,13 @@ final readonly class CashReview
                 unset($failures[$source['id']]);
             }
             $total += [] === $missing ? 0 : 1;
+            foreach (CashPostingSettings::needsCounter($source, $currency) ? CashPostingSettings::keys($source) : [] as $index => $keys) {
+                $rule = array_key_exists($index, $missing) ? null : CashPostingRules::match($keys, $rules);
+                if (null !== $rule) {
+                    $amount = LedgerAmount::signedMinor($source['parts'][$index]['amount'], $currency);
+                    $active[$rule] = ['count' => ($active[$rule]['count'] ?? 0) + 1, 'amount' => bcadd($active[$rule]['amount'] ?? '0', $amount, 0)];
+                }
+            }
             foreach ($missing as $index => $rule) {
                 $part = $source['parts'][$index];
                 $article = ($source['inflow'] ? 'in:' : 'out:').$part['categoryId'];
@@ -101,6 +109,7 @@ final readonly class CashReview
             $this->unlinked($companyId, $currency, $rules, $choices['money'], $waiting),
             count($failures),
             BalanceCashAccount::listOf($choices),
+            $this->activeRules($rules, $choices['counter'], $active),
         );
     }
 
@@ -152,6 +161,25 @@ final readonly class CashReview
                     $operation['date'] <= $closed,
                 ), $shown[$id]),
             );
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<string,string> $rules
+     * @param array<string,mixed> $counter
+     * @param array<string, array{count:int,amount:string}> $active
+     *
+     * @return list<BalanceCashActiveRule>
+     */
+    private function activeRules(array $rules, array $counter, array $active): array
+    {
+        $result = [];
+        foreach ($rules as $key => $accountId) {
+            if (isset($counter[$accountId]) && !str_starts_with($key, 'money:') && 'operation' !== CashPostingRules::level($key)) {
+                $result[] = new BalanceCashActiveRule($key, $accountId, $active[$key]['count'] ?? 0, $active[$key]['amount'] ?? '0');
+            }
         }
 
         return $result;

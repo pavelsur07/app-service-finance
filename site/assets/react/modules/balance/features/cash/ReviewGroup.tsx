@@ -5,13 +5,14 @@ import { formatMinor } from '../common/money';
 import { AccountPicker } from '../common/AccountPicker';
 import { AccountHint } from './AccountHint';
 import { PAGES } from './cash.api';
-import type { CashAccount, CashGroup, Money, Scope } from './cash.types';
+import type { ActiveRule, CashAccount, CashGroup, Money, Scope } from './cash.types';
 import type { Choice } from './reviewModel';
-import { affectedAmount, chosenAccount, effectText, number, operationsText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
+import { affectedAmount, chosenAccount, effectText, number, operationsText, replaceText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
 
 export interface ReviewGroupProps {
     group: CashGroup;
     accounts: readonly CashAccount[];
+    rules: readonly ActiveRule[];
     money: Money;
     choice: Choice;
     saving: boolean;
@@ -21,7 +22,7 @@ export interface ReviewGroupProps {
 }
 
 /** Группа «Разбора»: счёт, охват и раскрытый список операций. */
-export function ReviewGroup({ group, accounts, money, choice, saving, disabled, onChoice, onAssign }: ReviewGroupProps): JSX.Element {
+export function ReviewGroup({ group, accounts, rules, money, choice, saving, disabled, onChoice, onAssign }: ReviewGroupProps): JSX.Element {
     const [open, setOpen] = useState(false);
     const account = accounts.find(({ id }) => id === chosenAccount(group, choice)) ?? null;
     const scope = scopeOf(group, choice, account);
@@ -31,6 +32,7 @@ export function ReviewGroup({ group, accounts, money, choice, saving, disabled, 
     const label = `${group.category ?? 'Без статьи'}, ${party}`;
     const closed = (scope === 'operation' ? selected : group.operations).filter((operation) => operation.closed).length;
     const ids = (scope === 'operation' ? selected : group.operations).map(({ id }) => id);
+    const replaced = replaceText(group, scope, account, rules, accounts, money);
     const pick = (accountId: string): void => onChoice({ ...choice, accountId });
 
     return (
@@ -59,6 +61,7 @@ export function ReviewGroup({ group, accounts, money, choice, saving, disabled, 
                         {scopesOf(group, account).map((item) => <option key={item} value={item}>{scopeLabel(group, item, selected.length)}</option>)}
                     </select>
                     <span className="vf-bk-hint">{scopeHint(group, scope, account, money)}</span>
+                    {replaced !== null && <span className="vf-bk-hint is-bad">{replaced}</span>}
                     {group.categoryId === null && group.operations[0] !== undefined && <span className="vf-bk-hint">Чтобы создать правило, <a href={PAGES.transaction(group.operations[0].id)}>укажите статью в ДДС</a></span>}
                 </td>
                 <td className="vf-bk-c-go">

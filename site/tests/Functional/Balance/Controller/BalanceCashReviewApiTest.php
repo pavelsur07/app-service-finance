@@ -67,6 +67,26 @@ final class BalanceCashReviewApiTest extends WebTestCaseBase
         self::assertNotContains($payment->getId(), array_column($group['operations'], 'id'));
     }
 
+    public function testNamesTheActiveRuleThatAWiderAssignmentWouldReplace(): void
+    {
+        [$client, $company, $accounts] = $this->cashStarted();
+        $goods = $this->category($company, 'Поставщики');
+        $party = $this->party($company, 'Партнёр');
+        $bank = $this->moneyAccount($company);
+        $this->payment($bank, '10', '2026-08-03', $goods);
+        $this->payment($bank, '20.50', '2026-08-04', $goods);
+        $lost = $this->payment($bank, '5', '2026-08-05', $goods, $party);
+        $article = 'category:out:'.$goods->getId();
+        // У партнёра исключение с недоступным счётом: операция в «Разборе», хотя правило статьи действует.
+        $this->rules($company, [$article => $accounts['ACC_AP_SUPPLIERS'], 'party:'.$party->getId().':out:'.$goods->getId() => Uuid::uuid7()->toString()]);
+
+        $view = $this->ok($client, 'GET', self::CASH);
+
+        self::assertSame([$lost->getId()], array_column($view['groups'][0]['operations'], 'id'));
+        self::assertSame(1, $view['groups'][0]['articleCount']);
+        self::assertSame([['key' => $article, 'accountId' => $accounts['ACC_AP_SUPPLIERS'], 'operations' => 2, 'amount' => '3050']], $view['rules']);
+    }
+
     public function testSkipsOperationsThatDoNotNeedAnAccount(): void
     {
         [$client, $company, $accounts] = $this->cashStarted();

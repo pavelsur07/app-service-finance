@@ -50,6 +50,7 @@ export function ReviewTab({ view, money, choices, saving, onChoice, onAssign, on
                                 key={group.id}
                                 group={group}
                                 accounts={counters}
+                                rules={view.rules}
                                 money={money}
                                 choice={choices[group.id] ?? {}}
                                 saving={saving === group.id}

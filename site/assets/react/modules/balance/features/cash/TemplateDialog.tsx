@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
+import { STOP_TEXT } from './AutomationControl';
 import type { CashApi } from './cash.api';
 import { isConflict, PAGES } from './cash.api';
 import type { CashRules, Money, PresetPreview, RuleChange } from './cash.types';
@@ -76,7 +77,7 @@ export function TemplateDialog({ api, rules, enabled, money, onStop, onReload, o
             {error !== null && <div className="alert alert-danger" role="alert">{error}</div>}
             {enabled && (
                 <div className="alert alert-warning d-block">
-                    <b>Сначала остановите автопроведение.</b> Так правила можно проверить до того, как по ним пройдут документы.
+                    <b>Сначала остановите автопроведение.</b> Так правила можно проверить до того, как по ним пройдут документы. {STOP_TEXT}
                     <button type="button" className="btn btn-sm mt-2 d-block" disabled={busy} onClick={() => void run(onStop)}>Остановить автопроведение</button>
                 </div>
             )}
@@ -102,6 +103,7 @@ function Preview({ preview, money }: { preview: PresetPreview; money: Money }): 
         <>
             <p>Рассчитано операций: {number(preview.ready)}, из них переводов {number(preview.transfers)}. Останется на разборе: {number(preview.missing)}. Уже проведено: {number(preview.posted)}.{preview.outside > 0 && ` Вне валюты или периода счёта: ${number(preview.outside)}.`}</p>
             <p>Поступления {amountText(preview.inflow, money)}, расходы {amountText(preview.outflow, money)}, без переводов. Пока ничего не записано.</p>
+            <p className="text-secondary">Это оценка: подходящие непроведённые операции прибавлены к текущим остаткам. Даты, ручные документы и полноту операций проверяет «Сверка».</p>
             {preview.openings.length > 0 && (
                 <div className="alert alert-warning d-block">
                     <b>Проверьте начальные остатки</b>

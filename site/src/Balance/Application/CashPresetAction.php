@@ -48,7 +48,7 @@ final readonly class CashPresetAction
             }
             $account = $choices[$money ? 'money' : 'counter'][$target];
             if (!$money && in_array($account->code, ['ACC_AR_WB', 'ACC_AR_OZON'], true)) {
-                throw new BalanceLedgerException('Выберите контрагента площадки в расширенной настройке.');
+                throw new BalanceLedgerException('Для выплат Wildberries и Ozon добавьте исключение для контрагента.');
             }
             if ($money && in_array($target, $rules, true)) {
                 throw new BalanceLedgerException('Каждому денежному счёту нужен отдельный счёт баланса.');

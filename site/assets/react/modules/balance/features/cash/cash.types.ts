@@ -6,6 +6,7 @@ export type CashState = Schemas['BalanceCashState'];
 export type CashView = Schemas['BalanceCashView'];
 export type CashGroup = Schemas['BalanceCashGroup'];
 export type CashAccount = Schemas['BalanceCashAccount'];
+export type ActiveRule = Schemas['BalanceCashActiveRule'];
 export type CashOperation = Schemas['BalanceCashOperation'];
 export type CashPart = Schemas['BalanceCashPart'];
 export type CashRules = Schemas['BalanceCashRules'];

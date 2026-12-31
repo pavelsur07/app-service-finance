@@ -11,6 +11,8 @@ export const STOP_TEXT = 'Новые операции ДДС перестану�
 
 export interface AutomationControlProps {
     view: CashView;
+    /** Состояние перечитывается: версия устарела. */
+    disabled: boolean;
     /** Запись: `true` — включить от своего имени, `false` — остановить. */
     onSwitch: (enabled: boolean) => Promise<void>;
 }
@@ -18,7 +20,7 @@ export interface AutomationControlProps {
 const label = ({ enabled, mine }: CashState): string => (!enabled ? 'Автопроведение выключено' : mine ? 'Автопроведение включено' : 'Включено другим пользователем');
 
 /** Состояние автопроведения и его кнопка в шапке страницы. */
-export function AutomationControl({ view, onSwitch }: AutomationControlProps): JSX.Element {
+export function AutomationControl({ view, disabled, onSwitch }: AutomationControlProps): JSX.Element {
     const [dialog, setDialog] = useState<'start' | 'stop' | null>(null);
     const { state } = view;
     const close = (): void => setDialog(null);
@@ -29,7 +31,7 @@ export function AutomationControl({ view, onSwitch }: AutomationControlProps): J
             <span className={cn('badge vf-status', state.enabled ? (state.mine ? 'bg-green-lt' : 'bg-yellow-lt') : 'bg-secondary-lt')}>{label(state)}</span>
             {!state.initialized
                 ? <a className="btn btn-primary" href={PAGES.opening}>Ввести начальные остатки</a>
-                : <button type="button" className={cn('btn', !running && 'btn-primary')} onClick={() => setDialog(running ? 'stop' : 'start')}>{running ? 'Остановить' : state.enabled ? 'Включить от моего имени' : 'Включить'}</button>}
+                : <button type="button" className={cn('btn', !running && 'btn-primary')} disabled={disabled} onClick={() => setDialog(running ? 'stop' : 'start')}>{running ? 'Остановить' : state.enabled ? 'Включить от моего имени' : 'Включить'}</button>}
             {dialog === 'stop' && (
                 <ConfirmDialog title="Остановить автопроведение?" text={STOP_TEXT} confirmLabel="Остановить" busyLabel="Останавливаю…" confirmClass="btn-danger" onConfirm={() => onSwitch(false)} onClose={close} />
             )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CashAccount, CashGroup } from './cash.types';
-import { affectedAmount, assignedText, chosenAccount, effectText, optionsText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
+import { affectedAmount, assignedText, chosenAccount, effectText, optionsText, replaceText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
 
 const money = { digits: 2, symbol: '₽' };
 const account = (over: Partial<CashAccount> = {}): CashAccount => ({ id: 'a', name: 'Поставщики', article: 'Кредиторка', code: 'A', side: 'passive', use: 'counter', marketplace: false, ...over });
@@ -33,6 +33,21 @@ describe('разбор: охват', () => {
         expect(plain(scopeHint(group(), 'category', account(), money))).toBe('Создаст правило для статьи. Затронет ещё 3 операции других контрагентов на 70,00 ₽');
         expect(scopeHint(group({ articleCount: 2 }), 'category', account(), money)).toBe('Создаст правило для статьи');
         expect(scopeHint(group(), 'operation', account({ marketplace: true }), money)).toContain('на всю статью недоступно');
+    });
+});
+
+describe('разбор: замена действующего правила', () => {
+    const accounts = [account(), account({ id: 'x', name: 'Авансы' })];
+    const rules = [{ key: 'category:out:c', accountId: 'x', operations: 7, amount: '5000' }, { key: 'party:p:out:c', accountId: 'x', operations: 0, amount: '0' }];
+    const text = (scope: Parameters<typeof replaceText>[1], chosen: CashAccount | null = accounts[0] ?? null, row = group()): string | null => replaceText(row, scope, chosen, rules, accounts, money);
+
+    it('называет прежний счёт, число операций и сумму', () => {
+        expect(plain(text('category') ?? '')).toBe('Заменит действующее правило: счёт «Авансы». Сейчас по нему идут 7 операций на 50,00 ₽, их документы «Сверка» предложит заменить.');
+        expect(text('party')).toBe('Заменит действующее правило: счёт «Авансы».');
+    });
+
+    it('молчит, когда заменять нечего', () => {
+        expect([text('operation'), text('category', accounts[1]), text('category', null), text('category', accounts[0], group({ inflow: true }))]).toEqual([null, null, null, null]);
     });
 });
 

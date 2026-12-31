@@ -6707,6 +6707,12 @@ export interface components {
             use: "money" | "counter";
             marketplace: boolean;
         };
+        BalanceCashActiveRule: {
+            key: string;
+            accountId: string;
+            operations: number;
+            amount: string;
+        };
         BalanceCashView: {
             state: components["schemas"]["BalanceCashState"];
             operations: number;
@@ -6715,6 +6721,7 @@ export interface components {
             unlinked: components["schemas"]["BalanceCashUnlinked"][];
             failed: number;
             accounts: components["schemas"]["BalanceCashAccount"][];
+            rules: components["schemas"]["BalanceCashActiveRule"][];
         };
         BalanceCashLine: {
             account: string;

@@ -11,7 +11,7 @@ import { ExceptionDialog } from './ExceptionDialog';
 import { number } from './reviewModel';
 import { RuleRow } from './RuleRow';
 import type { RuleEdits } from './rulesModel';
-import { countOf, keepEdits, toChanges, visibleRules, withEdit } from './rulesModel';
+import { changedMeanwhile, countOf, keepEdits, toChanges, visibleRules, withEdit, withoutSaved } from './rulesModel';
 import { TemplateDialog } from './TemplateDialog';
 
 export interface RulesTabProps {
@@ -74,7 +74,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
         setBusy(true);
         api.saveRules(rules.revision, toChanges(edits)).then(() => {
             setErrors({});
-            onEdits(() => ({}));
+            onEdits((current) => withoutSaved(current, edits));
             onSaved('Правила сохранены. Операции без счёта будут пересчитаны, проведённые документы не изменились.');
             reload();
         }).catch(failed).finally(() => setBusy(false));
@@ -88,6 +88,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
         <LoadState resource={resource} inCard resetHref={`${PAGES.cash}?tab=rules`} notFound={{ href: PAGES.cash, label: 'Обновить страницу' }} skeleton={<TableSkeleton label="Загружаю правила" columns={['Счёт или статья ДДС', 'Счёт баланса', 'Откуда', 'Операций']} />}>
             {(rules) => {
                 const dirty = Object.keys(edits).length;
+                const clashes = rules.rows.filter((rule) => changedMeanwhile(rule, edits)).length;
                 const shown = visibleRules(rules.rows, rules.accounts, edits, props.filter, props.search);
 
                 return (
@@ -124,7 +125,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
                                         <tbody key={section}>
                                             <tr className="vf-bk-sec"><td colSpan={5}>{title}</td></tr>
                                             {rows.map((rule) => (
-                                                <RuleRow key={rule.key} rule={rule} rules={rules} edits={edits} error={errors[rule.key]} onEdit={(value) => edit(rule, value)} onException={() => setDialog(rule)} />
+                                                <RuleRow key={rule.key} rule={rule} rules={rules} edits={edits} error={errors[rule.key]} disabled={busy} onEdit={(value) => edit(rule, value)} onException={() => setDialog(rule)} />
                                             ))}
                                         </tbody>
                                     );
@@ -133,7 +134,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
                         )}
                         {dirty > 0 && (
                             <div className="vf-bk-save">
-                                <div role="status"><b>Изменено правил: {number(dirty)}</b><div className="vf-bk-s">Проведённые документы сами не изменятся: их замену предложит «Сверка».</div></div>
+                                <div role="status"><b>Изменено правил: {number(dirty)}</b><div className="vf-bk-s">Проведённые документы сами не изменятся: их замену предложит «Сверка».</div>{clashes > 0 && <div className="vf-bk-s is-bad">Пока вы меняли правила, часть из них сохранили с другим счётом: {number(clashes)}. Проверьте отмеченные строки.</div>}</div>
                                 <div className="btn-list">
                                     <button type="button" className="btn" disabled={busy} onClick={() => { setErrors({}); onEdits(() => ({})); }}>Отменить</button>
                                     <button type="button" className="btn btn-primary" disabled={busy} onClick={() => save(rules)}>{busy ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -167,7 +168,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
                                     onSaved(`Исключение для «${party}» сохранено.`);
                                     reload();
                                 })}
-                                onConflict={(error) => { setDialog(null); failed(error); }}
+                                onReload={() => { onSaved(''); reload(); }}
                                 onClose={() => setDialog(null)}
                             />
                         )}

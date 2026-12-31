@@ -5,13 +5,15 @@ import { PAGES } from './cash.api';
 import type { CashRule, CashRules } from './cash.types';
 import { number } from './reviewModel';
 import type { RuleEdits } from './rulesModel';
-import { accountsFor, CREATE, valueOf } from './rulesModel';
+import { accountsFor, changedMeanwhile, CREATE, valueOf } from './rulesModel';
 
 export interface RuleRowProps {
     rule: CashRule;
     rules: CashRules;
     edits: RuleEdits;
     error: string | undefined;
+    /** Идёт сохранение. */
+    disabled: boolean;
     /** Счёт, `create` или null — убрать. */
     onEdit: (value: string | null) => void;
     onException: () => void;
@@ -36,7 +38,7 @@ function badge(rule: CashRule, value: string | null, changed: boolean): [string,
 }
 
 /** Строка «Правил»: счёт меняется на месте, остальное — в меню. */
-export function RuleRow({ rule, rules, edits, error, onEdit, onException }: RuleRowProps): JSX.Element {
+export function RuleRow({ rule, rules, edits, error, disabled, onEdit, onException }: RuleRowProps): JSX.Element {
     const value = valueOf(rule, edits);
     const changed = rule.key in edits;
     const exception = rule.parent !== null;
@@ -46,6 +48,7 @@ export function RuleRow({ rule, rules, edits, error, onEdit, onException }: Rule
     const locked = rule.unavailable === 'category' || rule.unavailable === 'party';
     const [text, tone] = badge(rule, value, changed);
     const removed = changed && value === null;
+    const saved = rules.accounts.find(({ id }) => id === rule.accountId)?.name;
     const notes = [exception && 'Исключение для контрагента', rule.unavailable !== null && !changed && UNAVAILABLE[rule.unavailable], removed && (exception ? 'Исключение будет удалено' : 'Счёт будет убран')].filter((note): note is string => typeof note === 'string');
 
     return (
@@ -53,6 +56,7 @@ export function RuleRow({ rule, rules, edits, error, onEdit, onException }: Rule
             <td>
                 <div>{rule.name}</div>
                 {notes.map((note) => <div key={note} className="vf-bk-s">{note}</div>)}
+                {changedMeanwhile(rule, edits) && <div className="vf-bk-s is-bad">Пока вы меняли строку, сохранили другое: {rule.accountId === null ? 'счёт убран' : `«${saved ?? 'счёт недоступен'}»`}. Сохранение заменит его вашим выбором</div>}
                 {category && rule.marketplaces && !locked && <div className="vf-bk-s">Для выплат Wildberries и Ozon добавьте исключение. <button type="button" className="vf-bk-link" onClick={onException}>Добавить исключение</button></div>}
             </td>
             <td className="vf-bk-r-acc">
@@ -64,6 +68,7 @@ export function RuleRow({ rule, rules, edits, error, onEdit, onException }: Rule
                         recommended={rule.suggested === null ? rule.options : [rule.suggested, ...rule.options]}
                         actions={rule.create ? [{ label: `Создать счёт «${rule.name}» и связать`, run: () => onEdit(CREATE) }] : []}
                         label={rule.name}
+                        disabled={disabled}
                         invalid={error !== undefined}
                         describedBy={error === undefined ? undefined : `rule-${rule.key}`}
                         create={rule.section === 'money' ? undefined : { href: PAGES.newAccount, onOpen: () => undefined }}
@@ -76,7 +81,7 @@ export function RuleRow({ rule, rules, edits, error, onEdit, onException }: Rule
             <td className="vf-bk-r-src"><span className={`badge vf-status ${tone}`}>{text}</span></td>
             <td className="vf-bk-r-n vf-num">{number(rule.operations)}</td>
             <td className="vf-bk-r-act vf-dl-act">
-                {(changed || value !== null || (category && !locked)) && (
+                {!disabled && (changed || value !== null || (category && !locked)) && (
                     <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn vf-ops-icon vf-dl-more" ariaLabel={`Действия: ${rule.name}`}>
                         {(close) => (
                             <>

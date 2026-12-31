@@ -6,12 +6,15 @@ import { BlockSkeleton, LoadState } from '@/react/shared/ui/LoadState';
 import { AccountPicker } from '../common/AccountPicker';
 import { AccountHint } from './AccountHint';
 import { operationUrl, PAGES } from './cash.api';
-import type { AssignRequest, CashAccount, CashOperation, CashPart, Money, Scope } from './cash.types';
-import { amountText, effectText, scopesOf } from './reviewModel';
+import type { ActiveRule, AssignRequest, CashGroup, CashAccount, CashOperation, CashPart, Money, Scope } from './cash.types';
+import { amountText, effectText, operationsText, replaceText, scopesOf } from './reviewModel';
 
 export interface OperationCardProps {
     id: string;
     accounts: readonly CashAccount[];
+    rules: readonly ActiveRule[];
+    /** Группы «Разбора»: сколько операций статьи ждут счёта. */
+    groups: readonly CashGroup[];
     money: Money;
     /** Запись; `false` — не сохранено, причина уже показана. */
     onAssign: (request: Omit<AssignRequest, 'revision'>, account: CashAccount | null) => Promise<boolean>;
@@ -19,30 +22,35 @@ export interface OperationCardProps {
 }
 
 /** Одна операция ДДС (`?source=`) над списком «Разбора». */
-export function OperationCard({ id, accounts, money, onAssign, onClose }: OperationCardProps): JSX.Element {
+export function OperationCard({ id, accounts, rules, groups, money, onAssign, onClose }: OperationCardProps): JSX.Element {
     const resource = useResource<CashOperation>(operationUrl(id));
-    const save = async (part: CashPart, scope: Scope, account: CashAccount | null): Promise<void> => {
+    // Перечитываем и после отказа: при 409 карточка показывает уже новые данные, выбор остаётся.
+    const save = async (part: CashPart, scope: Scope, account: CashAccount | null): Promise<boolean> => {
         const operation = resource.data;
-        if (operation !== null && await onAssign({ scope, inflow: operation.inflow, categoryId: part.categoryId, partyId: operation.partyId, sourceIds: [operation.id], accountId: account?.id ?? null }, account)) {
-            resource.reload();
+        if (operation === null) {
+            return false;
         }
+        const saved = await onAssign({ scope, inflow: operation.inflow, categoryId: part.categoryId, partyId: operation.partyId, sourceIds: [operation.id], accountId: account?.id ?? null }, account);
+        resource.reload();
+
+        return saved;
     };
 
     return (
         <section className="vf-bk-one" aria-label="Одна операция">
             <LoadState resource={resource} resetHref={PAGES.cash} notFound={{ href: PAGES.cash, label: 'Все операции' }} skeleton={<BlockSkeleton label="Загружаю операцию" />}>
-                {(operation) => <Content operation={operation} accounts={accounts} money={money} onSave={save} onClose={onClose} />}
+                {(operation) => <Content operation={operation} accounts={accounts} rules={rules} groups={groups} money={money} onSave={save} onClose={onClose} />}
             </LoadState>
         </section>
     );
 }
 
-interface ContentProps extends Pick<OperationCardProps, 'accounts' | 'money' | 'onClose'> {
+interface ContentProps extends Pick<OperationCardProps, 'accounts' | 'rules' | 'groups' | 'money' | 'onClose'> {
     operation: CashOperation;
-    onSave: (part: CashPart, scope: Scope, account: CashAccount | null) => Promise<void>;
+    onSave: (part: CashPart, scope: Scope, account: CashAccount | null) => Promise<boolean>;
 }
 
-function Content({ operation, accounts, money, onSave, onClose }: ContentProps): JSX.Element {
+function Content({ operation, accounts, rules, groups, money, onSave, onClose }: ContentProps): JSX.Element {
     const own: Money = { digits: operation.digits, symbol: currencySymbol(operation.currency) };
     const transfer = operation.target !== null;
 
@@ -63,7 +71,7 @@ function Content({ operation, accounts, money, onSave, onClose }: ContentProps):
             </div>
             {operation.lines.map((line, index) => <div key={index} className="vf-bk-s">{line.account} · {line.direction === 'increase' ? '+' : '−'}{amountText(line.amount, money)}</div>)}
             {operation.documentId !== null && operation.editable && <div className="vf-bk-s">Документ не изменится сам, замену предложит «Сверка».</div>}
-            {operation.editable && operation.parts.map((part, index) => <Part key={index} operation={operation} part={part} accounts={accounts} money={money} onSave={onSave} />)}
+            {operation.editable && operation.parts.map((part, index) => <Part key={index} operation={operation} part={part} accounts={accounts} rules={rules} groups={groups} money={money} onSave={onSave} />)}
         </>
     );
 }
@@ -71,18 +79,22 @@ function Content({ operation, accounts, money, onSave, onClose }: ContentProps):
 const LEVELS: Record<Scope, string> = { operation: 'Назначен этой операции', party: 'По исключению для контрагента', category: 'По правилу статьи' };
 const SCOPES: Record<Scope, string> = { operation: 'Только эта операция', party: 'Контрагент и статья, включая новые', category: 'Вся статья, включая новые' };
 
-function Part({ operation, part, accounts, money, onSave }: Omit<ContentProps, 'onClose'> & { part: CashPart }): JSX.Element {
+function Part({ operation, part, accounts, rules, groups, money, onSave }: Omit<ContentProps, 'onClose'> & { part: CashPart }): JSX.Element {
     const [picked, setPicked] = useState<string | null>(null);
     const [wanted, setWanted] = useState<Scope>(part.broken && part.level !== null ? part.level : 'operation');
     const [busy, setBusy] = useState(false);
     const account = accounts.find(({ id }) => id === (picked ?? part.accountId ?? part.suggested)) ?? null;
     const row = { categoryId: part.categoryId, partyId: operation.partyId };
     const scope = scopesOf(row, account).find((item) => item === wanted) ?? 'operation';
+    const replaced = replaceText({ ...row, inflow: operation.inflow }, scope, account, rules, accounts, money);
+    const waiting = groups.find((group) => group.inflow === operation.inflow && group.categoryId === part.categoryId);
     const save = (level: Scope, target: CashAccount | null): void => {
         setBusy(true);
-        void onSave(part, level, target).finally(() => {
+        void onSave(part, level, target).then((saved) => {
             setBusy(false);
-            setPicked(null);
+            if (saved) {
+                setPicked(null);
+            }
         });
     };
     const label = part.category ?? 'Без статьи';
@@ -104,6 +116,8 @@ function Part({ operation, part, accounts, money, onSave }: Omit<ContentProps, '
                 <select className="form-select" aria-label={`Для чего действует: ${label}`} value={scope} onChange={(event) => setWanted(event.target.value as Scope)}>
                     {scopesOf(row, account).map((item) => <option key={item} value={item}>{SCOPES[item]}</option>)}
                 </select>
+                {scope === 'category' && waiting !== undefined && <span className="vf-bk-hint">Без счёта по этой статье: {operationsText(waiting.articleCount)} на {amountText(waiting.articleAmount, money)}</span>}
+                {replaced !== null && <span className="vf-bk-hint is-bad">{replaced}</span>}
                 {part.level === 'operation' && scope !== 'operation' && !part.broken && <span className="vf-bk-hint is-bad">Сначала уберите назначение операции: оно важнее правила</span>}
             </div>
             <div className="btn-list">

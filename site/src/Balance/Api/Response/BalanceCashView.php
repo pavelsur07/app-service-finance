@@ -8,7 +8,7 @@ use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 
 /** Экран «Проводки ДДС»: состояние и вкладка «Разбор». */
-#[OA\Schema(required: ['state', 'operations', 'groupsTotal', 'groups', 'unlinked', 'failed', 'accounts'])]
+#[OA\Schema(required: ['state', 'operations', 'groupsTotal', 'groups', 'unlinked', 'failed', 'accounts', 'rules'])]
 final readonly class BalanceCashView
 {
     /**
@@ -17,6 +17,7 @@ final readonly class BalanceCashView
      * @param list<BalanceCashUnlinked> $unlinked
      * @param int $failed операций, которые не провелись по другим причинам
      * @param list<BalanceCashAccount> $accounts
+     * @param list<BalanceCashActiveRule> $rules действующие правила статей и контрагентов
      */
     public function __construct(
         public BalanceCashState $state,
@@ -29,6 +30,8 @@ final readonly class BalanceCashView
         public int $failed,
         #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashAccount::class)))]
         public array $accounts,
+        #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashActiveRule::class)))]
+        public array $rules,
     ) {
     }
 }
