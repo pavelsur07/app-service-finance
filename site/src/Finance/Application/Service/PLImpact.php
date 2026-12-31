@@ -121,8 +121,8 @@ final readonly class PLImpact
         }
         $copy = new PLDraftTree($company, $tree, $current, $fields['parent'] ?? '');
         unset($fields['parent']);
-        $form = $this->forms->create(PLCategoryFormType::class, null, ['data_class' => null, 'expanded_choices' => true, 'csrf_protection' => false]);
-        $form->remove('isVisible')->remove('parent');
+        $form = $this->forms->create(PLCategoryFormType::class, null, ['data_class' => null, 'csrf_protection' => false]);
+        $form->remove('parent');
         $form->submit($fields);
         $values = $form->getData();
         if (!$form->isValid() || !isset($values['name'],$values['flow'],$values['format'],$values['type'],$values['weightInParent'],$values['sortOrder']) || mb_strlen($values['name']) > 255 || abs($values['weightInParent']) >= 1000000) {

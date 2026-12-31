@@ -413,7 +413,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/finance/pl-categories/{id}": {
+    "/api/finance/pl-categories/import/apply": {
         parameters: {
             query?: never;
             header?: never;
@@ -422,9 +422,27 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Удалить статью ОПиУ */
-        delete: operations["delete_api_finance_pl_categories_delete"];
+        /** Применить импорт дерева статей ОПиУ */
+        post: operations["post_api_finance_pl_categories_import_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/import/marketplace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Что добавят статьи маркетплейса */
+        get: operations["get_api_finance_pl_categories_marketplace_preview"];
+        put?: never;
+        /** Добавить статьи маркетплейса в «Базовое» дерево */
+        post: operations["post_api_finance_pl_categories_marketplace_apply"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -440,7 +458,79 @@ export interface paths {
         /** Категории ОПиУ активной компании */
         get: operations["get_api_finance_pl_categories"];
         put?: never;
+        /** Создать статью ОПиУ */
+        post: operations["post_api_finance_pl_categories_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка статьи ОПиУ */
+        get: operations["get_api_finance_pl_categories_get"];
+        /** Изменить статью ОПиУ */
+        put: operations["put_api_finance_pl_categories_update"];
         post?: never;
+        /** Удалить статью ОПиУ */
+        delete: operations["delete_api_finance_pl_categories_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Варианты полей новой статьи ОПиУ */
+        get: operations["get_api_finance_pl_categories_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Источники импорта дерева статей ОПиУ */
+        get: operations["get_api_finance_pl_categories_import"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/import/template-mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Статьи шаблона, которых нет у компании, и подходящие им свои статьи */
+        get: operations["get_api_finance_pl_categories_template_mapping"];
+        put?: never;
+        /** Присвоить своим статьям коды шаблона */
+        post: operations["post_api_finance_pl_categories_template_mapping_save"];
         delete?: never;
         options?: never;
         head?: never;
@@ -458,6 +548,24 @@ export interface paths {
         put?: never;
         /** Поднять или опустить статью ОПиУ среди соседних */
         post: operations["post_api_finance_pl_categories_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Предпросмотр импорта из компании или базового шаблона */
+        get: operations["get_api_finance_pl_categories_import_preview"];
+        put?: never;
+        /** Предпросмотр импорта из файла выгрузки */
+        post: operations["post_api_finance_pl_categories_import_file_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3975,10 +4083,49 @@ export interface components {
              */
             version: string | null;
         };
+        PLCategoryImportApplyRequest: {
+            /** @enum {string} */
+            source: "company" | "file" | "template";
+            /** @default null */
+            sourceCompanyId: string | null;
+            /** @default null */
+            payload: string | null;
+            /** @default false */
+            updateExisting: boolean;
+            /** @default null */
+            fingerprint: string | null;
+        };
+        PLCategoryFormRequest: {
+            id: string | null;
+            name: string;
+            code: string | null;
+            /**
+             * Format: uuid
+             * @description id родителя, null — корневая статья
+             */
+            parent: string | null;
+            sortOrder: number | null;
+            /** @enum {string} */
+            type: "LEAF_INPUT" | "SUBTOTAL" | "KPI";
+            /** @enum {string} */
+            flow: "INCOME" | "EXPENSE" | "NONE";
+            /** @enum {string} */
+            expenseType: "variable" | "opex" | "other";
+            /** @enum {string} */
+            format: "MONEY" | "PERCENT" | "RATIO" | "QTY";
+            weightInParent: string;
+            formula: string | null;
+            calcOrder: number | null;
+        };
         /** @enum {string} */
         PLCategoryMoveDirection: "up" | "down";
         MovePLCategoryRequest: {
             direction: components["schemas"]["PLCategoryMoveDirection"];
+        };
+        PLTemplateMappingRequest: {
+            map: {
+                [key: string]: string;
+            };
         };
         AccountBalancesPeriodRequest: {
             /**
@@ -5675,6 +5822,44 @@ export interface components {
                 label: string;
             }[];
         };
+        PLCategoryImportPlan: {
+            created: {
+                path: string;
+                code: string | null;
+            }[];
+            updated: {
+                path: string;
+                code: string | null;
+                changes: {
+                    field: string;
+                    label: string;
+                    from: string;
+                    to: string;
+                    affectsReport: boolean;
+                }[];
+            }[];
+            unchanged: number;
+            unresolvedFormulaCodes: string[];
+            similar: {
+                path: string;
+                code: string | null;
+                existingName: string;
+            }[];
+            skippedWithSimilar: {
+                path: string;
+                code: string | null;
+            }[];
+            fingerprint: string;
+        };
+        PLMarketplaceExtensionPlan: {
+            empty: boolean;
+            plan: components["schemas"]["PLCategoryImportPlan"];
+            formulaChanges: {
+                name: string;
+                from: string;
+                to: string;
+            }[];
+        };
         /** @enum {string} */
         PLCategoryType: "LEAF_INPUT" | "SUBTOTAL" | "KPI";
         /** @enum {string} */
@@ -5702,6 +5887,80 @@ export interface components {
         };
         PLCategoryList: {
             items: components["schemas"]["PLCategoryListItem"][];
+        };
+        /** @enum {string} */
+        PLExpenseType: "variable" | "opex" | "other";
+        /** @enum {string} */
+        PLValueFormat: "MONEY" | "PERCENT" | "RATIO" | "QTY";
+        PLCategoryFormOptions: {
+            parents: {
+                id: string;
+                name: string;
+                level: number;
+            }[];
+            variables: {
+                name: string;
+                code: string;
+                /** @enum {string} */
+                type: string;
+                /** @enum {string} */
+                flow: string;
+            }[];
+            parentId: string | null;
+        };
+        PLCategoryCard: {
+            id: string;
+            name: string;
+            code: string | null;
+            parentId: string | null;
+            sortOrder: number;
+            type: components["schemas"]["PLCategoryType"];
+            flow: components["schemas"]["PLFlow"];
+            expenseType: components["schemas"]["PLExpenseType"];
+            format: components["schemas"]["PLValueFormat"];
+            weightInParent: string;
+            formula: string | null;
+            calcOrder: number | null;
+            blockedReason: string | null;
+            exitLinks: components["schemas"]["PLCategoryExitLink"][];
+            usedInFormulas: string[];
+            form: components["schemas"]["PLCategoryFormOptions"];
+        };
+        PLCategoryImportOptions: {
+            sources: {
+                id: string;
+                name: string;
+            }[];
+            universal: boolean;
+            profileLabel: string;
+            origin: {
+                profileLabel: string;
+                marketplace: boolean;
+                /** Format: date */
+                appliedAt: string;
+            } | null;
+        };
+        PLTemplateMappingView: {
+            profileLabel: string;
+            matchedCount: number;
+            templateCount: number;
+            rows: {
+                code: string;
+                path: string;
+                candidates: {
+                    id: string;
+                    path: string;
+                }[];
+                suggestedId: string | null;
+            }[];
+        };
+        PLCategoryImportPreview: {
+            fileName: string | null;
+            payload: string | null;
+            keep: components["schemas"]["PLCategoryImportPlan"] | null;
+            keepError: string | null;
+            update: components["schemas"]["PLCategoryImportPlan"] | null;
+            updateError: string | null;
         };
         PlReportResponse: {
             filters: {
@@ -10304,6 +10563,285 @@ export interface operations {
             };
         };
     };
+    post_api_finance_pl_categories_import_apply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PLCategoryImportApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Сколько статей записано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        updated: number;
+                        unresolvedFormulaCodes: string[];
+                    };
+                };
+            };
+            /** @description Нет права записи, доступа к компании-источнику или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — нет предпросмотра, дерево изменилось после него или импорт невозможен */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories_marketplace_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description План дополнения «Базового» дерева */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLMarketplaceExtensionPlan"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — дерево дополнить нельзя */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_pl_categories_marketplace_apply: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Что добавлено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLMarketplaceExtensionPlan"];
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — дерево дополнить нельзя */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Дерево статей в порядке обхода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryList"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_pl_categories_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PLCategoryFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создана (или уже была создана этим ключом) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description pl_category_already_saved — статья с этим ключом записана с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields; domain_rule_violated — нет ключа повтора, код или ключ занят */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Поля статьи, использование и варианты формы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryCard"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_finance_pl_categories_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PLCategoryFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранена */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки полей в fields; domain_rule_violated — смена движения при документах в закрытом периоде или без курса валюты */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     delete_api_finance_pl_categories_delete: {
         parameters: {
             query?: never;
@@ -10347,7 +10885,36 @@ export interface operations {
             };
         };
     };
-    get_api_finance_pl_categories: {
+    get_api_finance_pl_categories_form: {
+        parameters: {
+            query?: {
+                parent?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Возможные родители и коды для формулы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryFormOptions"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -10356,17 +10923,86 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Дерево статей в порядке обхода */
+            /** @description Компании-источники и происхождение дерева */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PLCategoryList"];
+                    "application/json": components["schemas"]["PLCategoryImportOptions"];
                 };
             };
             /** @description Нет доступа к модулю «Финансы» */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories_template_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Строки сопоставления */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLTemplateMappingView"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_pl_categories_template_mapping_save: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PLTemplateMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Сколько статей сопоставлено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        bound: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — сопоставление отклонено целиком; validation_failed — ничего не выбрано */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10413,6 +11049,86 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья уже крайняя или неверное направление */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories_import_preview: {
+        parameters: {
+            query: {
+                source: "company" | "template";
+                sourceCompanyId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description План в каждом доступном режиме */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryImportPreview"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» или к компании-источнику */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — импорт из этого источника невозможен */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_pl_categories_import_file_preview: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    import_file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description План в каждом доступном режиме */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryImportPreview"];
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description domain_rule_violated — файл не выбран, больше 1 МБ, повреждён или импорт невозможен */
             422: {
                 headers: {
                     [name: string]: unknown;

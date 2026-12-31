@@ -1,5 +1,5 @@
-import { ApiError } from '@/api/client';
-import { errorText } from '@/react/shared/ui/Notice';
+import { fieldFailure } from '@/react/shared/lib/fieldFailure';
+import type { FieldFailure } from '@/react/shared/lib/fieldFailure';
 import type { CategoryCard, FormOptions, FormRequest } from './cashflowCategories.types';
 
 export type FlowKind = NonNullable<FormRequest['flowKind']>;
@@ -29,10 +29,7 @@ const MAX_SORT = 2_147_483_647;
 
 export type FieldErrors = Partial<Record<keyof CategoryState, string>>;
 
-export interface SaveFailure {
-    message: string | null;
-    fields: FieldErrors;
-}
+export type SaveFailure = FieldFailure<keyof CategoryState>;
 
 export const NO_FAILURE: SaveFailure = { message: null, fields: {} };
 
@@ -91,19 +88,4 @@ export function toRequest(state: CategoryState, card: CategoryCard | null, key: 
 
 const FIELDS: readonly (keyof CategoryState)[] = ['name', 'code', 'description', 'status', 'flowKind', 'sort', 'parent', 'allowPlDocument', 'plCategory'];
 
-/** Отказ сохранения: ошибки известных полей — у полей, остальное — в сводку. */
-export function saveFailure(error: unknown): SaveFailure {
-    const sent = (error instanceof ApiError ? error.fields : undefined) ?? {};
-    const fields: FieldErrors = {};
-    const rest: string[] = [];
-    Object.entries(sent).forEach(([name, text]) => {
-        const field = FIELDS.find((item) => item === name);
-        if (field === undefined) {
-            rest.push(text);
-        } else {
-            fields[field] = text;
-        }
-    });
-
-    return { fields, message: rest.length > 0 ? rest.join(' ') : Object.keys(fields).length > 0 ? null : errorText(error, 'Не удалось сохранить статью. Попробуйте ещё раз.') };
-}
+export const saveFailure = (error: unknown): SaveFailure => fieldFailure(error, FIELDS, 'Не удалось сохранить статью. Попробуйте ещё раз.');

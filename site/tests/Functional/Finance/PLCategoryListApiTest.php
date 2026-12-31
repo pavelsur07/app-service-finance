@@ -144,12 +144,9 @@ final class PLCategoryListApiTest extends WebTestCaseBase
         self::assertSame(['Маржа', 'Доля'], $items[0]['usedInFormulas']);
         self::assertSame([], $items[1]['usedInFormulas']);
 
-        // То же предупреждение — в диалоге карточки.
-        $crawler = $client->request('GET', '/pl-categories/'.$items[0]['id'].'/edit');
-        self::assertStringContainsString(
-            'Код REVENUE используется в формулах: «Маржа», «Доля».',
-            (string) $crawler->filter('[data-confirm-title="Удалить статью?"]')->first()->attr('data-confirm-body'),
-        );
+        // То же предупреждение — в карточке.
+        $client->request('GET', self::URL.'/'.$items[0]['id']);
+        self::assertSame(['Маржа', 'Доля'], $this->json($client)['usedInFormulas']);
     }
 
     public function testQueryCountDoesNotGrowWithNumberOfCategories(): void

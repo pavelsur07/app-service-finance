@@ -1921,12 +1921,6 @@ parameters:
 			path: src/Finance/Controller/HomeController.php
 
 		-
-			message: '#^Parameter \#2 \$token of method Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController\:\:isCsrfTokenValid\(\) expects string\|null, bool\|float\|int\|string\|null given\.$#'
-			identifier: argument.type
-			count: 3
-			path: src/Finance/Controller/PLCategoryController.php
-
-		-
 			message: '#^testModuleInternalsAreClosedToOtherModulesCompany\: App\\Finance\\Controller\\PlReportPreviewController should not depend on App\\Company\\Application\\Service\\AccountBootstrapper$#'
 			identifier: phpat.testModuleInternalsAreClosedToOtherModulesCompany
 			count: 1
@@ -6881,54 +6875,6 @@ parameters:
 			identifier: offsetAccess.notFound
 			count: 2
 			path: tests/Functional/Finance/MoneyAccountNewControllerTest.php
-
-		-
-			message: '#^Call to an undefined method Symfony\\Component\\HttpFoundation\\Session\\SessionInterface\:\:getFlashBag\(\)\.$#'
-			identifier: method.notFound
-			count: 5
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getCode\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getId\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getName\(\)\.$#'
-			identifier: method.notFound
-			count: 3
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getParent\(\)\.$#'
-			identifier: method.notFound
-			count: 2
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getSortOrder\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getWeightInParent\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
-
-		-
-			message: '#^Call to an undefined method object\:\:isVisible\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: tests/Functional/Finance/PLCategoryImportControllerTest.php
 
 		-
 			message: '#^Call to an undefined method object\:\:loginUser\(\)\.$#'
