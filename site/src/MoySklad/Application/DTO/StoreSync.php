@@ -15,6 +15,7 @@ final readonly class StoreSync
         $category = explode(':', $row['error_reason'] ?? '', 2)[0];
         $reason = StoreBalanceStatus::errorLabel($category ?: null);
         $temporary = in_array($category, ['rate_limited', 'temporary'], true);
+        $missing = StoreBalanceStatus::PARTIAL === $run && $row['missing'];
         $expired = !$row['recent'] || $row['attempts'] >= 6;
         [$status, $detail] = match (true) {
             !$row['enabled'] => ['off', 'Запись остатков выключена'],
@@ -22,6 +23,7 @@ final readonly class StoreSync
             !$row['linked'] => ['setup', 'Свяжите склад со счётом Баланса'],
             null === $row['snapshot'] => ['setup', 'Нет снимка на выбранную дату'],
             'failed' === $row['state'] => ['error', 'Не удалось загрузить остатки'],
+            $missing => ['error', 'Нет себестоимости части товаров. После исправления загрузите новый снимок.'],
             !$row['stale'] && in_array($run, [StoreBalanceStatus::VALUING, StoreBalanceStatus::POSTING], true) => ['processing', 'Обрабатывается'],
             'completed' === $row['state'] && $expired && !in_array($run, [StoreBalanceStatus::POSTED, StoreBalanceStatus::UNCHANGED], true) && 'superseded' !== $category => ['error', 'Автоповтор завершён. Обновите остатки в подключениях МойСклад.'],
             'building' === $row['state'] || in_array($run, [StoreBalanceStatus::VALUING, StoreBalanceStatus::POSTING], true) => $row['stale'] ? ['error', 'Обработка задерживается'] : ['processing', 'Обрабатывается'],
@@ -32,10 +34,11 @@ final readonly class StoreSync
         };
 
         return new self($row['id'], $row['name'], $row['snapshot'], $row['date'], $status, $detail, (int) $row['attempts'],
-            'completed' === $row['state'] && 'error' === $status && !$expired && !$temporary && in_array($run, [StoreBalanceStatus::PARTIAL, StoreBalanceStatus::FAILED, StoreBalanceStatus::SKIPPED], true));
+            'completed' === $row['state'] && 'error' === $status && !$expired && !$temporary && (!$missing || $row['other_failures']) && in_array($run, [StoreBalanceStatus::PARTIAL, StoreBalanceStatus::FAILED, StoreBalanceStatus::SKIPPED], true),
+            StoreBalanceStatus::FAILED === $run ? 'Повторить оценку' : 'Повторить проводку');
     }
 
-    private function __construct(public string $connection, public string $name, public ?string $snapshot, public ?string $date, public string $status, public string $detail, public int $attempts, public bool $retryable)
+    private function __construct(public string $connection, public string $name, public ?string $snapshot, public ?string $date, public string $status, public string $detail, public int $attempts, public bool $retryable, public string $retryLabel)
     {
     }
 }

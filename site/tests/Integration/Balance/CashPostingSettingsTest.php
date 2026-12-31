@@ -287,6 +287,8 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertNotNull($row()['failure']);
         self::assertSame('setup', $sync->cash($this->id, '2024-12-31')['items'][0]->status);
         self::assertCount(1, $sync->history($this->id));
+        $eventId = (string) $this->connection->fetchOne("SELECT id FROM balance_audit_events WHERE company_id=? AND object_type='cash_sync'", [$this->id]);
+        self::assertSame('7', $eventId[14]);
         self::assertSame([], $sync->history($this->actor));
         self::assertSame(0, $sync->retry($this->id, $this->actor, $this->actor));
         self::assertSame(1, $sync->retry($this->id, $this->actor, $id));

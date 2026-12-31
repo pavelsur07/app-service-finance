@@ -63,8 +63,8 @@ final readonly class ProcessCashPostingAction
                 $this->db->update('balance_cash_sources', $result, $where);
                 $this->db->executeStatement(<<<'SQL'
                     INSERT INTO balance_audit_events(id,company_id,object_type,object_id,action,author_id,changes,created_at)
-                    VALUES (gen_random_uuid(),?,'cash_sync',?,'processed',?,?::jsonb,clock_timestamp() AT TIME ZONE 'Europe/Moscow')
-                    SQL, [$companyId, $sourceId, $owner, json_encode(['result' => $outcome, 'document' => $document], \JSON_THROW_ON_ERROR)]);
+                    VALUES (?,?,'cash_sync',?,'processed',?,?::jsonb,clock_timestamp() AT TIME ZONE 'Europe/Moscow')
+                    SQL, [Uuid::uuid7()->toString(), $companyId, $sourceId, $owner, json_encode(['result' => $outcome, 'document' => $document], \JSON_THROW_ON_ERROR)]);
             });
         } catch (AccessDeniedException) {
             $this->db->executeStatement(<<<'SQL'

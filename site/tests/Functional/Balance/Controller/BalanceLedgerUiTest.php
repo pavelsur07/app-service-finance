@@ -64,6 +64,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertResponseFormatSame('json');
         $panel = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
         self::assertStringContainsString('В очереди', $panel['html']);
+        self::assertStringNotContainsString('История обработки', $panel['html']);
     }
 
     public function testSyncStatusesAreScopedAndRetryIsProtected(): void

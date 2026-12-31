@@ -72,12 +72,13 @@ final class BalanceSyncController extends AbstractController
 
         $context = compact('companyId', 'date', 'today', 'readStores', 'writeStores', 'summary', 'pager', 'filter') + [
             'book' => $this->query->book($companyId), 'permissions' => $this->access->permissions($companyId),
-            'history' => $this->sync->history($companyId), 'runs' => $readStores ? $this->stores->balanceHistory($companyId) : [],
         ];
         if ($request->query->getBoolean('panel')) {
             return $this->json(['html' => $this->renderView('balance/_sync_panel.html.twig', $context)], headers: ['Cache-Control' => 'private, no-store']);
         }
 
-        return $this->render('balance/sync.html.twig', $context)->setPrivate();
+        return $this->render('balance/sync.html.twig', $context + [
+            'history' => $this->sync->history($companyId), 'runs' => $readStores ? $this->stores->balanceHistory($companyId) : [],
+        ])->setPrivate();
     }
 }

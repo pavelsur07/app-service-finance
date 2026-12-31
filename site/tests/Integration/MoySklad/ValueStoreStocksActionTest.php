@@ -259,6 +259,19 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
         self::assertSame('61733', $this->balance('stock'));
     }
 
+    public function testMissingCostRequiresNewSnapshotInsteadOfRetry(): void
+    {
+        $this->enable();
+        $now = new \DateTimeImmutable('-2 minutes', new \DateTimeZone('UTC'));
+        $this->snapshot(self::SNAPSHOT_2, $now->format('c'), [[$this->storeA, 'product', $this->product, '4']]);
+        self::assertSame('partial', ($this->action([new MockResponse('{"meta":{"size":0,"limit":1000,"offset":0},"rows":[]}')]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT_2));
+        $sync = $this->syncFacade($this->createMock(MessageBusInterface::class));
+        $row = $sync->balanceSync(self::COMPANY, $now->setTimezone(new \DateTimeZone('Europe/Moscow'))->format('Y-m-d'))[0];
+        self::assertStringContainsString('Нет себестоимости', $row->detail);
+        self::assertFalse($row->retryable);
+        self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT_2));
+    }
+
     public function testMissingCostRowBlocksAccountInsteadOfZeroing(): void
     {
         $this->enable();

@@ -88,9 +88,7 @@ final readonly class StoreBalanceQuery
                 r.status AS run,r.attempts,r.error_reason,
                 s.completed_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - interval '2 days' AS recent,
                 COALESCE(r.created_at,s.started_at) < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - interval '30 minutes' AS stale,
-                EXISTS (SELECT 1 FROM moysklad_store_balance_links k
-                    JOIN moysklad_stores m ON m.company_id=k.company_id AND m.connection_id=k.connection_id AND m.external_id=k.store_external_id
-                    WHERE k.company_id=c.company_id AND k.connection_id=c.id AND NOT k.excluded AND k.balance_account_id IS NOT NULL AND NOT m.archived) AS linked
+                links.linked,links.missing,links.other_failures
             FROM moysklad_connections c
             LEFT JOIN moysklad_store_balance_settings st ON st.company_id=c.company_id AND st.connection_id=c.id
             LEFT JOIN LATERAL (
@@ -99,6 +97,20 @@ final readonly class StoreBalanceQuery
                 ORDER BY started_at DESC,id DESC LIMIT 1
             ) s ON true
             LEFT JOIN moysklad_store_balance_runs r ON r.company_id=c.company_id AND r.connection_id=c.id AND r.snapshot_id=s.id
+            LEFT JOIN LATERAL (
+                SELECT count(*)>0 AS linked,bool_or(a.missing) AS missing,
+                    bool_or(NOT a.missing AND p.status IN ('failed','skipped','posting')) AS other_failures
+                FROM (
+                    SELECT k.balance_account_id, bool_or(COALESCE(v.missing_positions,0)>0) AS missing
+                    FROM moysklad_store_balance_links k
+                    JOIN moysklad_stores m ON m.company_id=k.company_id AND m.connection_id=k.connection_id AND m.external_id=k.store_external_id
+                    LEFT JOIN moysklad_store_valuations v ON v.company_id=k.company_id AND v.snapshot_id=s.id AND v.store_external_id=k.store_external_id
+                    WHERE k.company_id=c.company_id AND k.connection_id=c.id AND NOT k.excluded AND k.balance_account_id IS NOT NULL AND NOT m.archived
+                    GROUP BY k.balance_account_id
+                ) a
+                LEFT JOIN moysklad_store_balance_postings p ON p.company_id=c.company_id AND p.connection_id=c.id
+                    AND p.snapshot_id=s.id AND p.balance_account_id=a.balance_account_id
+            ) links ON true
             WHERE c.company_id=? ORDER BY c.name,c.id
             SQL, [(new \DateTimeImmutable($date, new \DateTimeZone('Europe/Moscow')))->modify('+1 day')->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'), $companyId]);
 
