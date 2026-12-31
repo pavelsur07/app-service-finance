@@ -318,7 +318,11 @@ final class PLCategoryImportApiTest extends WebTestCaseBase
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'pl-cat-');
         file_put_contents($path, $content);
-        $client->request('POST', self::URL.'/preview', [], ['import_file' => new UploadedFile($path, 'pl-categories.json', 'application/json', null, true)], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
+        try {
+            $client->request('POST', self::URL.'/preview', [], ['import_file' => new UploadedFile($path, 'pl-categories.json', 'application/json', null, true)], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')]);
+        } finally {
+            unlink($path);
+        }
 
         return json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
     }

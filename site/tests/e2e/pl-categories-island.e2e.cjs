@@ -73,16 +73,6 @@ let page = null;
   const status = (sel) => p.waitForFunction((x) => { const n = document.querySelector(x); return n && n.textContent && !/^(Проверяем|Сверяем|Готовим)/.test(n.textContent.trim()) ? n.textContent.trim() : false; }, {}, sel).then((h) => h.jsonValue());
   const code = `E2E_${NOTE.slice(4)}`;
 
-  // Остатки прерванного прогона: вложенные раньше родителей.
-  await open('/pl-categories/', '[data-island]');
-  const token = await p.$eval('[data-island]', (n) => JSON.parse(n.dataset.props).csrfToken);
-  await p.evaluate(async (csrf) => {
-    const { items } = await (await fetch('/api/finance/pl-categories')).json();
-    for (const { id } of items.filter((i) => /^E2E-\d{13}/.test(i.name)).reverse()) {
-      await fetch(`/api/finance/pl-categories/${id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': csrf } });
-    }
-  }, token);
-
   // Новая корневая группа.
   await open('/pl-categories/new', field('name'));
   await press('Сохранить');
@@ -208,11 +198,14 @@ let page = null;
   await waitText('Изменений нет');
   await t('import: corrected file with the same name is accepted', async () => same(await count('form[aria-label="Из файла"] .alert-danger'), 0));
   node.weightInParent = '-1.0000';
+  node.name = `${NOTE} группа`;
   node.children.push({ ...node.children[0], name: `${NOTE} новая`, code: null, formula: null, type: 'LEAF_INPUT' });
   await send('pl.json', JSON.stringify({ ...tree, categories: [node] }));
   await waitText('Будут созданы');
   await t('import: preview shows both parts', () => has(`${NOTE} новая`, 'Меняет отчёт', 'Также обновить существующие статьи (1)'));
+  await t('import: adding alone keeps the old parent name', () => has(`${NOTE} / ${NOTE} новая`));
   await p.click('[aria-label="Предпросмотр"] input[type=checkbox]');
+  await t('import: with update the new path follows the renamed parent', () => has(`${NOTE} группа / ${NOTE} новая`));
   await shot('p05-preview-1440.png');
   await leaveBy('Импортировать');
   await p.waitForSelector('[data-category]');
@@ -253,6 +246,16 @@ let page = null;
 })().catch(async (e) => {
   // Где остановились: адрес и сообщения страницы.
   if (page) console.error('STUCK', page.url(), await page.$$eval('.alert, .invalid-feedback, h1', (n) => n.map((x) => x.textContent.trim()).join(' | ')).catch(() => ''));
+  // Статьи этого прогона (имя с его меткой): вложенные раньше родителей.
+  if (page) {
+    await page.goto('http://localhost/pl-categories/').then(() => page.evaluate(async (note) => {
+      const { csrfToken } = JSON.parse(document.querySelector('[data-island="pl-categories"]').dataset.props);
+      const { items } = await (await fetch('/api/finance/pl-categories')).json();
+      for (const { id } of items.filter((i) => i.name.startsWith(note)).reverse()) {
+        await fetch(`/api/finance/pl-categories/${id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': csrfToken } });
+      }
+    }, NOTE)).catch(() => {});
+  }
   console.error(e);
   process.exit(1);
 });

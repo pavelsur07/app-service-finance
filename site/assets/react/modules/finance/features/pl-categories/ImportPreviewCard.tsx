@@ -22,9 +22,10 @@ export function ImportPreviewCard({ source, template = false, preview, canWrite,
     }
     const { shown, forcedUpdate, updates, updateCodes } = view;
     const updateExisting = forcedUpdate || (chosen && updates.length > 0);
+    // На экране — выбранный режим: обновление родителя меняет и пути новых статей.
     const plan = updateExisting ? (preview.update ?? shown) : shown;
     const counters: [string, number | string][] = [
-        ['Будет создано', shown.created.length],
+        ['Будет создано', plan.created.length],
         ...(template ? [] : [['Отличаются у существующих', preview.update === null ? '—' : updates.length] as [string, number | string]]),
         ['Без изменений', view.unchanged],
     ];
@@ -38,8 +39,8 @@ export function ImportPreviewCard({ source, template = false, preview, canWrite,
                         Только добавить недостающие статьи нельзя: {preview.keepError} Импорт возможен только с обновлением существующих статей — проверьте изменения ниже.
                     </div>
                 )}
-                {shown.unresolvedFormulaCodes.length > 0 && <UnresolvedCodes intro="После импорта в формулах категорий этой компании останутся ссылки на обозначения, которых в ней не будет:" codes={shown.unresolvedFormulaCodes} />}
-                <Similar plan={shown} mappingLink />
+                {plan.unresolvedFormulaCodes.length > 0 && <UnresolvedCodes intro="После импорта в формулах категорий этой компании останутся ссылки на обозначения, которых в ней не будет:" codes={plan.unresolvedFormulaCodes} />}
+                <Similar plan={plan} mappingLink />
                 <dl className="row g-3 mb-3">
                     {counters.map(([label, value]) => (
                         <div className="col-auto" key={label}>
@@ -49,8 +50,8 @@ export function ImportPreviewCard({ source, template = false, preview, canWrite,
                     ))}
                 </dl>
                 {view.empty && <div className="alert alert-secondary mb-0" role="status">Изменений нет — импортировать нечего.</div>}
-                {!view.empty && shown.created.length === 0 && <div className="alert alert-secondary">Новых статей нет{forcedUpdate ? '' : ' — без отметки «Также обновить» импорт ничего не изменит'}.</div>}
-                {shown.created.length > 0 && <><h3>Будут созданы</h3><CreatedRows rows={shown.created} /></>}
+                {!view.empty && plan.created.length === 0 && <div className="alert alert-secondary">Новых статей нет{forcedUpdate ? '' : ' — без отметки «Также обновить» импорт ничего не изменит'}.</div>}
+                {plan.created.length > 0 && <><h3>Будут созданы</h3><CreatedRows rows={plan.created} /></>}
                 {preview.updateError !== null && (
                     <div className="alert alert-secondary">Обновить существующие статьи этим источником нельзя: {preview.updateError} Недостающие статьи добавить можно.</div>
                 )}
@@ -63,7 +64,7 @@ export function ImportPreviewCard({ source, template = false, preview, canWrite,
                                 : 'По умолчанию импорт их не меняет — только добавляет недостающие статьи. Отметьте «Также обновить», чтобы перезаписать поля ниже значениями источника.'}
                             {' '}Изменения с пометкой «Меняет отчёт» влияют на расчёт ОПиУ: место статьи в дереве, знак, формулы и итоги.
                         </p>
-                        {updateCodes !== null && <UnresolvedCodes intro="Если обновить существующие статьи, в формулах категорий этой компании останутся ссылки на обозначения, которых в ней не будет:" codes={updateCodes} />}
+                        {!updateExisting && updateCodes !== null && <UnresolvedCodes intro="Если обновить существующие статьи, в формулах категорий этой компании останутся ссылки на обозначения, которых в ней не будет:" codes={updateCodes} />}
                         <UpdatedRows rows={updates} />
                     </>
                 )}
@@ -76,7 +77,7 @@ export function ImportPreviewCard({ source, template = false, preview, canWrite,
                             <span className="form-check-label">Также обновить существующие статьи ({updates.length})</span>
                         </label>
                     )}
-                    <button type="button" className="btn btn-primary" disabled={applying || (shown.created.length === 0 && !updateExisting)} onClick={() => onApply(updateExisting, plan)}>{applying ? 'Импортирую…' : 'Импортировать'}</button>
+                    <button type="button" className="btn btn-primary" disabled={applying || (plan.created.length === 0 && !updateExisting)} onClick={() => onApply(updateExisting, plan)}>{applying ? 'Импортирую…' : 'Импортировать'}</button>
                 </div>
             )}
         </section>

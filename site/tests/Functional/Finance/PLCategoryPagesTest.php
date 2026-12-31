@@ -28,7 +28,11 @@ final class PLCategoryPagesTest extends WebTestCaseBase
         self::assertSame($page, $island->attr('data-page'));
         $props = json_decode((string) $island->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
         self::assertNotEmpty($props['csrfToken']);
-        self::assertSame($expected + ['companyId' => $company->getId(), 'id' => null, 'parent' => '', 'source' => '', 'sourceCompanyId' => '', 'canWrite' => true], array_diff_key($expected + $props, ['csrfToken' => 1]));
+        unset($props['csrfToken']);
+        $all = $expected + ['companyId' => $company->getId(), 'id' => null, 'parent' => '', 'source' => '', 'sourceCompanyId' => '', 'canWrite' => true];
+        ksort($all);
+        ksort($props);
+        self::assertSame($all, $props);
     }
 
     /** @return iterable<string, array{string, string, array<string, string>}> */
