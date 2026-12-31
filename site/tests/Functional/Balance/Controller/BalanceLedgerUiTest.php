@@ -31,17 +31,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
-        $values['balance_document']['reason'] = 'Проверка отрицательного остатка';
-        $values['balance_document']['lines'] = [
-            ['accountId' => $asset, 'direction' => 'decrease', 'amount' => '10'],
-            ['accountId' => $passive, 'direction' => 'decrease', 'amount' => '10'],
-        ];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertSelectorTextContains('main [role="alert"]', 'отрицательный остаток');
+        $saved = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'decrease', '10'], [$passive, 'decrease', '10']], ['post' => true]);
+        self::assertSame('draft', $saved['status']);
+        self::assertStringContainsString('отрицательный остаток', (string) $saved['error']);
         $db = $this->em()->getConnection();
         self::assertSame('draft', $db->fetchOne('SELECT status FROM balance_operations WHERE company_id=?', [$companyId]));
         self::assertFalse($db->fetchOne('SELECT initialized FROM balance_books WHERE company_id=?', [$companyId]));
@@ -54,17 +46,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
-        $values['balance_document']['reason'] = 'Проверка расхождения';
-        $values['balance_document']['lines'] = [
-            ['accountId' => $asset, 'direction' => 'increase', 'amount' => '50000000000000000'],
-            ['accountId' => $passive, 'direction' => 'decrease', 'amount' => '50000000000000000'],
-        ];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertSelectorTextContains('main [role="alert"]', '100000000000000000');
+        $saved = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '50000000000000000'], [$passive, 'decrease', '50000000000000000']], ['post' => true]);
+        self::assertSame('draft', $saved['status']);
+        self::assertStringContainsString('100000000000000000', (string) $saved['error']);
     }
 
     public function testPostUsesEditedOpeningAndKeepsDraftOnMismatch(): void
@@ -73,47 +57,29 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
-        $values['balance_document']['reason'] = '';
-        $values['balance_document']['lines'] = [
-            ['accountId' => $asset, 'direction' => 'increase', 'amount' => '63000'],
-            ['accountId' => $passive, 'direction' => 'increase', 'amount' => '150000'],
-        ];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $location = $client->getResponse()->headers->get('Location');
-        $client->followRedirect();
-        self::assertSelectorNotExists('form[action$="/post"]');
+        $draft = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '63000'], [$passive, 'increase', '150000']], ['reason' => '']);
+        self::assertSame('draft', $draft['status']);
         $reason = 'Ввод начальных остатков на 01.08.2026';
-        self::assertNotNull($location);
-        $invalid = $client->getCrawler()->selectButton('Сохранить и провести')->form(['balance_document[reason]' => $reason])->getPhpValues();
-        $client->request('POST', $location, $invalid);
-        self::assertResponseRedirects($location);
-        $client->request('POST', $location, $invalid);
-        self::assertResponseRedirects($location);
-        $client->followRedirect();
-        self::assertSelectorTextContains('textarea[name="balance_document[reason]"]', $reason);
-        self::assertInputValueSame('balance_document[version]', '2');
-        self::assertSelectorCount(1, 'main [role="alert"]');
-        self::assertSelectorTextContains('main [role="alert"]', 'Черновик сохранён');
-        self::assertSelectorTextContains('main [role="alert"]', '87000');
-        self::assertSelectorTextContains('main [role="alert"]', '63000');
-        self::assertSelectorTextContains('main [role="alert"]', '150000');
-        $submit = $client->getCrawler()->selectButton('Сохранить и провести')->form([
-            'balance_document[lines][0][amount]' => '153000',
-            'balance_document[lines][1][amount]' => '153000',
-        ])->getPhpValues();
-        $client->request('POST', $location, $submit);
-        self::assertResponseRedirects($location);
-        $client->request('POST', $location, $submit);
-        self::assertResponseRedirects($location);
-        $client->followRedirect();
-        self::assertSelectorTextContains('main', 'Проведен');
-        self::assertSelectorTextContains('main', $reason);
-        $submit['balance_document']['reason'] = 'Другая правка';
-        $client->request('POST', $location, $submit);
-        self::assertResponseStatusCodeSame(403);
+        $invalid = ['reason' => $reason, 'post' => true, 'version' => 1];
+        $refused = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '63000'], [$passive, 'increase', '150000']], $invalid, $draft['id']);
+        self::assertSame(['draft', 2], [$refused['status'], $refused['version']]);
+        foreach (['87000', '63000', '150000'] as $amount) {
+            self::assertStringContainsString($amount, (string) $refused['error']);
+        }
+        self::assertSame($refused, $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '63000'], [$passive, 'increase', '150000']], $invalid, $draft['id']));
+        $kept = $this->documentProps($client, '/balance/documents/'.$draft['id'])['document'];
+        self::assertSame([$reason, 2, 'draft'], [$kept['reason'], $kept['version'], $kept['status']]);
+        self::assertSame(['6300000', '15000000'], array_column($kept['lines'], 'amount'));
+
+        $equal = [[$asset, 'increase', '153000'], [$passive, 'increase', '153000']];
+        $submit = ['requestKey' => $kept['requestKey'], 'reason' => $reason, 'post' => true, 'version' => 2];
+        $posted = $this->saveDocument($client, 'opening', '2026-08-01', $equal, $submit, $draft['id']);
+        self::assertSame(['posted', null], [$posted['status'], $posted['error']]);
+        self::assertSame($posted, $this->saveDocument($client, 'opening', '2026-08-01', $equal, $submit, $draft['id']));
+        $view = $this->documentProps($client, '/balance/documents/'.$draft['id'])['document'];
+        self::assertSame(['posted', $reason], [$view['status'], $view['reason']]);
+        self::assertMatchesRegularExpression('/^\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}$/', $view['postedAt']);
+        $this->saveDocument($client, 'opening', '2026-08-01', $equal, ['reason' => 'Другая правка'] + $submit, $draft['id'], 403);
         self::assertSame(1, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='posted'", [$companyId]));
     }
 
@@ -122,14 +88,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $this->configure($client);
-        $client->request('GET', '/balance/documents/new');
-        $client->submitForm('Сохранить и провести', ['balance_document[reason]' => 'Нулевые остатки']);
-        $client->followRedirect();
-        self::assertSelectorTextContains('main [role="alert"]', 'Подтвердите начало учета');
+        $refused = $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true]);
+        self::assertSame('draft', $refused['status']);
+        self::assertStringContainsString('Подтвердите начало учета', (string) $refused['error']);
         self::assertSame('draft', $this->em()->getConnection()->fetchOne('SELECT status FROM balance_operations WHERE company_id=?', [$companyId]));
-        $client->submitForm('Сохранить и провести', ['confirm_zero' => '1']);
-        $client->followRedirect();
-        self::assertSelectorTextContains('main', 'Проведен');
+        $posted = $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true, 'confirmZero' => true, 'version' => $refused['version']], $refused['id']);
+        self::assertSame('posted', $posted['status']);
+        self::assertSame([], $this->documentProps($client, '/balance/documents/'.$refused['id'])['document']['lines']);
     }
 
     public function testPrepareOnlyCannotSubmitCombinedAction(): void
@@ -149,12 +114,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->flush();
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $companyId);
-        $client->request('GET', '/balance/documents/new');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('button[value="post"]');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
-        $client->request('POST', '/balance/documents/new', $values + ['intent' => 'post']);
-        self::assertResponseStatusCodeSame(403);
+        $props = $this->documentProps($client);
+        self::assertSame(['manage' => false, 'prepare' => true, 'post' => false], $props['permissions']);
+        $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true, 'confirmZero' => true], expected: 403);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
@@ -297,14 +259,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         foreach ([
             '/balance/' => 'Баланс',
             '/balance/accounts' => 'Счета',
-            '/balance/accounts/new' => 'Счета',
-            '/balance/accounts/'.$asset.'/edit' => 'Счета',
             '/balance/accounts/'.$asset.'/card' => 'Счета',
             '/balance/accounts/'.$asset.'/target' => 'Счета',
             '/balance/journal' => 'Документы',
-            '/balance/documents/new' => 'Документы',
-            '/balance/documents/'.$documentId => 'Документы',
-            '/balance/documents/'.$documentId.'/reverse' => 'Документы',
             '/balance/statement' => 'Движения',
             '/balance/compare' => 'Сравнение',
             '/balance/periods' => 'Периоды',
@@ -337,6 +294,19 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
                 self::assertSelectorExists('aside a.active[href="/balance/structure/"]', $path);
             }
         }
+        // Документ открывается без вкладок раздела: путь ведёт в «Документы», пункт меню активен.
+        foreach (['/balance/documents/new' => 'Новый документ', '/balance/documents/'.$documentId => 'Документ № 2'] as $path => $title) {
+            $client->request('GET', $path);
+            self::assertResponseIsSuccessful($path);
+            self::assertSelectorExists('html[data-ui-mode="legacy"] main[data-balance-root] [data-island="balance-document"]', $path);
+            self::assertSelectorNotExists('[data-balance-nav]', $path);
+            self::assertSelectorTextSame('[data-balance-root] h1', $title);
+            self::assertSelectorTextSame('nav[aria-label="Путь"] [aria-current="page"]', $title);
+            self::assertSame(['/balance/', '/balance/journal'], $client->getCrawler()->filter('nav[aria-label="Путь"] a')->each(static fn ($a): ?string => $a->attr('href')), $path);
+            self::assertSelectorTextSame('#navbar-balance .active', 'Документы', $path);
+        }
+        $client->request('GET', '/balance/documents/'.$documentId.'/reverse');
+        self::assertResponseRedirects('/balance/documents/'.$documentId.'?reverse=1');
         $client->request('GET', '/balance/?date=2026-02-30');
         self::assertResponseStatusCodeSame(422);
         self::assertSelectorExists('html[data-ui-mode="legacy"]');
@@ -407,39 +377,25 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSelectorTextContains('[data-balance-root]', 'Показано с 51');
     }
 
-    public function testBootstrapFormsAndDeleteConfirmationPreserveCsrfAndVersion(): void
+    public function testDraftDeletionKeepsCsrfAndVersion(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $this->configure($client);
-        $this->accounts($companyId);
-        $client->request('GET', '/balance/accounts/new');
-        self::assertSelectorExists('input.form-control[name="balance_account[name]"]');
-        self::assertSelectorExists('select.form-select[name="balance_account[articleId]"]');
-        self::assertSelectorExists('.form-check-input[name="balance_account[allowNegative]"]');
-        self::assertSelectorTextContains('.form-text', 'После первого движения');
-        $client->request('GET', '/balance/documents/new');
-        $client->submitForm('Сохранить черновик', ['balance_document[reason]' => 'Удаляемый черновик']);
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        $trigger = $client->getCrawler()->filter('button[data-confirm-submit="Удалить черновик"]');
-        self::assertCount(1, $trigger);
-        self::assertSame('#balance-confirm', $trigger->attr('data-bs-target'));
-        $action = $trigger->attr('data-confirm-action');
-        self::assertNotNull($action);
-        $token = $trigger->attr('data-confirm-token');
-        self::assertNotEmpty($token);
-        $fields = json_decode((string) $trigger->attr('data-confirm-fields'), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertIsArray($fields);
-        self::assertSame(1, $fields['version']);
-        self::assertSelectorExists('#balance-confirm[data-confirm-modal] [data-confirm-submit][disabled]');
-        // В браузере эти параметры переносит готовый confirm_modal.js.
-        $this->submitConfirmTrigger($client, $trigger);
-        self::assertResponseRedirects('/balance/journal');
+        $draft = $this->saveDocument($client, 'opening', '2026-08-01', [], ['reason' => 'Удаляемый черновик']);
+        $props = $this->documentProps($client, '/balance/documents/'.$draft['id']);
+        self::assertSame(1, $props['document']['version']);
+        $url = '/api/balance/documents/'.$draft['id'];
+        $client->jsonRequest('DELETE', $url.'?version=1', [], ['HTTP_X_CSRF_TOKEN' => 'wrong']);
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('DELETE', $url.'?version=2', [], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+        self::assertResponseStatusCodeSame(409);
+        $client->jsonRequest('DELETE', $url.'?version=1', [], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+        self::assertResponseStatusCodeSame(204);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
-    public function testOwnerCanReversePostedDocumentThroughForm(): void
+    public function testOwnerCanReversePostedDocument(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
@@ -448,15 +404,14 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100.00'], [$passive, 'increase', '100.00']]);
         $this->postDocument($client, 'operation', '2026-08-02', [[$asset, 'increase', '10.00'], [$passive, 'increase', '10.00']]);
         $documentId = (string) $this->em()->getConnection()->fetchOne('SELECT id FROM balance_operations WHERE company_id=? AND kind=?', [$companyId, 'operation']);
-        $client->request('GET', '/balance/documents/'.$documentId.'/reverse');
-        self::assertSelectorExists('textarea.form-control[name="balance_reversal[reason]"]');
-        $client->submitForm('Провести сторно', ['balance_reversal[date]' => '2026-08-03', 'balance_reversal[reason]' => 'Исправление документа']);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root]', 'Исходный документ');
-        $client->request('GET', '/balance/documents/'.$documentId);
-        self::assertSelectorTextContains('.badge.bg-warning-lt', 'Сторнирован');
+        $token = $this->documentProps($client, '/balance/documents/'.$documentId)['csrfToken'];
+        $client->jsonRequest('POST', '/api/balance/documents/'.$documentId.'/reverse', ['date' => '2026-08-03', 'reason' => 'Исправление документа', 'requestKey' => Uuid::uuid7()->toString()], ['HTTP_X_CSRF_TOKEN' => $token]);
+        self::assertResponseStatusCodeSame(201);
+        $reversalId = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['id'];
+        $reversal = $this->documentProps($client, '/balance/documents/'.$reversalId)['document'];
+        self::assertSame(['reversal', ['id' => $documentId, 'number' => '2'], null], [$reversal['kind'], $reversal['original'], $reversal['reversal']]);
+        $document = $this->documentProps($client, '/balance/documents/'.$documentId)['document'];
+        self::assertSame(['id' => $reversalId, 'number' => '3'], $document['reversal']);
         self::assertSame('10000', (string) $this->em()->getConnection()->fetchOne('SELECT balance FROM balance_account_states WHERE company_id=? AND account_id=?', [$companyId, $asset]));
     }
 
@@ -466,8 +421,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         [$asset] = $this->accounts($companyId);
         $client->request('GET', '/balance/accounts/'.$asset.'/edit');
-        $client->submitForm('Сохранить', ['balance_account[name]' => 'Измененный счет']);
-        self::assertResponseRedirects('/balance/accounts');
+        self::assertResponseRedirects('/balance/accounts?edit='.$asset);
+        $client->followRedirect();
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-accounts"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($props);
+        $articleId = $this->em()->getConnection()->fetchOne('SELECT article_id FROM balance_accounts WHERE company_id=? AND id=?', [$companyId, $asset]);
+        $client->jsonRequest('PUT', '/api/balance/accounts/'.$asset, ['articleId' => $articleId, 'name' => 'Измененный счет', 'code' => 'MAIN', 'allowNegative' => false], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+        self::assertResponseIsSuccessful();
         self::assertSame('Измененный счет', $this->em()->getConnection()->fetchOne('SELECT name FROM balance_accounts WHERE company_id=? AND id=?', [$companyId, $asset]));
         $company = $this->em()->find(Company::class, $companyId);
         self::assertInstanceOf(Company::class, $company);
@@ -571,7 +531,6 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
 
         $client->request('GET', '/balance/accounts');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Склады фулфилмента');
         self::assertSame(28, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
     }
 
@@ -599,20 +558,12 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('template[data-balance-lines-target="prototype"]');
-        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
-        $values['balance_document']['reason'] = 'Открытие учета';
-        $values['balance_document']['lines'] = [
-            ['accountId' => $asset, 'direction' => 'increase', 'amount' => '100000.00'],
-            ['accountId' => $passive, 'direction' => 'increase', 'amount' => '100000.00'],
-        ];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Проведен');
+        $props = $this->documentProps($client);
+        self::assertSame(['currency' => 'RUB', 'digits' => 2, 'startDate' => '2026-08-01', 'initialized' => false], $props['book']);
+        self::assertSelectorTextSame('[data-balance-root] h1', 'Начальные остатки');
+        self::assertEqualsCanonicalizing(['asset', 'passive'], array_column($props['accounts'], 'side'));
+        $saved = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100000.00'], [$passive, 'increase', '100000.00']], ['post' => true]);
+        self::assertSame('posted', $saved['status']);
         $client->request('GET', '/balance/?date=2026-08-01');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('main', 'Актив');
@@ -653,19 +604,20 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id=?', [$companyId]));
     }
 
-    public function testAccountFormCreatesSeparateAccountUnderTerminalArticle(): void
+    public function testAccountFormAddressOpensWindowOnAccountsPage(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
-        $article = BalanceCategoryBuilder::aBalanceCategory()->withCompanyId($companyId)->withCode('MONEY')->build();
-        $article->setKind('article');
-        $this->em()->persist($article);
-        $this->em()->flush();
         $client->request('GET', '/balance/accounts/new');
+        self::assertResponseRedirects('/balance/accounts?create=1');
+        $client->followRedirect();
         self::assertResponseIsSuccessful();
-        $client->submitForm('Сохранить', ['balance_account[articleId]' => $article->getId(), 'balance_account[name]' => 'Банк', 'balance_account[code]' => 'BANK']);
-        self::assertResponseRedirects('/balance/accounts');
-        self::assertSame($article->getId(), $this->em()->getConnection()->fetchOne('SELECT article_id FROM balance_accounts WHERE company_id=? AND code=?', [$companyId, 'BANK']));
+        self::assertSelectorExists('[data-accounts-actions]');
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-accounts"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($props);
+        self::assertSame($companyId, $props['companyId']);
+        self::assertTrue($props['canManage']);
+        self::assertNotEmpty($props['csrfToken']);
     }
 
     public function testTargetCorrectionCanRefreshTheSameDraft(): void
@@ -674,11 +626,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $client->submitForm('Сохранить черновик', ['balance_document[reason]' => 'Нулевое открытие']);
-        $client->followRedirect();
-        $client->submitForm('Сохранить и провести', ['confirm_zero' => '1']);
-        self::assertResponseRedirects();
+        self::assertSame('posted', $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true, 'confirmZero' => true])['status']);
         $client->request('GET', '/balance/accounts/'.$asset.'/target');
         $values = $client->getCrawler()->selectButton('Подготовить корректировку')->form()->getPhpValues();
         $values['balance_target']['target'] = '100.00';
@@ -687,12 +635,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('POST', '/balance/accounts/'.$asset.'/target', $values);
         self::assertResponseRedirects();
         $location = $client->getResponse()->headers->get('Location');
-        $client->followRedirect();
-        self::assertResponseIsSuccessful();
-        // Первой идёт карточка пересчёта — вкладки в ней, а не в форме черновика.
-        $this->assertSectionHead($client, 'Документы', (string) $location);
-        self::assertSelectorTextContains('.card-header + .card-body', 'Обновить расчет остатка');
-        $client->clickLink('Обновить расчет остатка');
+        $document = $this->documentProps($client, (string) $location)['document'];
+        self::assertSame(['accountId' => $asset, 'balance' => '10000'], $document['target']);
+        self::assertSame(['correction', 'draft'], [$document['kind'], $document['status']]);
+        // «Обновите расчёт» ведёт на прежнюю страницу с введёнными значениями.
+        $client->request('GET', '/balance/accounts/'.$asset.'/target?document='.$document['id']);
         self::assertResponseIsSuccessful();
         self::assertInputValueSame('balance_target[target]', '100.00');
         self::assertInputValueSame('balance_target[lines][0][amount]', '100.00');
@@ -701,66 +648,38 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(2, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
-    public function testSparseInvalidDraftKeepsNextRowIndexUnique(): void
+    public function testInvalidLineIsReportedByItsRow(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset, $passive] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
-        $values['balance_document']['lines'] = [
-            0 => ['accountId' => $asset, 'direction' => 'increase', 'amount' => ''],
-            2 => ['accountId' => $passive, 'direction' => 'increase', 'amount' => '100.00'],
-        ];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-balance-lines-index-value="3"]');
-        self::assertSelectorExists('[name="balance_document[lines][0][amount]"]');
-        self::assertSelectorExists('[name="balance_document[lines][2][amount]"]');
+        $error = $this->saveDocument($client, 'opening', '2026-08-01', [[$passive, 'increase', '100.00'], [$asset, 'increase', '']], expected: 422);
+        self::assertSame(['lines[1].amount'], array_keys($error['error']['fields']));
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
-    public function testInvalidCurrencyPrecisionPreservesDraftForCorrection(): void
+    public function testInvalidCurrencyPrecisionIsCorrectedWithTheSameKey(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$asset] = $this->accounts($companyId);
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
-        $values['balance_document']['reason'] = 'Сохранить введенное основание';
-        $values['balance_document']['lines'] = [['accountId' => $asset, 'direction' => 'increase', 'amount' => '1.001']];
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseStatusCodeSame(422);
-        self::assertInputValueSame('balance_document[lines][0][amount]', '1.001');
-        self::assertInputValueSame('balance_document[date]', $values['balance_document']['date']);
-        self::assertInputValueSame('balance_document[requestKey]', $values['balance_document']['requestKey']);
-        self::assertSelectorTextContains('textarea[name="balance_document[reason]"]', 'Сохранить введенное основание');
-        self::assertSelectorTextContains('main', 'Сумма должна быть положительной и иметь точность валюты учета.');
-        $client->submitForm('Сохранить черновик', ['balance_document[lines][0][amount]' => '1.00']);
-        self::assertResponseRedirects();
-        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND request_key=?', [$companyId, $values['balance_document']['requestKey']]));
+        $key = Uuid::uuid7()->toString();
+        $error = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '1.001']], ['requestKey' => $key], expected: 422);
+        self::assertSame('Сумма должна быть положительной и иметь точность валюты учета.', $error['error']['message']);
+        $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '1.00']], ['requestKey' => $key]);
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND request_key=?', [$companyId, $key]));
     }
 
-    public function testRecoveryRequiresCsrf(): void
+    public function testAccountsIgnoreOldPaginationParameters(): void
     {
         $client = static::createClient();
         $this->loginOwner($client);
-        $client->request('GET', '/balance/accounts');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('form[action="/balance/accounts/rebuild"]');
-        $client->request('POST', '/balance/accounts/rebuild', ['reason' => 'Проверка токена', '_token' => 'invalid']);
-        self::assertResponseStatusCodeSame(403);
-    }
-
-    public function testAccountsRejectInvalidPagination(): void
-    {
-        $client = static::createClient();
-        $this->loginOwner($client);
-        $client->request('GET', '/balance/accounts?limit=201');
-        self::assertResponseStatusCodeSame(422);
-        $client->request('GET', '/balance/accounts?page=999');
-        self::assertResponseStatusCodeSame(422);
+        foreach (['?limit=201', '?page=999'] as $query) {
+            $client->request('GET', '/balance/accounts'.$query);
+            self::assertResponseIsSuccessful($query);
+        }
     }
 
     public function testInvalidDateReturnsValidationError(): void
@@ -776,11 +695,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $this->configure($client);
-        $client->request('GET', '/balance/documents/new');
-        $client->submitForm('Сохранить черновик', ['balance_document[reason]' => 'Черновик для проверки доступа']);
-        self::assertResponseRedirects();
-        $location = $client->getResponse()->headers->get('Location');
-        self::assertNotNull($location);
+        $draft = $this->saveDocument($client, 'opening', '2026-08-01', [], ['reason' => 'Черновик для проверки доступа']);
+        $location = '/balance/documents/'.$draft['id'];
         $company = $this->em()->find(Company::class, $companyId);
         self::assertInstanceOf(Company::class, $company);
         $memberUser = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('balance-reader@example.test')->build();
@@ -792,20 +708,26 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->flush();
         $client->loginUser($memberUser);
         $this->setClientSessionValue($client, 'active_company_id', $companyId);
-        $client->request('GET', $location);
+        $client->request('GET', '/balance/accounts');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Черновик для проверки доступа');
-        self::assertSelectorNotExists('form[action$="/post"]');
-        $this->assertSectionHead($client, 'Документы', $location);
+        self::assertSelectorNotExists('[data-accounts-actions]');
+        $client->request('GET', '/balance/accounts/new');
+        self::assertResponseStatusCodeSame(403);
+        $props = $this->documentProps($client, $location);
+        self::assertSame('Черновик для проверки доступа', $props['document']['reason']);
+        self::assertSame(['manage' => false, 'prepare' => false, 'post' => false], $props['permissions']);
+        $client->request('GET', '/balance/journal');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/setup"]');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
-        $client->request('GET', '/balance/documents/new');
-        self::assertResponseStatusCodeSame(403);
+        foreach (['/balance/documents/new', $location.'/reverse'] as $path) {
+            $client->request('GET', $path);
+            self::assertResponseStatusCodeSame(403, $path);
+        }
         $client->request('GET', '/balance/periods');
         self::assertResponseIsSuccessful();
         $client->request('POST', '/balance/periods');
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', $location.'/post');
+        $client->jsonRequest('POST', '/api/balance/documents/'.$draft['id'].'/post', ['version' => 1, 'confirmZero' => true], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
         self::assertResponseStatusCodeSame(403);
     }
 
@@ -850,7 +772,6 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Документы');
 
         $crawler = $client->request('GET', '/balance/accounts');
-        self::assertSelectorTextSame('thead th.text-end', 'Остаток, ₽');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
         // Девять разделов владельца: пять вкладок видны, остальные — в «Ещё».
         self::assertCount(5, $crawler->filter('[data-balance-nav] .nav-link:not(.dropdown-toggle)'));
@@ -952,20 +873,41 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
      */
     private function postDocument(KernelBrowser $client, string $kind, string $date, array $lines): void
     {
-        $client->request('GET', '/balance/documents/new');
-        $values = $client->getCrawler()->selectButton('Сохранить черновик')->form()->getPhpValues();
-        $values['balance_document']['kind'] = $kind;
-        $values['balance_document']['date'] = $date;
-        $values['balance_document']['reason'] = 'Документ '.$kind;
-        $values['balance_document']['lines'] = array_map(
-            static fn (array $line): array => ['accountId' => $line[0], 'direction' => $line[1], 'amount' => $line[2]],
-            $lines,
-        );
-        $client->request('POST', '/balance/documents/new', $values);
-        self::assertResponseRedirects();
-        $client->followRedirect();
-        $client->submitForm('Сохранить и провести');
-        self::assertResponseRedirects();
+        self::assertSame('posted', $this->saveDocument($client, $kind, $date, $lines, ['post' => true])['status']);
+    }
+
+    /**
+     * Данные острова «Документ баланса».
+     *
+     * @return array<string, mixed>
+     */
+    private function documentProps(KernelBrowser $client, string $path = '/balance/documents/new'): array
+    {
+        $client->request('GET', $path);
+        self::assertResponseIsSuccessful($path);
+
+        return json_decode((string) $client->getCrawler()->filter('[data-island="balance-document"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Сохранение документа тем же запросом, что шлёт экран.
+     *
+     * @param list<array{string, string, string}> $lines [счёт, направление, сумма]
+     * @param array<string, mixed> $over
+     *
+     * @return array<string, mixed>
+     */
+    private function saveDocument(KernelBrowser $client, string $kind, string $date, array $lines, array $over = [], ?string $id = null, ?int $expected = null): array
+    {
+        $props = $this->documentProps($client, '/balance/documents/'.($id ?? 'new'));
+        $body = $over + [
+            'requestKey' => $props['document']['requestKey'] ?? Uuid::uuid7()->toString(), 'kind' => $kind, 'date' => $date, 'reason' => 'Документ '.$kind, 'version' => null, 'post' => false, 'confirmZero' => false,
+            'lines' => array_map(static fn (array $line): array => ['accountId' => $line[0], 'direction' => $line[1], 'amount' => $line[2]], $lines),
+        ];
+        $client->jsonRequest(null === $id ? 'POST' : 'PUT', '/api/balance/documents'.(null === $id ? '' : '/'.$id), $body, ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+        self::assertResponseStatusCodeSame($expected ?? (null === $id ? 201 : 200));
+
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array{string,string} */

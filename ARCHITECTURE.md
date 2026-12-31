@@ -832,7 +832,7 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 
 ## Модуль Balance
 
-Редактор документов вызывает `BalanceLedgerService::saveAndPost` с правами `prepare` и `post`. Под блокировкой книги сервис сохраняет введённые поля и проводит документ. При доменной ошибке проведения откатывается только проведение. Повтор идентичного запроса возвращает сохранённый результат, пока версия документа не изменилась.
+Документ сохраняет `SaveBalanceDocumentAction`: проведение — `BalanceLedgerService::saveAndPost` с правами `prepare` и `post`. Под блокировкой книги сервис сохраняет введённые поля и проводит документ. При доменной ошибке проведения откатывается только проведение. Повтор идентичного запроса возвращает сохранённый результат, пока версия документа не изменилась.
 
 `CashPresetCatalog` формирует предложения по BusinessProfile на основе `config/balance/cash_posting_templates`. Общая версия и дополнение профиля покрывают листья ядра ДДС. `CashFacade::postingCategories(companyId)` отдаёт активные нетехнические статьи без детей, направление, код и подсказку по точному названию. Только системный код взноса собственника допускает предварительный выбор корреспондирующего счёта. Название не присваивает group_code. Денежные счета сопоставляются в валюте книги, при неоднозначности выбор остаётся за владельцем.
 
@@ -845,6 +845,23 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 `balance_cash_sources` — связь и транзакционная очередь ДДС. Триггеры cash_transaction, cash_transaction_split и cash_transfer помечают изменённый источник. При изменении даты входящего остатка money_account повторно обрабатываются зарегистрированные движения между старой и новой датами с учётом обеих сторон перевода. Новые источники регистрируются только после включения. DispatchCashPostings на WorkerRunningEvent (async_pipeline) арендует до 50 записей на 5 минут каждые 10 секунд, PostCashMessage маршрутизируется в async_pipeline. ProcessCashPostingAction проверяет владельца, блокирует книгу и источник, сравнивает дату и строки, через BalanceLedgerService::replaceCashPosting атомарно сторнирует и заменяет документ. Ошибка правила сохраняется для разбора, отказ в доступе выключает обработку.
 
 `BalanceBook.cashSettings` — настройки компании, ревизия и владелец, разрешивший проведение (по умолчанию выключено). CashPostingSettings проверяет manage, разрешает только денежные счета и явные назначения по типовым статьям расчётов, займов и взносов. Приоритет в пределах направления — операция, контрагент со статьёй, статья. CashPostingLines объединяет одинаковые счета, расчёт без записи. Отчёт по-прежнему читает только журнал.
+
+JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `BalanceAccess`, CSRF — заголовок `X-CSRF-Token`
+с id `balance_api`, ошибки `{error: {code, message, fields?}}` с кодами `balance_not_found`, `balance_conflict`,
+`balance_validation_failed`, `access_denied` (`BalanceApiSubscriber`, маршруты `api_balance_*`). Суммы — строки
+минимальных единиц. `accounts`: список всех счетов с деревом статей, создание, правка, архив, возврат, удаление,
+восстановление остатков. Признаки `hasPostings` и `deletable` повторяют условия `BalanceStructureService`, решение
+при записи остаётся за сервисом.
+`documents`: создание и правка черновика (`post: true` — сохранить и провести через `saveAndPost`), проведение
+сохранённого, удаление с `version`, сторно. Отказ в проведении при сохранении — ответ 2xx со `status: draft` и причиной
+в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Сохранение и чтение
+версии — одна транзакция `SaveBalanceDocumentAction`, остальными действиями владеет `BalanceLedgerService`.
+
+Экраны `/balance/accounts` и `/balance/documents/{new,id}` — React-острова `balance-accounts` и `balance-document`
+(`assets/react/modules/balance/features/`), вся запись — через этот API. Прежние адреса ведут туда же:
+`/balance/accounts/new` и `/{id}/edit` открывают окно счёта, `/balance/documents/{id}/reverse` — окно сторно
+(`?reverse=1`). Данные документа собирает `Infrastructure/Query/DocumentPageQuery`. Форма повторяет правила
+проведения только как подсказку: остаток ниже нуля предупреждает, решает сервис.
 
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 

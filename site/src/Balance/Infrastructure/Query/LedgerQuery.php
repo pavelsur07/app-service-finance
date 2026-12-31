@@ -29,10 +29,29 @@ final class LedgerQuery
         return $this->db->fetchAssociative('SELECT id,company_id,currency,start_date,initialized,version,next_document_number,next_posting_sequence FROM balance_books WHERE company_id = ?', [$companyId]) ?: null;
     }
 
-    /** @return list<array<string, mixed>> */
-    public function accounts(string $companyId): array
+    /**
+     * @param bool $withUsage добавить `has_postings` и `deletable` — те же условия, что `BalanceStructureService`
+     *                        проверяет при правке и удалении счёта
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function accounts(string $companyId, bool $withUsage = false): array
     {
-        return $this->db->fetchAllAssociative('SELECT a.id,a.company_id,a.article_id,a.code,a.name,a.allow_negative,a.is_archived, c.type, c.name AS article_name, COALESCE(s.balance, 0)::text AS balance,s.updated_at AS balance_updated_at,s.journal_version FROM balance_accounts a JOIN balance_articles c ON c.company_id=a.company_id AND c.id=a.article_id LEFT JOIN balance_account_states s ON s.company_id=a.company_id AND s.account_id=a.id WHERE a.company_id=? ORDER BY c.sort_order,c.name,a.name,a.id', [$companyId]);
+        $usage = $withUsage ? <<<'SQL'
+,EXISTS(SELECT 1 FROM balance_operation_lines l JOIN balance_operations o ON o.company_id=l.company_id AND o.id=l.operation_id WHERE l.company_id=a.company_id AND l.account_id=a.id AND o.status='posted') AS has_postings,
+ NOT EXISTS(SELECT 1 FROM balance_operation_lines l WHERE l.company_id=a.company_id AND l.account_id=a.id)
+ AND NOT EXISTS(SELECT 1 FROM balance_audit_events e WHERE e.company_id=a.company_id AND e.object_type='account' AND e.object_id=a.id AND e.action='document_referenced') AS deletable
+SQL : '';
+
+        return $this->db->fetchAllAssociative('SELECT a.id,a.company_id,a.article_id,a.code,a.name,a.allow_negative,a.is_archived, c.type, c.name AS article_name, COALESCE(s.balance, 0)::text AS balance,s.updated_at AS balance_updated_at,s.journal_version'.$usage.' FROM balance_accounts a JOIN balance_articles c ON c.company_id=a.company_id AND c.id=a.article_id LEFT JOIN balance_account_states s ON s.company_id=a.company_id AND s.account_id=a.id WHERE a.company_id=? ORDER BY c.sort_order,c.name,a.name,a.id', [$companyId]);
+    }
+
+    /** Название другого счёта компании с этим кодом. */
+    public function accountNameByCode(string $companyId, string $code, ?string $exceptId): ?string
+    {
+        $name = $this->db->fetchOne('SELECT name FROM balance_accounts WHERE company_id=? AND code=? AND id<>? LIMIT 1', [$companyId, $code, $exceptId ?? Uuid::NIL]);
+
+        return false === $name ? null : (string) $name;
     }
 
     /** @return list<array<string,mixed>> */

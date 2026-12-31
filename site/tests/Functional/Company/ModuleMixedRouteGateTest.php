@@ -56,13 +56,9 @@ final class ModuleMixedRouteGateTest extends WebTestCaseBase
     private const RESTRICTED_READ_ROUTES = [
         'partner_cash' => 'назначение партнёра и выбранная компания',
         'partner_cash_api' => 'назначение партнёра и выбранная компания',
-        'balance_document_new' => 'prepare',
-        'balance_account_new' => 'manage',
-        'balance_account_edit' => 'manage',
         'balance_structure_new' => 'manage',
         'balance_structure_edit' => 'manage',
         'balance_access' => 'manage',
-        'balance_document_reverse' => 'post',
         'balance_setup' => 'manage',
         'balance_cash' => 'manage',
         'balance_account_target' => 'prepare',
