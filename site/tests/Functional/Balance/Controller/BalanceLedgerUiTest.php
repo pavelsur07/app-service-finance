@@ -25,6 +25,29 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testNegativeOpeningRollsBackPostingButKeepsDraft(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($companyId);
+        $client->request('GET', '/balance/documents/new');
+        $values = $client->getCrawler()->selectButton('Сохранить и провести')->form()->getPhpValues();
+        $values['balance_document']['reason'] = 'Проверка отрицательного остатка';
+        $values['balance_document']['lines'] = [
+            ['accountId' => $asset, 'direction' => 'decrease', 'amount' => '10'],
+            ['accountId' => $passive, 'direction' => 'decrease', 'amount' => '10'],
+        ];
+        $client->request('POST', '/balance/documents/new', $values);
+        self::assertResponseRedirects();
+        $client->followRedirect();
+        self::assertSelectorTextContains('main [role="alert"]', 'отрицательный остаток');
+        $db = $this->em()->getConnection();
+        self::assertSame('draft', $db->fetchOne('SELECT status FROM balance_operations WHERE company_id=?', [$companyId]));
+        self::assertFalse($db->fetchOne('SELECT initialized FROM balance_books WHERE company_id=?', [$companyId]));
+        self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM balance_account_states WHERE company_id=? AND balance<>0', [$companyId]));
+    }
+
     public function testDifferenceCanExceedOneLineLimit(): void
     {
         $client = static::createClient();
@@ -63,23 +86,34 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->followRedirect();
         self::assertSelectorNotExists('form[action$="/post"]');
         $reason = 'Ввод начальных остатков на 01.08.2026';
-        $client->submitForm('Сохранить и провести', ['balance_document[reason]' => $reason]);
+        self::assertNotNull($location);
+        $invalid = $client->getCrawler()->selectButton('Сохранить и провести')->form(['balance_document[reason]' => $reason])->getPhpValues();
+        $client->request('POST', $location, $invalid);
+        self::assertResponseRedirects($location);
+        $client->request('POST', $location, $invalid);
         self::assertResponseRedirects($location);
         $client->followRedirect();
         self::assertSelectorTextContains('textarea[name="balance_document[reason]"]', $reason);
         self::assertInputValueSame('balance_document[version]', '2');
+        self::assertSelectorCount(1, 'main [role="alert"]');
         self::assertSelectorTextContains('main [role="alert"]', 'Черновик сохранён');
         self::assertSelectorTextContains('main [role="alert"]', '87000');
         self::assertSelectorTextContains('main [role="alert"]', '63000');
         self::assertSelectorTextContains('main [role="alert"]', '150000');
-        $client->submitForm('Сохранить и провести', [
+        $submit = $client->getCrawler()->selectButton('Сохранить и провести')->form([
             'balance_document[lines][0][amount]' => '153000',
             'balance_document[lines][1][amount]' => '153000',
-        ]);
+        ])->getPhpValues();
+        $client->request('POST', $location, $submit);
+        self::assertResponseRedirects($location);
+        $client->request('POST', $location, $submit);
         self::assertResponseRedirects($location);
         $client->followRedirect();
         self::assertSelectorTextContains('main', 'Проведен');
         self::assertSelectorTextContains('main', $reason);
+        $submit['balance_document']['reason'] = 'Другая правка';
+        $client->request('POST', $location, $submit);
+        self::assertResponseStatusCodeSame(403);
         self::assertSame(1, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='posted'", [$companyId]));
     }
 

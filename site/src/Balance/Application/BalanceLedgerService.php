@@ -55,6 +55,48 @@ final readonly class BalanceLedgerService
         });
     }
 
+    /**
+     * @param list<array{accountId:string,direction:string,amount:string}> $lines
+     *
+     * @return array{id:string,error:?string}
+     */
+    public function saveAndPost(string $companyId, string $actorId, string $requestKey, string $kind, string $date, string $reason, array $lines, ?string $id, ?int $version, bool $confirmZeroOpening): array
+    {
+        return $this->connection->transactional(function () use ($companyId, $actorId, $requestKey, $kind, $date, $reason, $lines, $id, $version, $confirmZeroOpening): array {
+            $book = $this->lockBook($companyId, $actorId, 'prepare');
+            $this->access->require($companyId, $actorId, 'post');
+            // Один и тот же запрос возвращает прежний результат, в том числе при отказе в проведении.
+            $attempt = Uuid::uuid5($companyId, json_encode([$actorId, $id, $version, $requestKey, $kind, $date, $reason, $lines, $confirmZeroOpening], \JSON_THROW_ON_ERROR))->toString();
+            $previous = $this->connection->fetchAssociative(<<<'SQL'
+                SELECT o.id, e.changes->>'error' AS error
+                FROM balance_audit_events e
+                JOIN balance_operations o ON o.company_id=e.company_id AND o.id=(e.changes->>'documentId')::uuid
+                WHERE e.company_id=? AND e.object_type='request' AND e.object_id=? AND e.action='save_and_post'
+                    AND o.version=(e.changes->>'version')::int
+                SQL, [$companyId, $attempt]);
+            if ($previous) {
+                return ['id' => $previous['id'], 'error' => $previous['error']];
+            }
+            if (null !== $id && 'posted' === $this->operation($companyId, $id)['status']) {
+                throw new AccessDeniedException('Проведенный документ неизменяем.');
+            }
+            $saved = $this->writeDraft($companyId, $actorId, $book, $requestKey, $kind, $date, $reason, $lines, $id, $version);
+            $expected = null === $id ? 1 : (int) $version + 1;
+            $message = null;
+            try {
+                // Точка сохранения откатывает только проведение. Книга остаётся заблокированной до фиксации черновика.
+                $this->connection->transactional(fn () => $this->postLocked($companyId, $actorId, $saved, $book, $expected, $confirmZeroOpening));
+            } catch (BalanceLedgerException $error) {
+                $message = $error->getMessage();
+            }
+            $this->audit($companyId, $actorId, 'request', $attempt, 'save_and_post', [
+                'documentId' => $saved, 'version' => $this->operation($companyId, $saved)['version'], 'error' => $message,
+            ]);
+
+            return ['id' => $saved, 'error' => $message];
+        });
+    }
+
     public function post(string $companyId, string $actorId, string $id, int $expectedVersion, bool $confirmZeroOpening = false): void
     {
         $this->connection->transactional(function () use ($companyId, $actorId, $id, $expectedVersion, $confirmZeroOpening): void {

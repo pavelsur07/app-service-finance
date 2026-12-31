@@ -10,12 +10,13 @@
         </div>
     </div>
     {% if document %}
-        {% for error in app.flashes('balance_post_' ~ document.id) %}
+        {% set error = app.flashes('balance_post_' ~ document.id)|last %}
+        {% if error %}
             <div class="alert alert-warning d-block" role="alert">
                 <strong>Черновик сохранён. Документ не проведён.</strong>
                 <div>{{ error }}</div>
             </div>
-        {% endfor %}
+        {% endif %}
     {% endif %}
     {% set recalculated = document.target_preparation|default(null) %}
     {% if recalculated %}
