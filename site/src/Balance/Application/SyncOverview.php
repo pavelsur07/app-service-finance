@@ -8,6 +8,9 @@ use App\Balance\Application\DTO\CashSyncItem;
 use App\MoySklad\Application\DTO\StoreSync;
 use App\MoySklad\Facade\MoySkladFacade;
 
+/**
+ * @phpstan-type Summary array{cash:array{enabled:bool,counts:array<string,int>,items:list<CashSyncItem>},stores:list<StoreSync>,pending:int,issues:int,oldSnapshots:int,connected:bool,checked:string}
+ */
 final readonly class SyncOverview
 {
     public function __construct(private BalanceSync $sync, private MoySkladFacade $stores)
@@ -15,7 +18,7 @@ final readonly class SyncOverview
     }
 
     /**
-     * @return array{cash:array{enabled:bool,counts:array<string,int>,items:list<CashSyncItem>},stores:list<StoreSync>,pending:int,issues:int,oldSnapshots:int,connected:bool,checked:string}
+     * @return Summary
      */
     public function forDate(string $companyId, string $date, bool $readStores): array
     {

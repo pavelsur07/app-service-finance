@@ -383,7 +383,7 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
      *
      * @return T
      */
-    private function snapshot(callable $read): mixed
+    public function snapshot(callable $read): mixed
     {
         $native = $this->db->getNativeConnection();
         if ($this->db->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {

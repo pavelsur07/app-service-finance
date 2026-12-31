@@ -789,7 +789,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Документы баланса: отбор, счётчики вкладок, счета и сумма */
+        get: operations["get_api_balance_documents_list"];
         put?: never;
         /** Создать документ баланса, при post — сразу провести */
         post: operations["post_api_balance_documents_create"];
@@ -845,6 +846,23 @@ export interface paths {
         put?: never;
         /** Провести сторно документа баланса */
         post: operations["post_api_balance_documents_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Баланс на дату со сравнением */
+        get: operations["get_api_balance_report"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6417,6 +6435,48 @@ export interface components {
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
         };
+        BalanceJournalLink: {
+            id: string;
+            number: string;
+        };
+        BalanceJournalAccount: {
+            name: string;
+            /** @enum {string} */
+            direction: "increase" | "decrease";
+        };
+        BalanceJournalRow: {
+            id: string;
+            number: string;
+            version: number;
+            /** @enum {string} */
+            kind: "opening" | "operation" | "correction" | "reversal";
+            /** @enum {string} */
+            status: "draft" | "posted";
+            /** Format: date */
+            date: string;
+            reason: string;
+            author: string;
+            original: components["schemas"]["BalanceJournalLink"] | null;
+            reversal: components["schemas"]["BalanceJournalLink"] | null;
+            reversed: boolean;
+            fromCash: boolean;
+            cashSource: string | null;
+            accounts: components["schemas"]["BalanceJournalAccount"][];
+            lines: number;
+            amount: string | null;
+            uneven: boolean;
+        };
+        BalanceJournalPage: {
+            counts: {
+                all: number;
+                draft: number;
+                posted: number;
+            };
+            total: number;
+            page: number;
+            perPage: number;
+            items: components["schemas"]["BalanceJournalRow"][];
+        };
         BalanceDocumentSaved: {
             /** Format: uuid */
             id: string;
@@ -6425,6 +6485,54 @@ export interface components {
             /** @enum {string} */
             status: "draft" | "posted";
             error: string | null;
+        };
+        BalanceReportCompare: {
+            /** Format: date */
+            date: string;
+            started: boolean;
+            asset: string | null;
+            passive: string | null;
+        };
+        BalanceReportSync: {
+            connected: boolean;
+            pending: number;
+            issues: number;
+            oldSnapshots: number;
+            /** Format: date */
+            oldSnapshotDate: string | null;
+            checked: string;
+        };
+        BalanceReportRow: {
+            id: string;
+            parentId: string | null;
+            name: string;
+            /** @enum {string} */
+            type: "asset" | "passive";
+            amount: string;
+            compareAmount: string | null;
+        };
+        BalanceReportView: {
+            /** Format: date */
+            today: string;
+            /** Format: date */
+            date: string;
+            currency: string | null;
+            digits: number;
+            initialized: boolean;
+            /** Format: date */
+            startDate: string | null;
+            started: boolean;
+            permissions: {
+                manage: boolean;
+                prepare: boolean;
+            };
+            asset: string;
+            passive: string;
+            difference: string;
+            compare: components["schemas"]["BalanceReportCompare"] | null;
+            drafts: number;
+            sync: components["schemas"]["BalanceReportSync"] | null;
+            rows: components["schemas"]["BalanceReportRow"][];
         };
         AccountBalancesResponse: {
             period: {
@@ -12185,6 +12293,45 @@ export interface operations {
             };
         };
     };
+    get_api_balance_documents_list: {
+        parameters: {
+            query?: {
+                /** @description Номер («45», «№ 45») или часть основания */
+                search?: string;
+                status?: "draft" | "posted";
+                kind?: "opening" | "operation" | "correction" | "reversal";
+                /** @description `cash` — из ДДС, `other` — кроме ДДС */
+                source?: "cash" | "other";
+                from?: string;
+                to?: string;
+                account_id?: string;
+                author_id?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница списка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceJournalPage"];
+                };
+            };
+            /** @description balance_validation_failed — неверный фильтр */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_balance_documents_create: {
         parameters: {
             query?: never;
@@ -12424,6 +12571,38 @@ export interface operations {
                 content?: never;
             };
             /** @description balance_validation_failed — ошибки полей в fields или причина отказа в message */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_report: {
+        parameters: {
+            query?: {
+                /** @description По умолчанию сегодня по Москве */
+                date?: string;
+                /** @description Дата раньше `date` или `none`; без параметра — конец предыдущего месяца, если учёт уже вёлся */
+                compare?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отчёт */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceReportView"];
+                };
+            };
+            /** @description balance_validation_failed — неверная дата */
             422: {
                 headers: {
                     [name: string]: unknown;
