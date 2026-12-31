@@ -846,6 +846,13 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 
 `BalanceBook.cashSettings` — настройки компании, ревизия и владелец, разрешивший проведение (по умолчанию выключено). CashPostingSettings проверяет manage, разрешает только денежные счета и явные назначения по типовым статьям расчётов, займов и взносов. Приоритет в пределах направления — операция, контрагент со статьёй, статья. CashPostingLines объединяет одинаковые счета, расчёт без записи. Отчёт по-прежнему читает только журнал.
 
+JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `BalanceAccess`, CSRF — заголовок `X-CSRF-Token`
+с id `balance_api`, ошибки `{error: {code, message, fields?}}` с кодами `balance_not_found`, `balance_conflict`,
+`balance_validation_failed`, `access_denied` (`BalanceApiSubscriber`, маршруты `api_balance_*`). Суммы — строки
+минимальных единиц. `accounts`: список всех счетов с деревом статей, создание, правка, архив, возврат, удаление,
+восстановление остатков. Признаки `hasPostings` и `deletable` повторяют условия `BalanceStructureService`, решение
+при записи остаётся за сервисом.
+
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 
 Автономный учет: финансовые провайдеры Cash/Funds и старые ссылки не используются.

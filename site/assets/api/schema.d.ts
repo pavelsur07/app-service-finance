@@ -695,6 +695,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/accounts/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отправить счёт в архив */
+        post: operations["post_api_balance_accounts_archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Счета учёта с остатками и дерево статей */
+        get: operations["get_api_balance_accounts_list"];
+        put?: never;
+        /** Создать счёт учёта с нулевым остатком */
+        post: operations["post_api_balance_accounts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Изменить счёт учёта */
+        put: operations["put_api_balance_accounts_update"];
+        post?: never;
+        /** Удалить счёт, на который не ссылался ни один документ */
+        delete: operations["delete_api_balance_accounts_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accounts/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Восстановить остатки счетов из журнала */
+        post: operations["post_api_balance_accounts_rebuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accounts/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вернуть счёт из архива */
+        post: operations["post_api_balance_accounts_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/account-balances": {
         parameters: {
             query?: never;
@@ -4255,6 +4342,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        BalanceAccountFormRequest: {
+            name: string;
+            code: string;
+            articleId: string;
+            allowNegative: boolean;
+        };
+        BalanceRebuildRequest: {
+            /** @default  */
+            reason: string;
+        };
         AccountBalancesPeriodRequest: {
             /**
              * Format: date
@@ -6178,6 +6275,40 @@ export interface components {
             warnings: string[];
             /** @description Почему из ячеек нельзя перейти в журнал */
             journal_hint: string | null;
+        };
+        BalanceArticleRow: {
+            id: string;
+            parentId?: string | null;
+            name: string;
+            path: string;
+            /** @enum {string} */
+            type: string;
+            /** @enum {string} */
+            kind: "group" | "article";
+            archived: boolean;
+        };
+        BalanceAccountRow: {
+            id: string;
+            articleId: string;
+            name: string;
+            code: string;
+            allowNegative: boolean;
+            archived: boolean;
+            balance: string;
+            hasPostings: boolean;
+            deletable: boolean;
+        };
+        BalanceAccountList: {
+            /** Format: date */
+            today: string;
+            currency: string;
+            digits: number;
+            permissions: {
+                manage: boolean;
+                prepare: boolean;
+            };
+            articles: components["schemas"]["BalanceArticleRow"][];
+            accounts: components["schemas"]["BalanceAccountRow"][];
         };
         AccountBalancesResponse: {
             period: {
@@ -11666,6 +11797,271 @@ export interface operations {
             };
             /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_accounts_archive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово; повтор ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_accounts_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Все счета компании, включая архивные */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAccountList"];
+                };
+            };
+        };
+    };
+    post_api_balance_accounts_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceAccountFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Статья не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Код занят одновременным запросом */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — ошибки полей в fields, занятый код, закреплённые статья и правило минуса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_balance_accounts_update: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceAccountFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранён */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            /** @description Счёт или статья не найдены */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Код занят одновременным запросом */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — ошибки полей в fields, занятый код, закреплённые статья и правило минуса */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_balance_accounts_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт использован в документах */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_accounts_rebuild: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceRebuildRequest"];
+            };
+        };
+        responses: {
+            /** @description Остатки сверены */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accounts: number;
+                    };
+                };
+            };
+            /** @description Журнал не прошёл сверку */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Не указано основание */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_accounts_restore: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово; повтор ничего не меняет */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья счёта в архиве */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
