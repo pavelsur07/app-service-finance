@@ -4123,10 +4123,10 @@ export interface components {
             counterpartyId?: string;
         };
         CounterpartyFormRequest: {
-            id?: string | null;
+            id: string | null;
             name: string;
-            inn?: string | null;
-            kpp?: string | null;
+            inn: string | null;
+            kpp: string | null;
             /** @enum {string} */
             type: "LEGAL_ENTITY" | "INDIVIDUAL_ENTREPRENEUR" | "SELF_EMPLOYED" | "NATURAL_PERSON";
         };

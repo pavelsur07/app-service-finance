@@ -13,6 +13,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /** Создание и правка контрагента. Правила полей — `CounterpartyFormData`. */
+#[OA\Schema(required: ['id', 'name', 'inn', 'kpp', 'type'])]
 final readonly class CounterpartyFormRequest
 {
     /** Контекст разбора: пропущенное поле не подменяется null. */

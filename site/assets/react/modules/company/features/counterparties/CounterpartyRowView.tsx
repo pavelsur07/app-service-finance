@@ -16,15 +16,18 @@ export interface CounterpartyRowViewProps {
 /** Строка списка: название с исходным и предложенным, реквизиты, статус и меню «⋯». */
 export function CounterpartyRowView({ item, canWrite, busy, onApplyName, onResetName, onArchive }: CounterpartyRowViewProps): JSX.Element {
     const suggestion = item.suggestion ?? null;
+    const renamed = item.shownName !== item.name;
+    // Ручное название закреплено и тогда, когда совпадает с исходным: снять его можно только здесь.
+    const canReset = canWrite && item.manualName && !item.archived;
 
     return (
         <tr className={item.archived ? 'vf-row-muted' : undefined} data-id={item.id}>
             <td>
                 <a href={ROUTES.edit(item.id)} className="vf-strong">{item.shownName}</a>
-                {item.shownName !== item.name && (
+                {(renamed || canReset) && (
                     <div className="vf-name-origin">
-                        <span className="vf-clip" title={item.name}>Исходное: {item.name}</span>
-                        {canWrite && item.manualName && !item.archived && (
+                        {renamed && <span className="vf-clip" title={item.name}>Исходное: {item.name}</span>}
+                        {canReset && (
                             <button type="button" className="vf-link-btn" disabled={busy} aria-label={`Вернуть исходное название «${item.name}»`} onClick={onResetName}>Вернуть исходное</button>
                         )}
                     </div>

@@ -47,6 +47,12 @@ describe('строка списка', () => {
         expect([row({ manualName: true }), row({}), row({ manualName: true, archived: true })].map((html) => html.includes('Вернуть исходное<'))).toEqual([true, false, false]);
     });
 
+    it('ручное название, равное исходному, можно снять', () => {
+        const html = row({ shownName: card.name, manualName: true });
+        expect(html).toContain('Вернуть исходное<');
+        expect(html).not.toContain('Исходное:');
+    });
+
     it('без права записи нет кнопок изменения', () => {
         const html = row({ manualName: true, suggestion: 'ООО «Другое»' }, false);
         expect(html).toContain('Предложено');

@@ -170,7 +170,9 @@ final class CounterpartyApiTest extends WebTestCaseBase
             self::assertArrayHasKey($field, $error['fields'] ?? [], (string) json_encode([$change, $error], \JSON_UNESCAPED_UNICODE));
             $this->fails($client, 422, 'validation_failed', 'PUT', self::URL.'/'.$second->getId(), $this->body($change));
         }
-        $this->fails($client, 422, 'validation_failed', 'POST', self::URL, ['id' => Uuid::uuid7()->toString(), 'name' => 'Без полей']);
+        foreach (['id', 'name', 'inn', 'kpp', 'type'] as $missing) {
+            $this->fails($client, 422, 'validation_failed', 'POST', self::URL, array_diff_key($this->body(['id' => Uuid::uuid7()->toString()]), [$missing => 1]));
+        }
         $this->fails($client, 422, 'domain_rule_violated', 'POST', self::URL, $this->body());
         $this->fails($client, 422, 'domain_rule_violated', 'PUT', self::URL.'/'.$second->getId(), $this->body(['id' => Uuid::uuid7()->toString()]));
         self::assertSame(2, $this->counterpartyCount($company));
