@@ -7,7 +7,6 @@ namespace App\Tests\Functional\Company;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyMember;
 use App\Company\Entity\CompanyRole;
-use App\Company\Entity\Counterparty;
 use App\Company\Entity\User;
 use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
@@ -25,7 +24,7 @@ use Symfony\Component\DomCrawler\Form;
  */
 final class StalePageWriteTest extends WebTestCaseBase
 {
-    private const FORM_URL = '/counterparties/new';
+    private const FORM_URL = '/catalog/products/new';
 
     private KernelBrowser $client;
     private User $user;
@@ -43,7 +42,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         $this->own = CompanyBuilder::aCompany()->withIndex(341)->withOwner($this->user)->withName('Запасная')->build();
         $this->user->addCompany($this->own);
         $this->foreign = CompanyBuilder::aCompany()->withIndex(342)->withOwner($stranger)->withName('Отозванная')->build();
-        $role = new CompanyRole('0190f2a4-0000-7000-8000-000000000341', 'Финансы', [Module::FINANCE->value => AccessLevel::WRITE->value], $this->foreign);
+        $role = new CompanyRole('0190f2a4-0000-7000-8000-000000000341', 'Каталог', [Module::CATALOG->value => AccessLevel::WRITE->value], $this->foreign);
         $this->membership = CompanyMemberBuilder::aMember()
             ->withId('0190f2a4-0000-7000-9000-000000000341')
             ->withCompany($this->foreign)
@@ -68,7 +67,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         $this->client->submit($form);
 
         self::assertResponseRedirects('/', 303);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
 
         // Следующая страница объясняет обе вещи: действие не выполнено и какая компания выбрана.
         $this->client->followRedirect();
@@ -79,8 +78,8 @@ final class StalePageWriteTest extends WebTestCaseBase
 
         // Пользователь видел, где он теперь: запись снова доступна и идёт в показанную компанию.
         $this->client->submit($this->openForm());
-        self::assertResponseRedirects('/counterparties/');
-        self::assertSame(1, $this->counterparties());
+        self::assertMatchesRegularExpression('~^/catalog/products/[0-9a-f-]{36}$~', (string) $this->client->getResponse()->headers->get('Location'));
+        self::assertSame(1, $this->products());
     }
 
     public function testRequestWithoutPageDoesNotUnlockStaleForm(): void
@@ -100,7 +99,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         $error = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
         self::assertSame('active_company_replaced', $error['error']['code']);
         self::assertStringContainsString('Откройте нужный раздел заново', $error['message']);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
     }
 
     public function testScriptDoesNotConsumeNotice(): void
@@ -134,7 +133,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         $this->client->submit($form);
 
         self::assertResponseRedirects('/', 303);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
     }
 
     public function testPageNamesItsCompany(): void
@@ -152,7 +151,7 @@ final class StalePageWriteTest extends WebTestCaseBase
 
         $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
         self::assertResponseRedirects('/', 303);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
         $this->client->followRedirect();
         $this->client->followRedirect();
         self::assertSelectorTextContains('.toast-body', 'страница открыта для другой компании');
@@ -162,14 +161,14 @@ final class StalePageWriteTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(409);
         $error = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
         self::assertSame('company_changed', $error['error']['code']);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
 
         // Вернулся на компанию страницы — та же форма сохраняется в неё.
         $this->setClientSessionValue($this->client, 'active_company_id', $this->foreign->getId());
         $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
-        self::assertResponseRedirects('/counterparties/');
-        self::assertSame(0, $this->counterparties());
-        self::assertSame(1, $this->counterparties($this->foreign));
+        self::assertMatchesRegularExpression('~^/catalog/products/[0-9a-f-]{36}$~', (string) $this->client->getResponse()->headers->get('Location'));
+        self::assertSame(0, $this->products());
+        self::assertSame(1, $this->products($this->foreign));
         $this->client->request('POST', self::FORM_URL, server: ['HTTP_X_PAGE_COMPANY' => $this->foreign->getId(), 'HTTP_SEC_FETCH_DEST' => 'empty']);
         self::assertResponseIsSuccessful();
     }
@@ -184,7 +183,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
 
         self::assertResponseRedirects('/', 303);
-        self::assertSame(0, $this->counterparties());
+        self::assertSame(0, $this->products());
     }
 
     public function testPageFieldDoesNotReachController(): void
@@ -226,8 +225,10 @@ final class StalePageWriteTest extends WebTestCaseBase
     {
         $crawler = $this->client->request('GET', self::FORM_URL);
         self::assertResponseIsSuccessful();
-        $form = $crawler->filter('form[name="counterparty"]')->form();
-        $form['counterparty[name]'] = 'ООО Отправлено после отзыва';
+        $form = $crawler->filter('form[name="product"]')->form();
+        $form['product[name]'] = 'Отправлено после отзыва';
+        $form['product[sku]'] = 'STALE-1';
+        $form['product[purchasePrice]'] = '10';
 
         return $form;
     }
@@ -238,10 +239,10 @@ final class StalePageWriteTest extends WebTestCaseBase
         $this->em()->clear();
     }
 
-    private function counterparties(?Company $company = null): int
+    private function products(?Company $company = null): int
     {
         $this->em()->clear();
 
-        return $this->em()->getRepository(Counterparty::class)->count(['company' => ($company ?? $this->own)->getId()]);
+        return (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM products WHERE company_id = ?', [($company ?? $this->own)->getId()]);
     }
 }

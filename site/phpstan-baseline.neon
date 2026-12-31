@@ -1267,24 +1267,6 @@ parameters:
 			path: src/Company/Controller/CompanyRoleController.php
 
 		-
-			message: '#^Method App\\Company\\Controller\\CounterpartyController\:\:trySave\(\) has parameter \$form with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Company/Controller/CounterpartyController.php
-
-		-
-			message: '#^Parameter \#2 \$token of method Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController\:\:isCsrfTokenValid\(\) expects string\|null, bool\|float\|int\|string\|null given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Company/Controller/CounterpartyController.php
-
-		-
-			message: '#^Parameter \#3 \$companyId of method App\\Company\\Controller\\CounterpartyController\:\:findForCompany\(\) expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 3
-			path: src/Company/Controller/CounterpartyController.php
-
-		-
 			message: '#^Method App\\Company\\Controller\\FinancialResponsibilityCenterController\:\:createProjectsForm\(\) return type with generic interface Symfony\\Component\\Form\\FormInterface does not specify its types\: TData$#'
 			identifier: missingType.generics
 			count: 1
@@ -1481,12 +1463,6 @@ parameters:
 			identifier: missingType.generics
 			count: 1
 			path: src/Company/Form/CompanyType.php
-
-		-
-			message: '#^Class App\\Company\\Form\\CounterpartyType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Company/Form/CounterpartyType.php
 
 		-
 			message: '#^Call to function is_string\(\) with non\-empty\-string will always evaluate to true\.$#'
@@ -11429,12 +11405,6 @@ parameters:
 			identifier: vashfindir.flushOutsideBoundary
 			count: 1
 			path: src/Company/Controller/CompanyController.php
-
-		-
-			message: '#^flush\(\) в App\\Company\\Controller\\CounterpartyController\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
-			identifier: vashfindir.flushOutsideBoundary
-			count: 2
-			path: src/Company/Controller/CounterpartyController.php
 
 		-
 			message: '#^flush\(\) в App\\Company\\Repository\\UserRepository\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'

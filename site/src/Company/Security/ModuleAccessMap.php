@@ -9,11 +9,6 @@ use App\Billing\Controller\Client\StartCheckoutController;
 use App\Company\Controller\Api\CounterpartySearchController;
 use App\Company\Controller\CompanyController;
 use App\Company\Controller\Consolidation\SaveConsolidationGroupController;
-use App\Company\Controller\Counterparty\ApplyCounterpartyDisplayNameController;
-use App\Company\Controller\Counterparty\ApplyCounterpartyNormalizeController;
-use App\Company\Controller\Counterparty\PreviewCounterpartyNormalizeController;
-use App\Company\Controller\Counterparty\ResetCounterpartyDisplayNameController;
-use App\Company\Controller\CounterpartyController;
 use App\Company\Controller\Deletion\DeleteCompanyController;
 use App\Company\Controller\Deletion\RestoreCompanyController;
 use App\Company\Controller\FinancialResponsibilityCenterController;
@@ -50,12 +45,7 @@ final class ModuleAccessMap
      * @var array<string, Module>
      */
     private const EXACT = [
-        // Контрагенты, ЦФО и направления проектов живут в App\Company, но относятся к финансам.
-        CounterpartyController::class => Module::FINANCE,
-        ApplyCounterpartyDisplayNameController::class => Module::FINANCE,
-        ResetCounterpartyDisplayNameController::class => Module::FINANCE,
-        PreviewCounterpartyNormalizeController::class => Module::FINANCE,
-        ApplyCounterpartyNormalizeController::class => Module::FINANCE,
+        // ЦФО и направления проектов живут в App\Company, но относятся к финансам.
         FinancialResponsibilityCenterController::class => Module::FINANCE,
         ProjectDirectionController::class => Module::FINANCE,
         // Экран «Выплаты Ozon»; админские экраны MarketplaceOzon — под ROLE_SUPER_ADMIN, без модуля.
@@ -106,6 +96,7 @@ final class ModuleAccessMap
         'App\\Deals\\' => Module::DEALS,
         'App\\Catalog\\' => Module::CATALOG,
         'App\\Company\\Controller\\ProjectDirection\\' => Module::FINANCE,
+        'App\\Company\\Controller\\Counterparty\\' => Module::FINANCE,
         'App\\Company\\Controller\\Api\\Counterparty\\' => Module::FINANCE,
         'App\\Company\\Controller\\' => Module::ADMIN,
         'App\\Billing\\' => Module::ADMIN,

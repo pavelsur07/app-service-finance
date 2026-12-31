@@ -18,7 +18,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 trait FinanceApi
 {
     /** Id CSRF-токена; тест другого API финансов переопределяет. */
-    private function apiTokenId(): string
+    protected function apiTokenId(): string
     {
         return 'finance_documents_api';
     }

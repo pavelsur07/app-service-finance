@@ -234,6 +234,8 @@ final class CounterpartyApiTest extends WebTestCaseBase
         self::assertNotSame($preview['samples'][0]['before'], $preview['samples'][0]['after']);
         self::assertSame(['changed' => 1, 'skippedConcurrent' => 0], $this->ok($client, 'POST', $url));
         self::assertSame(0, $this->ok($client, 'GET', $url)['processed']);
+        $auto = $this->ok($client, 'GET', self::URL.'?q='.rawurlencode('альфа'))['items'][0];
+        self::assertSame([$preview['samples'][0]['after'], false, null], [$auto['shownName'], $auto['manualName'], $auto['suggestion']]);
 
         $this->em()->clear();
         self::assertSame('Бета вручную', $this->em()->find(Counterparty::class, $manual->getId())?->getDisplayName());
@@ -268,6 +270,10 @@ final class CounterpartyApiTest extends WebTestCaseBase
         foreach ([['GET', '/display-names/normalize'], ...$all] as [$method, $path]) {
             $this->fails($client, 403, 'access_denied', $method, self::URL.$path, $this->body());
         }
+        // Права финансов достаточно: справочник не относится к администрированию компании.
+        $this->loginMember($client, $company, AccessLevel::WRITE);
+        $this->ok($client, 'POST', self::URL.'/'.$own->getId().'/archive');
+        $this->ok($client, 'GET', self::URL.'/display-names/normalize');
         $this->loginMember($client, $company, AccessLevel::NONE);
         foreach (['', '/'.$own->getId()] as $path) {
             $this->fails($client, 403, 'access_denied', 'GET', self::URL.$path);
@@ -286,7 +292,7 @@ final class CounterpartyApiTest extends WebTestCaseBase
         $archive((string) $this->newCompany()->getId(), $item->getId(), true);
     }
 
-    private function apiTokenId(): string
+    protected function apiTokenId(): string
     {
         return 'counterparties_api';
     }

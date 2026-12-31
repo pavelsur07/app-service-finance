@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.481 | 2026-12-31 | Company — справочник контрагентов (список, форма, нормализация) на React (остров `counterparties`) и JSON API `/api/counterparties/*`; создание идемпотентно по `id`. Удалены HTML POST раздела, `CounterpartyController`, `CounterpartyType`, `CounterpartyListQuery` и Twig-страницы `counterparty/*`. |
 | 2.480 | 2026-12-31 | Finance — форма статьи ОПиУ, импорт дерева, статьи маркетплейса и сопоставление с шаблоном на React (остров `pl-categories`) и JSON API `/api/finance/pl-categories/*`; создание идемпотентно по `id`. Удалены HTML POST раздела (создание, правка, удаление, загрузка и применение импорта, маркетплейс, сопоставление), их Twig-страницы и `assets/pages/pl_category_{edit,advice,impact}.js`. |
 | 2.479 | 2026-12-30 | Balance — версия шаблона, происхождение и отмена назначений в cash_settings. Пакет применяется при отключённой автоматизации и не ставит операции в очередь. |
 | 2.478 | 2026-12-30 | Balance, Cash — каталог предложений по профилям и CashFacade::postingCategories для настройки до первого платежа. |
