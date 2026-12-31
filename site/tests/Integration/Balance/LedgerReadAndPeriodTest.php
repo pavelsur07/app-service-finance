@@ -8,6 +8,8 @@ use App\Balance\Application\BalanceLedgerService;
 use App\Balance\Application\BalancePeriodAction;
 use App\Balance\Application\GrantBalanceAccessAction;
 use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Http\LedgerPeriod;
+use App\Balance\Infrastructure\Query\CardQuery;
 use App\Balance\Infrastructure\Query\JournalQuery;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
@@ -33,6 +35,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     private BalanceAccess $access;
     private LedgerQuery $query;
     private JournalQuery $journal;
+    private CardQuery $cards;
 
     protected function setUp(): void
     {
@@ -52,6 +55,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         $this->access = new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
         $this->query = new LedgerQuery($this->connection);
         $this->journal = new JournalQuery($this->connection, $this->query);
+        $this->cards = new CardQuery($this->connection, $this->query);
         $now = '2026-01-01 00:00:00';
         $this->connection->insert('balance_books', ['id' => Uuid::uuid7()->toString(), 'company_id' => $this->company, 'currency' => 'RUB', 'start_date' => '2026-01-01', 'initialized' => true, 'created_at' => $now, 'updated_at' => $now]);
         foreach (['asset', 'passive'] as $type) {
@@ -73,11 +77,13 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertSame('0', $statement['difference']);
         self::assertSame('10000', $statement['accounts'][0]['opening']);
         self::assertSame('5000', $statement['accounts'][0]['increase']);
-        $card = $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-31');
-        self::assertCount(1, $card['entries']);
-        self::assertSame('15000', $card['entries'][0]['balance']);
+        $card = $this->cards->account($this->company, $this->asset, new LedgerPeriod('2026-01-01', '2026-01-31'), true);
+        self::assertCount(1, $card->rows);
+        self::assertSame('15000', $card->rows[0]->balance);
         self::assertSame('10000', $this->query->balance($this->company, '2026-01-09')['asset']);
-        self::assertSame('5000', $this->query->compare($this->company, '2026-01-09', '2026-01-31')['after']['accounts'][0]['change']);
+        // Остаток на конец 09.01 — это остаток на начало 10.01: так «Движения» заменяют прежнее «Сравнение».
+        $after = $this->query->statement($this->company, '2026-01-10', '2026-01-31')['accounts'][0];
+        self::assertSame(['10000', '15000'], [$after['opening'], $after['closing']]);
         self::assertSame(2, $this->journal->page($this->company)['total']);
         $document = $this->query->document($this->company, $this->journal->page($this->company)['items'][0]['id']);
         self::assertCount(2, $document['lines']);
@@ -194,7 +200,8 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     {
         try {
             match ($method) {
-                'accountCard','articleCard' => $this->query->{$method}($this->company, 'not-a-uuid', '2026-01-01', '2026-01-31'),
+                'accountCard' => $this->cards->account($this->company, 'not-a-uuid', new LedgerPeriod('2026-01-01', '2026-01-31'), true),
+                'articleCard' => $this->cards->article($this->company, 'not-a-uuid', new LedgerPeriod('2026-01-01', '2026-01-31'), true),
                 'audit' => $this->query->audit($this->company, 'account', 'not-a-uuid'),
                 default => $this->query->{$method}($this->company, 'not-a-uuid'),
             };
@@ -235,6 +242,8 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
             ]);
             $ledger->post($this->company, $this->actor, $document, 1);
         }
+        $card = $this->cards->account($this->company, $this->asset, new LedgerPeriod('2026-01-01', '2026-01-31'), true);
+        self::assertSame([bcmul($minor, '2', 0), '5000', '15000'], [$card->amounts->decrease, $card->found, $card->rows[0]->balance]);
         $statement = $this->query->statement($this->company, '2026-01-01', '2026-01-31');
         self::assertSame('15000', $statement['asset']);
         foreach ($statement['accounts'] as $account) {
@@ -304,17 +313,17 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
 
     public function testMovementCardPaginatesWithoutLosingRunningOrPeriodTotals(): void
     {
-        $this->operation(3, 'operation', '2026-01-11', '100');
-        $this->operation(4, 'operation', '2026-01-12', '100');
-        $this->operation(5, 'operation', '2026-01-13', '100');
-        $card = $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-31', 2, 2);
-        self::assertCount(2, $card['entries']);
-        self::assertSame(4, $card['total']);
-        self::assertSame('10000', $card['opening']);
-        self::assertSame('15300', $card['closing']);
-        self::assertSame(['15200', '15300'], array_column($card['entries'], 'balance'));
-        self::assertSame(2, $card['pager']->getCurrentPage());
-        self::assertSame(200, $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-31', 1, 999)['per_page']);
+        for ($number = 3; $number <= 53; ++$number) {
+            $this->operation($number, 'operation', '2026-01-11', '100');
+        }
+        $period = new LedgerPeriod('2026-01-01', '2026-01-31');
+        $card = $this->cards->account($this->company, $this->asset, $period, true, page: 2);
+        self::assertSame([52, 2, 50], [$card->total, $card->page, $card->perPage]);
+        self::assertSame(['10000', '20100'], [$card->amounts->opening, $card->amounts->closing]);
+        self::assertSame(['15100', '15000'], array_column($card->rows, 'balance'));
+        self::assertSame(['100', '5000'], array_column($card->rows, 'change'));
+        self::assertSame('20100', $this->cards->account($this->company, $this->asset, $period, true)->rows[0]->balance);
+        self::assertEquals($card, $this->cards->account($this->company, $this->asset, $period, true, page: 999));
     }
 
     public function testPeriodsBeforeAndAcrossOpeningExposeActualAccountingStart(): void
@@ -334,10 +343,10 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertSame('2026-01-15', $day['effective_from']);
         self::assertSame('10000', $day['accounts'][0]['opening']);
         self::assertSame('0', $day['accounts'][0]['increase']);
-        $card = $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-31');
-        self::assertSame('2026-01-15', $card['effective_from']);
-        self::assertTrue($card['accounting_started']);
-        self::assertSame('10000', $card['opening']);
+        $card = $this->cards->account($this->company, $this->asset, new LedgerPeriod('2026-01-01', '2026-01-31'), true);
+        self::assertSame('2026-01-15', $card->effectiveFrom);
+        self::assertTrue($card->started);
+        self::assertSame('10000', $card->amounts->opening);
         $after = $this->query->statement($this->company, '2026-01-22', '2026-01-31');
         self::assertSame('2026-01-22', $after['effective_from']);
         self::assertSame('15000', $after['accounts'][0]['opening']);
@@ -358,9 +367,9 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertSame([$draft, $first, $second, $opening], array_column($journal['items'], 'id'));
         $posted = $this->journal->page($this->company, ['from' => '2026-01-01', 'to' => '2026-01-01', 'status' => 'posted']);
         self::assertSame([$first, $second, $opening], array_column($posted['items'], 'id'));
-        $card = $this->query->accountCard($this->company, $this->asset, '2026-01-01', '2026-01-01');
-        self::assertSame([$second, $first], array_column($card['entries'], 'id'));
-        self::assertSame(['10100', '10200'], array_column($card['entries'], 'balance'));
+        $card = $this->cards->account($this->company, $this->asset, new LedgerPeriod('2026-01-01', '2026-01-01'), true);
+        self::assertSame([$first, $second], array_column($card->rows, 'documentId'));
+        self::assertSame(['10200', '10100'], array_column($card->rows, 'balance'));
     }
 
     public function testActiveCompanyBoundaryCannotBeBypassed(): void

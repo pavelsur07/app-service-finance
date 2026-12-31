@@ -1,13 +1,10 @@
 {# Вкладки раздела «Баланс» — в .card-header первой карточки страницы; sections и balanceSection считает layout. #}
 {% set params = {} %}
-{% if route in ['balance_statement', 'balance_compare'] %}
-    {# Движения включают первый день, сравнение берёт остатки на конец дня. #}
-    {% set before = route == 'balance_statement' ? from|date_modify('-1 day')|date('Y-m-d') : from %}
-    {% set start = before < to ? before|date_modify('+1 day')|date('Y-m-d') : to %}
+{% if route == 'balance_statement' %}
+    {# Движения включают первый день периода, «Баланс» сравнивает с концом дня перед ним. #}
     {% set params = {
-        balance_index: {date: to, compare: before < to ? before : 'none'},
-        balance_statement: {from: start, to: to},
-        balance_compare: {from: before, to: to},
+        balance_index: {date: period.to, compare: period.from|date_modify('-1 day')|date('Y-m-d')},
+        balance_statement: {from: period.from, to: period.to},
     } %}
 {% endif %}
 {% set tabs = [] %}

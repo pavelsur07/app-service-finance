@@ -11,7 +11,6 @@
     balance_accounts: 'balance_accounts', balance_account_card: 'balance_accounts', balance_account_target: 'balance_accounts',
     balance_journal: 'balance_journal', balance_document: 'balance_journal', balance_document_new: 'balance_journal',
     balance_statement: 'balance_statement',
-    balance_compare: 'balance_compare',
     balance_periods: 'balance_periods',
     balance_sync: 'balance_sync',
     balance_setup: 'balance_setup', balance_cash: 'balance_cash',
@@ -21,7 +20,7 @@
     {% set balanceSection = {article: 'balance_structure_index', account: 'balance_accounts', operation: 'balance_journal', period: 'balance_periods', book: 'balance_setup', access: 'balance_access'}[app.request.attributes.get('type')]|default('balance_index') %}
 {% endif %}
 {% set groups = {
-    balance_index: {balance_index: 'Баланс', balance_statement: 'Движения', balance_compare: 'Сравнение'},
+    balance_index: {balance_index: 'Баланс', balance_statement: 'Движения'},
     balance_journal: {balance_journal: 'Документы'},
     balance_structure_index: {balance_structure_index: 'Статьи баланса', balance_accounts: 'Счета учёта'},
     balance_periods: {balance_periods: 'Периоды'},

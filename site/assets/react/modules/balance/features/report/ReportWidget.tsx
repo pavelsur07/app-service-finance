@@ -9,7 +9,7 @@ import { LoadState } from '@/react/shared/ui/LoadState';
 import { TableSkeleton } from '@/react/shared/ui/Skeleton';
 import type { Report, ReportPageProps, ReportUrl } from './report.types';
 import { sections, toNodes, withoutZero } from './reportTree';
-import { NO_COMPARE, readUrl, reportTabs, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
+import { movementsTab, NO_COMPARE, readUrl, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
 import { ReportView } from './ReportView';
 
 export interface ReportWidgetProps extends ReportPageProps {
@@ -32,14 +32,11 @@ export function ReportWidget({ companyId, slots }: ReportWidgetProps): JSX.Eleme
         if (current) {
             current.search = toSearch(url);
         }
-        const tabs = report !== null && resource.dataUrl === reportUrl(url)
-            ? reportTabs(report.date, report.compare?.date ?? NO_COMPARE)
-            : reportTabs(url.date, url.compare);
-        for (const page of ['statement', 'compare'] as const) {
-            const link = document.querySelector<HTMLAnchorElement>(`[data-balance-nav] a[href*="/balance/${page}"]`);
-            if (link) {
-                link.search = tabs?.[page] ?? '';
-            }
+        const movements = document.querySelector<HTMLAnchorElement>('[data-balance-nav] a[href*="/balance/statement"]');
+        if (movements) {
+            movements.search = (report !== null && resource.dataUrl === reportUrl(url)
+                ? movementsTab(report.date, report.compare?.date ?? NO_COMPARE)
+                : movementsTab(url.date, url.compare)) ?? '';
         }
     }, [report, resource.dataUrl, url]);
     const all = useMemo(() => toNodes(report?.rows ?? []), [report]);

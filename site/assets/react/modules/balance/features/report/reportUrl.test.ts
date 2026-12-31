@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articleUrl, readUrl, reportTabs, reportUrl, ROUTES, toSearch, withDate } from './reportUrl';
+import { articleUrl, movementsTab, readUrl, reportUrl, toSearch, withDate } from './reportUrl';
 
 describe('адрес отчёта', () => {
     it('читает прежний параметр date и новые', () => {
@@ -23,17 +23,12 @@ describe('адрес отчёта', () => {
         expect(withDate({ ...url, compare: 'none' }, '2026-01-01').compare).toBe('none');
     });
 
-    it('вкладки используют остаток на конец дня и движения со следующего дня', () => {
-        expect(reportTabs('', '')).toBeNull();
-        expect(reportTabs('2026-12-15', '2026-12-15')).toBeNull();
-        expect(reportTabs('2026-12-15', '2026-09-30')).toEqual({
-            statement: '?from=2026-10-01&to=2026-12-15',
-            compare: '?from=2026-09-30&to=2026-12-15',
-        });
-        expect(reportTabs('2026-01-10', 'none')).toEqual({
-            statement: '?from=2026-01-01&to=2026-01-10',
-            compare: '?from=2025-12-31&to=2026-01-10',
-        });
+    it('вкладка «Движения» — со дня после даты сравнения', () => {
+        expect(movementsTab('', '')).toBeNull();
+        expect(movementsTab('2026-12-15', '2026-12-15')).toBeNull();
+        expect(movementsTab('2026-12-15', '2026-02-30')).toBeNull();
+        expect(movementsTab('2026-12-15', '2026-09-30')).toBe('?from=2026-10-01&to=2026-12-15');
+        expect(movementsTab('2026-01-10', 'none')).toBe('?from=2026-01-01&to=2026-01-10');
     });
 
     it('карточка статьи — за период отчёта', () => {
@@ -42,6 +37,4 @@ describe('адрес отчёта', () => {
         expect(articleUrl('a', { date: '2026-12-31', compare: { ...compare, date: '2026-09-30' } })).toBe('/balance/articles/a/card?from=2026-10-01&to=2026-12-31');
         expect(articleUrl('a', { date: '2026-12-15', compare: null })).toBe('/balance/articles/a/card?from=2026-12-01&to=2026-12-15');
     });
-
-    it('черновики — по дату отчёта', () => expect(ROUTES.drafts('2026-12-31')).toBe('/balance/journal?status=draft&to=2026-12-31'));
 });

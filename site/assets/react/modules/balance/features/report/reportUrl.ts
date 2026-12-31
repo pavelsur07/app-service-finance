@@ -1,4 +1,6 @@
-import { isDate, monthStart, nextDay, previousDay } from '../common/dates';
+import { isDate, monthStart, nextDay } from '../common/dates';
+import { cardUrl } from '../common/periods';
+import { query } from '../common/query';
 import type { Report, ReportUrl } from './report.types';
 
 export const NO_COMPARE = 'none';
@@ -9,12 +11,6 @@ export function readUrl(search: string): ReportUrl {
 
     return { date: params.get('date') ?? '', compare: params.get('compare') ?? '', hideZero: params.get('zero') === 'hide' };
 }
-
-const query = (entries: Readonly<Record<string, string>>): string => {
-    const text = new URLSearchParams(Object.entries(entries).filter(([, value]) => value !== '')).toString();
-
-    return text === '' ? '' : `?${text}`;
-};
 
 export const toSearch = ({ date, compare, hideZero }: ReportUrl): string => query({ date, compare, zero: hideZero ? 'hide' : '' });
 
@@ -30,24 +26,18 @@ export const ROUTES = {
     opening: '/balance/documents/new',
     cash: (date: string): string => `/balance/cash${query({ through: date })}`,
     sync: (date: string): string => `/balance/sync${query({ date })}`,
-    drafts: (date: string): string => `/balance/journal${query({ status: 'draft', to: date })}`,
 };
 
 /** Карточка статьи за период отчёта: со дня после даты сравнения, без неё — с начала месяца. */
 export const articleUrl = (id: string, report: Pick<Report, 'date' | 'compare'>): string =>
-    `/balance/articles/${encodeURIComponent(id)}/card${query({ from: report.compare === null ? monthStart(report.date) : nextDay(report.compare.date), to: report.date })}`;
+    cardUrl('articles', id, { from: report.compare === null ? monthStart(report.date) : nextDay(report.compare.date), to: report.date });
 
-export function reportTabs(date: string, compare: string): { statement: string; compare: string } | null {
+/** Параметры вкладки «Движения»: со дня после даты сравнения, без неё — с начала месяца. null — дат ещё нет. */
+export function movementsTab(date: string, compare: string): string | null {
     if (!isDate(date)) {
         return null;
     }
-    const before = compare === '' || compare === NO_COMPARE ? previousDay(monthStart(date)) : compare;
-    if (!isDate(before) || before >= date) {
-        return null;
-    }
+    const from = compare === '' || compare === NO_COMPARE ? monthStart(date) : isDate(compare) ? nextDay(compare) : '';
 
-    return {
-        statement: query({ from: nextDay(before), to: date }),
-        compare: query({ from: before, to: date }),
-    };
+    return from === '' || from > date ? null : query({ from, to: date });
 }

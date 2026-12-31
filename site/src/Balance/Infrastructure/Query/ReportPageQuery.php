@@ -12,13 +12,12 @@ use App\Balance\Domain\Policy\LedgerAmount;
 use App\Balance\Domain\Policy\ReportCompareDate;
 use App\Balance\DTO\BalanceRowView;
 use App\Balance\ReadModel\BalanceReport;
-use Doctrine\DBAL\Connection;
 use Symfony\Component\Intl\Currencies;
 
 /** Экран «Баланс»: отчёт на дату, дата сравнения и неучтённые черновики — одним снимком БД. */
 final readonly class ReportPageQuery
 {
-    public function __construct(private LedgerQuery $ledger, private BalanceReportQuery $reports, private Connection $db)
+    public function __construct(private LedgerQuery $ledger, private BalanceReportQuery $reports)
     {
     }
 
@@ -43,7 +42,7 @@ final readonly class ReportPageQuery
                 $report,
                 $compareDate,
                 null === $compareDate ? null : $this->reports->buildForCompanyAndDate($companyId, LedgerAmount::date($compareDate)),
-                (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date<=?", [$companyId, $date]),
+                $this->ledger->draftsThrough($companyId, $date),
                 // В том же снимке: иначе проводка между чтениями дала бы «обработано» при прежних остатках.
                 $report->isInitialized() && $permissions['manage'] ? $sync() : null,
             ];

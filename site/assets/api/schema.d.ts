@@ -782,6 +782,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/accounts/{id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка счёта или статьи: остатки, обороты и движения за период */
+        get: operations["get_api_balance_account_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/articles/{id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка счёта или статьи: остатки, обороты и движения за период */
+        get: operations["get_api_balance_article_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/cash/preset/apply": {
         parameters: {
             query?: never;
@@ -1017,6 +1051,23 @@ export interface paths {
         put?: never;
         /** Провести сторно документа баланса */
         post: operations["post_api_balance_documents_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Остатки и обороты счетов за период */
+        get: operations["get_api_balance_movements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6641,6 +6692,69 @@ export interface components {
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
         };
+        BalanceTurnover: {
+            opening: string;
+            increase: string;
+            decrease: string;
+            closing: string;
+        };
+        BalanceCardAccount: {
+            id: string;
+            name: string;
+            archived: boolean;
+            amounts: components["schemas"]["BalanceTurnover"];
+        };
+        BalanceJournalLink: {
+            id: string;
+            number: string;
+        };
+        BalanceCardMove: {
+            id: string;
+            documentId: string;
+            number: string;
+            /** @enum {string} */
+            kind: "operation" | "correction" | "reversal";
+            /** Format: date */
+            date: string;
+            reason: string;
+            original: components["schemas"]["BalanceJournalLink"] | null;
+            fromCash: boolean;
+            account: string;
+            counterparts: string[];
+            moreCounterparts: number;
+            change: string;
+            balance: string;
+        };
+        BalanceCardView: {
+            /** Format: date */
+            today: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: date */
+            effectiveFrom: string | null;
+            currency: string | null;
+            digits: number;
+            initialized: boolean;
+            /** Format: date */
+            startDate: string | null;
+            started: boolean;
+            canManage: boolean;
+            amounts: components["schemas"]["BalanceTurnover"];
+            accounts: components["schemas"]["BalanceCardAccount"][];
+            moves: number;
+            counts: {
+                all: number;
+                increase: number;
+                decrease: number;
+            };
+            total: number;
+            found: string;
+            page: number;
+            perPage: number;
+            rows: components["schemas"]["BalanceCardMove"][];
+        };
         BalanceCashRevision: {
             revision: number;
         };
@@ -6859,10 +6973,6 @@ export interface components {
         BalanceCashTransferred: {
             queued: number;
         };
-        BalanceJournalLink: {
-            id: string;
-            number: string;
-        };
         BalanceJournalAccount: {
             name: string;
             /** @enum {string} */
@@ -6909,6 +7019,40 @@ export interface components {
             /** @enum {string} */
             status: "draft" | "posted";
             error: string | null;
+        };
+        BalanceMovementsRow: {
+            id: string;
+            /** @enum {string} */
+            kind: "group" | "account";
+            parentId: string | null;
+            name: string;
+            /** @enum {string} */
+            type: "asset" | "passive";
+            articleName: string | null;
+            archived: boolean;
+            amounts: components["schemas"]["BalanceTurnover"];
+        };
+        BalanceMovementsView: {
+            /** Format: date */
+            today: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: date */
+            effectiveFrom: string | null;
+            currency: string | null;
+            digits: number;
+            initialized: boolean;
+            /** Format: date */
+            startDate: string | null;
+            started: boolean;
+            canManage: boolean;
+            asset: components["schemas"]["BalanceTurnover"];
+            passive: components["schemas"]["BalanceTurnover"];
+            difference: string;
+            drafts: number;
+            rows: components["schemas"]["BalanceMovementsRow"][];
         };
         BalanceReportCompare: {
             /** Format: date */
@@ -12717,6 +12861,100 @@ export interface operations {
             };
         };
     };
+    get_api_balance_account_card: {
+        parameters: {
+            query?: {
+                /** @description По умолчанию начало текущего месяца по Москве */
+                from?: string;
+                /** @description По умолчанию сегодня по Москве */
+                to?: string;
+                /** @description Номер («45», «№ 45»), часть основания или название счёта другой стороны */
+                search?: string;
+                direction?: "increase" | "decrease";
+                /** @description Счёт статьи; у карточки счёта не применяется */
+                account_id?: string;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCardView"];
+                };
+            };
+            /** @description Счёта или статьи нет в компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — неверный период или фильтр */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_article_card: {
+        parameters: {
+            query?: {
+                /** @description По умолчанию начало текущего месяца по Москве */
+                from?: string;
+                /** @description По умолчанию сегодня по Москве */
+                to?: string;
+                /** @description Номер («45», «№ 45»), часть основания или название счёта другой стороны */
+                search?: string;
+                direction?: "increase" | "decrease";
+                /** @description Счёт статьи; у карточки счёта не применяется */
+                account_id?: string;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCardView"];
+                };
+            };
+            /** @description Счёта или статьи нет в компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — неверный период или фильтр */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_balance_cash_preset_apply: {
         parameters: {
             query?: never;
@@ -13453,6 +13691,38 @@ export interface operations {
                 content?: never;
             };
             /** @description balance_validation_failed — ошибки полей в fields или причина отказа в message */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_movements: {
+        parameters: {
+            query?: {
+                /** @description По умолчанию начало текущего месяца по Москве */
+                from?: string;
+                /** @description По умолчанию сегодня по Москве */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Движения */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceMovementsView"];
+                };
+            };
+            /** @description balance_validation_failed — неверная дата или начало позже окончания */
             422: {
                 headers: {
                     [name: string]: unknown;

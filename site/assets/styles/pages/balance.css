@@ -3,12 +3,9 @@
 .vf-balance .vf-page-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .vf-balance .card-header-tabs { flex-wrap: nowrap; }
 @media (max-width: 767.98px) {
-  /* В настройках остаются две вкладки и «Ещё», в отчётах видны все три. */
+  /* В настройках остаются две вкладки и «Ещё», в отчётах видны обе. */
   .vf-balance .card-header-tabs .nav-link { padding-inline: var(--vf-space-2); }
   .vf-balance .vf-card > .card-header { padding-inline: var(--vf-space-2); }
   .vf-balance .card-header-tabs { gap: 0; }
 }
-.vf-balance .balance-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--vf-space-4); }
-.vf-balance .balance-kpis > .card { min-width: 0; }
-.vf-balance [data-balance-value] { overflow-wrap: anywhere; }
 .vf-balance .table-responsive { max-width: 100%; overflow-x: auto; }
