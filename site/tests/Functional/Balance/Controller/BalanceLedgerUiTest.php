@@ -893,7 +893,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
      * Сохранение документа тем же запросом, что шлёт экран.
      *
      * @param list<array{string, string, string}> $lines [счёт, направление, сумма]
-     * @param array<string, mixed>                $over
+     * @param array<string, mixed> $over
      *
      * @return array<string, mixed>
      */

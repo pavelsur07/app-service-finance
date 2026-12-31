@@ -266,7 +266,7 @@ final class BalanceDocumentsApiTest extends WebTestCaseBase
 
     /**
      * @param list<array{string, string, string}> $lines
-     * @param array<string, mixed>                $over
+     * @param array<string, mixed> $over
      *
      * @return array<string, mixed>
      */

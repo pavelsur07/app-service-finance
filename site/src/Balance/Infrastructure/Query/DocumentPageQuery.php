@@ -15,8 +15,8 @@ final readonly class DocumentPageQuery
     }
 
     /**
-     * @param array<string, mixed>      $book
-     * @param array<string, bool>       $permissions
+     * @param array<string, mixed> $book
+     * @param array<string, bool> $permissions
      * @param array<string, mixed>|null $document
      *
      * @return array<string, mixed>
@@ -54,7 +54,7 @@ final readonly class DocumentPageQuery
 
     /**
      * @param array<string, mixed> $document
-     * @param array<string, bool>  $permissions
+     * @param array<string, bool> $permissions
      *
      * @return array<string, mixed>
      */

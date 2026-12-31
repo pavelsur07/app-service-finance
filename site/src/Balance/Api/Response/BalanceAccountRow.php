@@ -8,9 +8,9 @@ namespace App\Balance\Api\Response;
 final readonly class BalanceAccountRow
 {
     /**
-     * @param string $balance     остаток в минимальных единицах валюты книги
-     * @param bool   $hasPostings есть проведённые движения: статья и правило минуса закреплены
-     * @param bool   $deletable   ни один документ, включая черновики, на счёт не ссылался
+     * @param string $balance остаток в минимальных единицах валюты книги
+     * @param bool $hasPostings есть проведённые движения: статья и правило минуса закреплены
+     * @param bool $deletable ни один документ, включая черновики, на счёт не ссылался
      */
     public function __construct(
         public string $id,

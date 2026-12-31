@@ -11,11 +11,11 @@ use OpenApi\Attributes as OA;
 final readonly class BalanceAccountList
 {
     /**
-     * @param string                             $today       дата остатков по Москве
-     * @param int                                $digits      знаков после запятой у валюты
+     * @param string $today дата остатков по Москве
+     * @param int $digits знаков после запятой у валюты
      * @param array{manage: bool, prepare: bool} $permissions
-     * @param list<BalanceArticleRow>            $articles    в порядке «Статей баланса»
-     * @param list<BalanceAccountRow>            $accounts
+     * @param list<BalanceArticleRow> $articles в порядке «Статей баланса»
+     * @param list<BalanceAccountRow> $accounts
      */
     public function __construct(
         #[OA\Property(type: 'string', format: 'date')]
