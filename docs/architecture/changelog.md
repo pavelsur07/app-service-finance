@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.484 | 2026-12-31 | Balance, Cash, MoySklad — пакет статусов, история обработки и повтор ошибок через фасады. |
 | 2.483 | 2026-12-31 | Balance — JSON API счетов учёта и документов `/api/balance/{accounts,documents}*`, оба экрана на React. Правила `BalanceStructureService` и `BalanceLedgerService` прежние. |
 | 2.482 | 2026-12-31 | Company — справочник контрагентов (список, форма, нормализация) на React (остров `counterparties`) и JSON API `/api/counterparties/*`; создание идемпотентно по `id`. Удалены HTML POST раздела, `CounterpartyController`, `CounterpartyType`, `CounterpartyListQuery` и Twig-страницы `counterparty/*`. |
 | 2.481 | 2026-12-31 | Balance — в редакторе «Сохранить и провести» передаёт текущие поля. При ошибке проведения черновик сохраняется, остатки не меняются. Повтор той же версии и данных не дублирует запись. |

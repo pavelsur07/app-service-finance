@@ -53,10 +53,18 @@ final readonly class ProcessCashPostingAction
                         // Расход мог опередить поступление на другом воркере.
                         $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND due IS NULL AND failure LIKE ?', [$companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
                     }
-                    $this->db->update('balance_cash_sources', $result, $where);
+                    $document = $result['document_id'] ?? (null === $fingerprint ? null : $state['document_id']);
+                    $outcome = $result['failure'] ?? (null === $document ? 'Исключено' : 'Проведено');
                 } catch (BalanceLedgerException $e) {
-                    $this->db->update('balance_cash_sources', ['due' => null, 'failure' => $e->getMessage()], $where);
+                    $result = ['due' => null, 'failure' => $e->getMessage()];
+                    $document = null;
+                    $outcome = $e->getMessage();
                 }
+                $this->db->update('balance_cash_sources', $result, $where);
+                $this->db->executeStatement(<<<'SQL'
+                    INSERT INTO balance_audit_events(id,company_id,object_type,object_id,action,author_id,changes,created_at)
+                    VALUES (?,?,'cash_sync',?,'processed',?,?::jsonb,clock_timestamp() AT TIME ZONE 'Europe/Moscow')
+                    SQL, [Uuid::uuid7()->toString(), $companyId, $sourceId, $owner, json_encode(['result' => $outcome, 'document' => $document], \JSON_THROW_ON_ERROR)]);
             });
         } catch (AccessDeniedException) {
             $this->db->executeStatement(<<<'SQL'

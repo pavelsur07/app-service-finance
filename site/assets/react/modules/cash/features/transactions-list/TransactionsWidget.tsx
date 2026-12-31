@@ -13,6 +13,7 @@ import { TransactionsView } from './TransactionsView';
 import type { RowAction } from './TransactionsView';
 import { cashApi } from './transactions.api';
 import type { Notice, Target, TransactionRow, TransactionsPageProps } from './transactions.types';
+import { useBalanceStatuses } from './useBalanceStatuses';
 import { useTransactions } from './useTransactions';
 
 type Dialog =
@@ -27,6 +28,7 @@ const errorText = (e: unknown, fallback: string): string => (e instanceof ApiErr
 /** Остров «Операции ДДС»: состояние в адресе, действия через `/api/cash/*`, после изменения — перечитать страницу. */
 export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     const list = useTransactions();
+    const { balance, unavailable } = useBalanceStatuses(list.data);
     const api = useMemo(() => cashApi(props.csrfToken), [props.csrfToken]);
     const rootRef = useRef<HTMLDivElement>(null);
     const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -137,6 +139,8 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     return (
         <div ref={rootRef}>
             <TransactionsView
+                balance={balance}
+                balanceUnavailable={unavailable}
                 canWrite={props.canWrite}
                 reviewOverdueLabel={props.reviewOverdueLabel}
                 notice={notice}

@@ -15,12 +15,20 @@ final class LedgerQuery
     {
     }
 
+    public function cashEnabled(string $companyId): bool
+    {
+        return (bool) $this->db->fetchOne("SELECT cash_settings->>'owner' IS NOT NULL FROM balance_books WHERE company_id=?", [$companyId]);
+    }
+
     /** @param list<string> $ids
      * @return array<string,array<string,mixed>>
      */
-    public function cashStates(string $companyId, array $ids): array
+    public function cashStates(string $companyId, array $ids, bool $withTiming = false): array
     {
-        return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+        // Не включать изменчивые данные аренды в контрольную сумму предпросмотра ДДС.
+        $timing = $withTiming ? "s.due>clock_timestamp() + interval '2 seconds' AS leased,s.due<CURRENT_TIMESTAMP - interval '5 minutes' AS late," : '';
+
+        return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,'.$timing.'s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
     }
 
     /** @return array<string, mixed>|null */

@@ -48,6 +48,21 @@ final readonly class BalanceSourcesQuery
         return $result;
     }
 
+    /** @param list<string> $ids
+     * @return array<string,\App\Cash\Application\DTO\BalanceSourceSummary> платёж или исходная сторона перевода
+     */
+    public function balanceSourceSummaries(string $companyId, array $ids): array
+    {
+        $rows = $this->connection->fetchAllAssociativeIndexed(<<<'SQL'
+            SELECT i.id, t.occurred_at::date AS date,CASE WHEN t.deleted_at IS NULL THEN t.id END AS transaction_id,t.amount::text,t.currency
+            FROM jsonb_array_elements_text(?::jsonb) i(id)
+            LEFT JOIN cash_transfer tr ON tr.company_id=? AND tr.id=i.id::uuid
+            JOIN cash_transaction t ON t.company_id=? AND t.id=COALESCE(tr.source_transaction_id,i.id::uuid)
+            SQL, [json_encode($ids, \JSON_THROW_ON_ERROR), $companyId, $companyId]);
+
+        return array_map(static fn (array $row) => new \App\Cash\Application\DTO\BalanceSourceSummary($row['date'], $row['transaction_id'], $row['amount'], $row['currency']), $rows);
+    }
+
     /** @return list<BalanceSource> */
     public function fetch(string $companyId, string $from, string $to, ?string $sourceId, ?int $limit, int $offset): array
     {

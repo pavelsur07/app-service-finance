@@ -1,0 +1,53 @@
+{% extends 'balance/layout.html.twig' %}
+{% import 'balance/_macros.html.twig' as ui %}
+{% block balance_content %}
+    {% set title = 'Синхронизация' %}
+    <div class="vf-page-head">
+        <div class="vf-page-head__title">
+            {% include 'balance/_path.html.twig' %}
+            <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead">Проверка проводок на {{ ui.date(date) }} по текущим настройкам</p>
+        </div>
+    </div>
+    <section class="card vf-card mb-4">
+        <div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+        <div class="card-body">
+            <form method="get" class="d-flex flex-wrap gap-2 align-items-end">
+                <label>Дата отчёта<input class="form-control" type="date" name="date" value="{{ date }}" required></label>
+                <button class="btn btn-primary">Показать</button>
+                {% if date != today %}<a class="btn btn-outline-secondary" href="{{ path('balance_sync') }}">На сегодня</a>{% endif %}
+                <a class="btn btn-link" href="{{ path('balance_index', {date: date}) }}">Открыть баланс</a>
+            </form>
+            {% if not book %}
+                <a class="btn btn-primary mt-3" href="{{ path('balance_setup') }}">Настроить книгу</a>
+            {% elseif not book.initialized %}
+                <a class="btn btn-primary mt-3" href="{{ path('balance_document_new') }}">Ввести начальные остатки</a>
+            {% endif %}
+        </div>
+    </section>
+    <div data-controller="balance-sync">
+        <p class="text-warning" role="status" data-balance-sync-target="notice" hidden></p>
+        {% include 'balance/_sync_panel.html.twig' %}
+    </div>
+    <section class="card vf-card">
+        <div class="card-body">
+            <h2 class="h3">История обработки</h2>
+            <p class="text-secondary">Последние 20 результатов каждого источника за все даты
+                <a href="{{ path('balance_sync', app.request.query.all) }}">Обновить историю</a>
+            </p>
+            {% for event in history %}
+                <div class="border-top py-2">ДДС · {{ ui.datetime(event.created_at) }} · {{ event.result }}
+                    {% if event.document %}
+                        <a href="{{ path('balance_document', {id: event.document}) }}">Открыть проводку</a>
+                    {% else %}
+                        <a href="{{ path('balance_cash', {source: event.source}) }}">Операция {{ event.source|slice(-8) }}</a>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            {% for run in runs %}
+                <div class="border-top py-2">МойСклад · {{ run.name }} · {{ ui.date(run.date) }} · {{ run.result }} · Попыток — {{ run.attempts }}</div>
+            {% endfor %}
+            {% if not history and not runs %}<p class="mb-0">Пока нет результатов обработки.</p>{% endif %}
+        </div>
+    </section>
+{% endblock %}

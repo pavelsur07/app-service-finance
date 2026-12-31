@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { BalanceStatuses } from './useBalanceStatuses';
 import { TransactionRow } from './TransactionRow';
 import type { TransactionRow as Row } from './transactions.types';
 
@@ -14,9 +15,9 @@ const row: Row = {
 };
 const noop = (): void => undefined;
 
-function render(status: Row['pnl_status'], overrides: Partial<Row> = {}): string {
+function render(status: Row['pnl_status'], overrides: Partial<Row> = {}, balance?: BalanceStatuses): string {
     return renderToStaticMarkup(createElement(TransactionRow, {
-        row: { ...row, pnl_status: status, ...overrides }, tree: [], chooseCategory: noop,
+        balance, row: { ...row, pnl_status: status, ...overrides }, tree: [], chooseCategory: noop,
         allRub: true, selected: false, canWrite: false, search: '', busy: false,
         onSelect: noop, onAccept: noop, onDismiss: noop, onAutoRule: noop, onCreateFrom: noop, onDelete: noop,
     }));
@@ -60,4 +61,12 @@ it.each([
     expect(html).toContain(label);
     expect(html).toContain(result);
     expect(html).toContain('href="/finance/cash-transactions/operation#refunds"');
+});
+
+it('показывает статус обеих сторон перевода по его общему идентификатору', () => {
+    const html = render('done', { transfer_id: 'pair' }, {
+        pair: { status: 'posted', label: 'Проведено', url: '/balance/documents/doc', detail: null },
+    });
+    expect(html).toContain('Проведено');
+    expect(html).toContain('href="/balance/documents/doc"');
 });

@@ -152,6 +152,9 @@
                     <a class="dropdown-item {{ current_route == 'balance_statement' ? 'active' : '' }}" href="{{ path('balance_statement') }}">Движения</a>
                     <a class="dropdown-item {{ current_route == 'balance_compare' ? 'active' : '' }}" href="{{ path('balance_compare') }}">Сравнение</a>
                     <a class="dropdown-item {{ (balanceSection|default(null) == 'balance_periods' or current_route == 'balance_periods') ? 'active' : '' }}" href="{{ path('balance_periods') }}">Периоды</a>
+                    {% if (balanceSection is defined and permissions.manage|default(false)) or (active_company and active_company.user.id == app.user.id and is_granted('module.finance.write')) %}
+                        <a class="dropdown-item {{ current_route == 'balance_sync' ? 'active' : '' }}" href="{{ path('balance_sync') }}">Синхронизация</a>
+                    {% endif %}
                 </div>
             </li>
             {% endif %}

@@ -117,6 +117,14 @@ final readonly class CashFacade
         return $this->balanceSources->categories($companyId);
     }
 
+    /** @param list<string> $ids
+     * @return array<string,\App\Cash\Application\DTO\BalanceSourceSummary> платёж или исходная сторона перевода
+     */
+    public function balanceSourceSummaries(string $companyId, array $ids): array
+    {
+        return $this->balanceSources->balanceSourceSummaries($companyId, $ids);
+    }
+
     /** @return list<BalanceSource> */
     public function balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array
     {

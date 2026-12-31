@@ -1,0 +1,15 @@
+{% set warning = summary.pending or summary.issues or summary.oldSnapshots %}
+<div class="alert alert-{{ warning ? 'warning' : (summary.connected ? 'success' : 'secondary') }} d-block" data-sync-report>
+    {% if not summary.connected %}
+        Автоматические проводки не подключены.
+    {% elseif warning %}
+        <strong>Баланс может быть неполным.</strong>
+        {% if summary.pending %}В обработке — {{ summary.pending }}.{% endif %}
+        {% if summary.issues %}Требуют внимания — {{ summary.issues }}.{% endif %}
+        {% if summary.oldSnapshots %}Есть остатки складов за более раннюю дату.{% endif %}
+    {% else %}
+        В подключённых источниках нет ожидающих заданий и ошибок.
+    {% endif %}
+    <a class="alert-link" href="{{ path('balance_sync', {date: date}) }}">{{ warning ? 'Посмотреть проблемы' : 'Синхронизация' }}</a>
+    <div class="small mt-1">Проверка очереди в {{ summary.checked }} МСК. Операции до подключения ДДС проверяйте через сверку.</div>
+</div>

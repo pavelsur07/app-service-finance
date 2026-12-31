@@ -26,6 +26,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 final class CashPostingSettingsTest extends IntegrationTestCase
 {
+    private BalanceAccess $rights;
     private Company $company;
     private string $id;
     private string $actor;
@@ -46,7 +47,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $this->id = (string) $this->company->getId();
         $this->actor = (string) $user->getId();
         $this->cash = self::getContainer()->get(CashFacade::class);
-        $access = $this->access($user);
+        $access = $this->rights = $this->access($user);
         $balance = self::getContainer()->get(BalanceFacade::class);
         $this->ledger = new BalanceLedgerService($this->connection, $access);
         $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
@@ -278,7 +279,20 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $id = (string) $tx->getId();
         $row = fn () => $this->connection->fetchAssociative('SELECT * FROM balance_cash_sources WHERE company_id=? AND source_id=?', [$this->id, $id]) ?: throw new \LogicException('Отсутствует задание ДДС.');
         self::assertNotNull($row()['due']);
+        $sync = new \App\Balance\Application\BalanceSync($this->connection, new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection), $this->cash, $this->rights);
+        self::assertSame(1, $sync->cash($this->id, '2024-12-31')['counts']['queued']);
+        self::assertSame([], $sync->cash($this->id, '2024-01-01')['items']);
         $processor = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $processor($this->id, $id);
+        self::assertNotNull($row()['failure']);
+        self::assertSame('setup', $sync->cash($this->id, '2024-12-31')['items'][0]->status);
+        self::assertCount(1, $sync->history($this->id));
+        $eventId = (string) $this->connection->fetchOne("SELECT id FROM balance_audit_events WHERE company_id=? AND object_type='cash_sync'", [$this->id]);
+        self::assertSame('7', $eventId[14]);
+        self::assertSame([], $sync->history($this->actor));
+        self::assertSame(0, $sync->retry($this->id, $this->actor, $this->actor));
+        self::assertSame(1, $sync->retry($this->id, $this->actor, $id));
+        self::assertSame(0, $sync->retry($this->id, $this->actor, null));
         $processor($this->id, $id);
         self::assertNotNull($row()['failure']);
         $source = $this->cash->balanceSources($this->id, '2024-01-01', '2024-12-31', $id)[0];
@@ -289,6 +303,8 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $processor($this->id, $id);
         $first = $row()['document_id'];
         self::assertNotNull($first);
+        self::assertSame(1, $sync->cash($this->id, '2024-12-31')['counts']['posted']);
+        self::assertSame(0, $sync->cash($this->id, '2024-01-01')['counts']['posted']);
         $processor($this->id, $id);
         self::assertSame($first, $row()['document_id']);
         $this->connection->beginTransaction();

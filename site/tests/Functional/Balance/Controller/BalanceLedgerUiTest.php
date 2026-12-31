@@ -25,6 +25,75 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testSyncPageShowsProblemsOnTheRightDateAndRetries(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $client->request('GET', '/balance/sync');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'Настроить книгу');
+        self::assertSelectorTextSame('#navbar-balance .active', 'Синхронизация');
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($id);
+        $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100.00'], [$passive, 'increase', '100.00']]);
+        $client->request('GET', '/balance/cash');
+        $client->submitForm('Включить от моего имени');
+        self::assertResponseRedirects();
+        $company = $this->em()->getRepository(Company::class)->findOneBy(['id' => $id]);
+        self::assertNotNull($company);
+        $tx = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->withOccurredAt(new \DateTimeImmutable('2026-08-03'))->build();
+        $this->em()->persist($tx->getMoneyAccount());
+        $this->em()->persist($tx);
+        $this->em()->flush();
+        $process = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
+        $process($id, (string) $tx->getId());
+        $client->request('GET', '/balance/?date=2026-08-02');
+        self::assertSelectorTextNotContains('[data-sync-report]', 'может быть неполным');
+        $client->request('GET', '/balance/?date=2026-08-03');
+        self::assertSelectorTextContains('[data-sync-report]', 'может быть неполным');
+        $client->request('GET', '/balance/sync?status=setup');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-sync-issues]', 'Нет связи');
+        self::assertSelectorExists('[data-sync-issues] a[href="/balance/cash?source='.$tx->getId().'"]');
+        self::assertSelectorExists('[data-sync-issues] a[href="/finance/cash-transactions/'.$tx->getId().'"]');
+        $client->submitForm('Повторить обработку');
+        self::assertResponseRedirects('/balance/sync');
+        $client->followRedirect();
+        self::assertSelectorTextContains('[data-sync-issues]', 'В очереди');
+        $client->request('GET', '/balance/sync?panel=1');
+        self::assertResponseFormatSame('json');
+        $panel = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('В очереди', $panel['html']);
+        self::assertStringNotContainsString('История обработки', $panel['html']);
+    }
+
+    public function testSyncStatusesAreScopedAndRetryIsProtected(): void
+    {
+        $client = static::createClient();
+        $id = $this->loginOwner($client);
+        $this->configure($client);
+        $source = Uuid::uuid7()->toString();
+        $url = '/balance/sync/status?ids='.$source.','.$source;
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('off', $data['items'][$source]['status']);
+        $db = $this->em()->getConnection();
+        $db->executeStatement("UPDATE balance_books SET cash_settings=jsonb_build_object('owner', ?::text) WHERE company_id=?", [$source, $id]);
+        $db->insert('balance_cash_sources', ['company_id' => $id, 'source_id' => $source, 'failure' => 'Нет связи с денежным счетом.']);
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertCount(1, $data['items']);
+        self::assertSame('setup', $data['items'][$source]['status']);
+        self::assertSame('/balance/cash?source='.$source, $data['items'][$source]['url']);
+        $client->request('GET', '/balance/sync/status?ids=bad');
+        self::assertResponseStatusCodeSame(400);
+        $client->request('POST', '/balance/sync', ['retry' => 'cash', 'id' => $source]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->em()->getConnection()->fetchOne('SELECT due FROM balance_cash_sources WHERE company_id=?', [$id]));
+    }
+
     public function testNegativeOpeningRollsBackPostingButKeepsDraft(): void
     {
         $client = static::createClient();
@@ -258,6 +327,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->getCookieJar()->set(new \Symfony\Component\BrowserKit\Cookie('ui_mode', 'app'));
         foreach ([
             '/balance/' => 'Баланс',
+            '/balance/sync' => 'Синхронизация',
             '/balance/accounts' => 'Счета',
             '/balance/accounts/'.$asset.'/card' => 'Счета',
             '/balance/accounts/'.$asset.'/target' => 'Счета',
@@ -719,7 +789,10 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client->request('GET', '/balance/journal');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/setup"]');
         self::assertSelectorNotExists('[data-balance-nav] a[href="/balance/access"]');
-        foreach (['/balance/documents/new', $location.'/reverse'] as $path) {
+        $client->request('GET', '/balance/sync/status?ids='.$companyId);
+        self::assertResponseIsSuccessful();
+        self::assertSame([], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['items']);
+        foreach (['/balance/sync', '/balance/documents/new', $location.'/reverse'] as $path) {
             $client->request('GET', $path);
             self::assertResponseStatusCodeSame(403, $path);
         }
@@ -773,9 +846,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
 
         $crawler = $client->request('GET', '/balance/accounts');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
-        // Девять разделов владельца: пять вкладок видны, остальные — в «Ещё».
+        // Десять разделов владельца: пять вкладок видны, остальные — в «Ещё».
         self::assertCount(5, $crawler->filter('[data-balance-nav] .nav-link:not(.dropdown-toggle)'));
-        self::assertSame(['Сравнение', 'Периоды', 'Настройка', 'Права'], $crawler->filter('[data-balance-nav] .dropdown-menu a:not(.d-md-none)')->each(static fn ($a): string => trim($a->text())));
+        self::assertSame(['Сравнение', 'Периоды', 'Синхронизация', 'Настройка', 'Права'], $crawler->filter('[data-balance-nav] .dropdown-menu a:not(.d-md-none)')->each(static fn ($a): string => trim($a->text())));
 
         $client->request('GET', '/balance/accounts/'.$asset.'/card?from=2026-08-01&to=2026-08-31');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
@@ -853,7 +926,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $sections = [
             'Баланс' => '/balance/', 'Статьи' => '/balance/structure/', 'Счета' => '/balance/accounts', 'Документы' => '/balance/journal',
             'Движения' => '/balance/statement', 'Сравнение' => '/balance/compare', 'Периоды' => '/balance/periods',
-            'Настройка' => '/balance/setup', 'Права' => '/balance/access',
+            'Синхронизация' => '/balance/sync', 'Настройка' => '/balance/setup', 'Права' => '/balance/access',
         ];
         $expected = [];
         if ('/balance/' !== $path) {

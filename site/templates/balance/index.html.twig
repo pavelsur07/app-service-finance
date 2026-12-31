@@ -21,6 +21,7 @@
         </div>
     </div></form>
     {% if permissions.manage and report.initialized %}
+        {% include 'balance/_sync_report.html.twig' with {summary: sync, date: date} only %}
         <p><a class="btn btn-outline-primary" href="{{ path('balance_cash', {through: date}) }}">Сверить баланс с ДДС</a></p>
     {% endif %}
     {% if not report.initialized %}

@@ -19,8 +19,7 @@ final class ModuleBoundaryRules
     /**
      * Модули, объявившие публичный контракт классом Facade.
      *
-     * Критерий — наличие класса, а не каталога: у MoySklad каталог Facade есть,
-     * но в нём только .gitkeep, поэтому модуль сюда не входит. Модуль без Facade
+     * Критерий — наличие класса в каталоге Facade. Модуль без Facade
      * добавлять нельзя: у нарушения не будет легального способа починки, а гейт,
      * помечающий недостижимое состояние, — дефект (CLAUDE.md, «Health-гейты»).
      */
@@ -42,6 +41,7 @@ final class ModuleBoundaryRules
         'MarketplaceOzon',
         'MarketplaceRawFacts',
         'MarketplaceWb',
+        'MoySklad',
         'Payroll',
         'ServiceGateway',
         'Settlement',

@@ -7,7 +7,10 @@ import { CategoryButton } from './AssignmentControls';
 import { ROUTES } from './transactions.api';
 import type { TransactionRow as Row } from './transactions.types';
 
+import type { BalanceStatuses } from './useBalanceStatuses';
+
 export interface TransactionRowProps {
+    balance?: BalanceStatuses;
     row: Row;
     tree: TreeNode[];
     chooseCategory: (id: string) => void;
@@ -42,7 +45,8 @@ const PNL = {
 } as const;
 
 /** Строка операции: дата/счёт, сумма DS-Money, статьи и подсказка ИИ, контрагент, ОПиУ, меню. */
-export function TransactionRow({ row, tree, chooseCategory, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
+export function TransactionRow({ balance, row, tree, chooseCategory, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
+    const posting = balance?.[row.transfer_id ?? row.id];
     const inflow = row.direction === 'INFLOW';
     const date = formatDateRu(row.occurred_at);
     const transferHref = row.transfer_id === null ? null : ROUTES.transfer(row.transfer_id);
@@ -143,6 +147,12 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
                     <span className="text-secondary" title="ОПиУ недоступна">—</span>
                 )}
             </td>
+            {balance && <td className="text-nowrap">
+                {posting ? <a href={posting.url} title={posting.detail ?? posting.label}
+                    className={posting.status === 'error' ? 'text-danger' : posting.status === 'setup' ? 'text-warning' : posting.status === 'posted' ? 'text-success' : 'text-secondary'}>
+                    {posting.label}
+                </a> : '—'}
+            </td>}
             <td className="text-end">
                 {canWrite && transferHref === null && (
                     <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn btn-ghost-secondary btn-icon vf-ops-icon" ariaLabel="Действия с операцией">

@@ -61,6 +61,7 @@ final class ModuleMixedRouteGateTest extends WebTestCaseBase
         'balance_access' => 'manage',
         'balance_setup' => 'manage',
         'balance_cash' => 'manage',
+        'balance_sync' => 'manage',
         'balance_account_target' => 'prepare',
     ];
 

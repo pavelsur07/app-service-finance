@@ -102,10 +102,61 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
         }
     }
 
+    public function testSyncStopsWaitingAfterWindowOrAttemptsAndRespectsBackoff(): void
+    {
+        $this->enable();
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects(self::never())->method('dispatch');
+        $sync = $this->syncFacade($bus);
+        self::assertSame('error', $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->status);
+        $now = new \DateTimeImmutable('-2 minutes', new \DateTimeZone('UTC'));
+        $date = $now->setTimezone(new \DateTimeZone('Europe/Moscow'))->format('Y-m-d');
+        $this->snapshot(self::SNAPSHOT_2, $now->format('c'), []);
+        $this->connection->insert('moysklad_store_balance_runs', ['company_id' => self::COMPANY, 'connection_id' => self::CONNECTION, 'snapshot_id' => self::SNAPSHOT_2,
+            'valuation_date' => $date, 'status' => 'valued', 'attempts' => 6, 'created_at' => '2025-01-05 21:40:00']);
+        self::assertSame('error', $sync->balanceSync(self::COMPANY, $date)[0]->status);
+        $this->connection->update('moysklad_store_balance_runs', ['status' => 'posting', 'created_at' => $now->format('Y-m-d H:i:s')], ['company_id' => self::COMPANY, 'snapshot_id' => self::SNAPSHOT_2]);
+        self::assertSame('processing', $sync->balanceSync(self::COMPANY, $date)[0]->status);
+        foreach (['rate_limited', 'temporary'] as $error) {
+            $this->connection->update('moysklad_store_balance_runs', ['status' => 'failed', 'attempts' => 1, 'error_reason' => $error], ['company_id' => self::COMPANY, 'snapshot_id' => self::SNAPSHOT_2]);
+            self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT_2));
+        }
+    }
+
+    public function testSyncRetryDispatchesOnlyOnceBeforeProcessing(): void
+    {
+        $this->enable();
+        $now = new \DateTimeImmutable('-2 minutes', new \DateTimeZone('UTC'));
+        $date = $now->setTimezone(new \DateTimeZone('Europe/Moscow'))->format('Y-m-d');
+        $this->snapshot(self::SNAPSHOT_2, $now->format('c'), []);
+        $this->connection->insert('moysklad_store_balance_runs', ['company_id' => self::COMPANY, 'connection_id' => self::CONNECTION, 'snapshot_id' => self::SNAPSHOT_2,
+            'valuation_date' => $date, 'status' => 'partial', 'attempts' => 1, 'created_at' => '2025-01-05 21:40:00']);
+        $bus = $this->createMock(MessageBusInterface::class);
+        $message = new ValueStoreStocksMessage(self::COMPANY, self::CONNECTION, self::SNAPSHOT_2);
+        $bus->expects(self::once())->method('dispatch')->with($message)->willReturn(new Envelope($message));
+        $sync = $this->syncFacade($bus);
+        self::assertTrue($sync->retryBalance(self::COMPANY, self::SNAPSHOT_2));
+        self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT_2));
+    }
+
+    private function syncFacade(MessageBusInterface $bus): \App\MoySklad\Facade\MoySkladFacade
+    {
+        return new \App\MoySklad\Facade\MoySkladFacade(new \App\MoySklad\Infrastructure\Query\StoreBalanceQuery($this->connection), $bus, new \Symfony\Component\Lock\LockFactory(new \Symfony\Component\Lock\Store\InMemoryStore()));
+    }
+
     public function testValuesStoresPostsTargetAndReplayKeepsSameRows(): void
     {
         $this->enable();
         self::assertSame('posted', ($this->action([$this->costs()]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT));
+
+        $sync = $this->syncFacade($this->createMock(MessageBusInterface::class));
+        self::assertSame([], $sync->balanceSync(self::CONNECTION, '2025-01-06'));
+        self::assertNull($sync->balanceSync(self::COMPANY, '2025-01-05')[0]->snapshot);
+        self::assertSame('posted', $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->status);
+        self::assertSame(1, $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->attempts);
+
+        self::assertSame(1, $sync->balanceHistory(self::COMPANY)[0]['attempts']);
+        self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT));
 
         // A: 2 × 154,333333 ₽ = 308,67 ₽ (вариант без себестоимости); B: 1,5 × 154,333333 ₽ = 231,50 ₽.
         self::assertSame([
@@ -206,6 +257,19 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
 
         self::assertSame('skipped', ($this->action([$this->costs()]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT));
         self::assertSame('61733', $this->balance('stock'));
+    }
+
+    public function testMissingCostRequiresNewSnapshotInsteadOfRetry(): void
+    {
+        $this->enable();
+        $now = new \DateTimeImmutable('-2 minutes', new \DateTimeZone('UTC'));
+        $this->snapshot(self::SNAPSHOT_2, $now->format('c'), [[$this->storeA, 'product', $this->product, '4']]);
+        self::assertSame('partial', ($this->action([new MockResponse('{"meta":{"size":0,"limit":1000,"offset":0},"rows":[]}')]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT_2));
+        $sync = $this->syncFacade($this->createMock(MessageBusInterface::class));
+        $row = $sync->balanceSync(self::COMPANY, $now->setTimezone(new \DateTimeZone('Europe/Moscow'))->format('Y-m-d'))[0];
+        self::assertStringContainsString('Нет себестоимости', $row->detail);
+        self::assertFalse($row->retryable);
+        self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT_2));
     }
 
     public function testMissingCostRowBlocksAccountInsteadOfZeroing(): void
