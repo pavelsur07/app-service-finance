@@ -179,58 +179,6 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         });
     }
 
-    /**
-     * Newest accounting date first. Within a date: drafts by descending number,
-     * posted documents by descending posting sequence, then the opening document.
-     * Cards retain ascending posting order for their running balances.
-     *
-     * @param array<string,string> $filters
-     *
-     * @return array<string,mixed>
-     */
-    public function journal(string $companyId, array $filters = [], int $page = 1): array
-    {
-        foreach (['author_id', 'account_id'] as $key) {
-            if (isset($filters[$key]) && '' !== $filters[$key]) {
-                $this->assertId($filters[$key], 422);
-            }
-        }
-        $where = 'o.company_id=:company';
-        $params = ['company' => $companyId];
-        foreach (['status', 'kind', 'author_id'] as $key) {
-            if (!empty($filters[$key])) {
-                $where .= ' AND o.'.$key.'=:'.$key;
-                $params[$key] = $filters[$key];
-            }
-        }
-        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
-            if (!empty($filters[$key])) {
-                self::date($filters[$key]);
-                $where .= ' AND o.operation_date'.$operator.':'.$key;
-                $params[$key] = $filters[$key];
-            }
-        }
-        if (!empty($filters['account_id'])) {
-            $where .= ' AND EXISTS (SELECT 1 FROM balance_operation_lines l WHERE l.company_id=o.company_id AND l.operation_id=o.id AND l.account_id=:account)';
-            $params['account'] = $filters['account_id'];
-        }
-        if (!empty($filters['search'])) {
-            $where .= ' AND (o.number::text=:search OR o.reason ILIKE :term)';
-            $params['search'] = $filters['search'];
-            $params['term'] = '%'.$filters['search'].'%';
-        }
-        $page = max(1, $page);
-
-        return $this->snapshot(function () use ($where, $params, $page): array {
-            $total = (int) $this->db->fetchOne('SELECT COUNT(*) FROM balance_operations o WHERE '.$where, $params);
-            $this->assertPage($page, $total);
-            $offset = ($page - 1) * 50;
-            $items = $this->db->fetchAllAssociative('SELECT o.id,o.number,o.kind,o.operation_date,o.status,o.reason,o.author_id,o.posted_at,o.version,o.original_operation_id, EXISTS(SELECT 1 FROM balance_operations r WHERE r.company_id=o.company_id AND r.original_operation_id=o.id AND r.status=\'posted\') AS is_reversed FROM balance_operations o WHERE '.$where.' ORDER BY o.operation_date DESC,CASE WHEN o.status=\'draft\' THEN 0 WHEN o.kind=\'opening\' THEN 2 ELSE 1 END,o.posting_sequence DESC NULLS LAST,o.number DESC LIMIT 50 OFFSET '.$offset, $params);
-
-            return $this->page($items, $total, $page);
-        });
-    }
-
     /** @return array<string,mixed> */
     public function accountCard(string $companyId, string $accountId, string $from, string $to, int $page = 1, int $perPage = 50): array
     {
@@ -320,10 +268,10 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         return ['items' => $items, 'total' => $total, 'page' => $page, 'per_page' => 50, 'pager' => $pager];
     }
 
-    private function assertId(string $id, int $status = 404): void
+    private function assertId(string $id): void
     {
         if (!Uuid::isValid($id)) {
-            throw new BalanceLedgerException(404 === $status ? 'Объект учета не найден.' : 'Некорректный идентификатор в фильтре.', $status);
+            throw new BalanceLedgerException('Объект учета не найден.', 404);
         }
     }
 
@@ -377,13 +325,15 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
     }
 
     /**
+     * Несколько чтений одним снимком БД: параллельное проведение не даст им разные версии учёта.
+     *
      * @template T
      *
      * @param callable():T $read
      *
      * @return T
      */
-    private function snapshot(callable $read): mixed
+    public function snapshot(callable $read): mixed
     {
         $native = $this->db->getNativeConnection();
         if ($this->db->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {

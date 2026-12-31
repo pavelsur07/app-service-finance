@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.485 | 2026-12-31 | Balance — отчёт «Баланс» и «Документы баланса» на React, чтение `GET /api/balance/{report,documents}`: сравнение с более ранней датой, источник, счета и сумма документа. Удалены `LedgerQuery::journal()`, `_sync_report.html.twig` и макрос `ui.tree`. |
 | 2.484 | 2026-12-31 | Balance, Cash, MoySklad — пакет статусов, история обработки и повтор ошибок через фасады. |
 | 2.483 | 2026-12-31 | Balance — JSON API счетов учёта и документов `/api/balance/{accounts,documents}*`, оба экрана на React. Правила `BalanceStructureService` и `BalanceLedgerService` прежние. |
 | 2.482 | 2026-12-31 | Company — справочник контрагентов (список, форма, нормализация) на React (остров `counterparties`) и JSON API `/api/counterparties/*`; создание идемпотентно по `id`. Удалены HTML POST раздела, `CounterpartyController`, `CounterpartyType`, `CounterpartyListQuery` и Twig-страницы `counterparty/*`. |

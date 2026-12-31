@@ -47,10 +47,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->flush();
         $process = self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class);
         $process($id, (string) $tx->getId());
-        $client->request('GET', '/balance/?date=2026-08-02');
-        self::assertSelectorTextNotContains('[data-sync-report]', 'может быть неполным');
-        $client->request('GET', '/balance/?date=2026-08-03');
-        self::assertSelectorTextContains('[data-sync-report]', 'может быть неполным');
+        $problems = fn (string $date): int => array_sum(array_intersect_key($this->api($client, '/api/balance/report?date='.$date)['sync'], ['pending' => 0, 'issues' => 0, 'oldSnapshots' => 0]));
+        self::assertSame(0, $problems('2026-08-02'));
+        self::assertSame(1, $problems('2026-08-03'));
         $client->request('GET', '/balance/sync?status=setup');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-sync-issues]', 'Нет связи');
@@ -386,11 +385,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
     public function testDateFiltersKeepTheirPurpose(): void
     {
         $client = static::createClient();
-        $this->loginOwner($client);
+        $companyId = $this->loginOwner($client);
         $client->request('GET', '/balance/?date=2026-08-15');
-        self::assertInputValueSame('date', '2026-08-15');
-        self::assertSelectorNotExists('input[name="from"]');
+        self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('[data-period-presets]');
+        self::assertSame('2026-08-15', $this->api($client, '/api/balance/report?date=2026-08-15')['date']);
+        $client->request('GET', '/balance/?date=2026-02-30');
+        self::assertResponseStatusCodeSame(422);
         $client->request('GET', '/balance/compare?from=2026-08-15&to=2026-08-01');
         self::assertResponseIsSuccessful();
         self::assertInputValueSame('from', '2026-08-15');
@@ -398,13 +399,20 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSelectorTextSame('label[for="balance-from"]', 'Первая дата');
         self::assertSelectorTextSame('label[for="balance-to"]', 'Вторая дата');
         self::assertSelectorNotExists('[data-period-presets]');
-        foreach (['/balance/statement', '/balance/journal'] as $path) {
-            $client->request('GET', $path.'?from=2026-08-01&to=2026-08-31');
-            self::assertResponseIsSuccessful();
-            self::assertInputValueSame('from', '2026-08-01');
-            self::assertInputValueSame('to', '2026-08-31');
-            self::assertSelectorExists('[data-period-presets] button[type="button"][data-period-from][data-period-to]');
+        $client->request('GET', '/balance/statement?from=2026-08-01&to=2026-08-31');
+        self::assertResponseIsSuccessful();
+        self::assertInputValueSame('from', '2026-08-01');
+        self::assertInputValueSame('to', '2026-08-31');
+        self::assertSelectorExists('[data-period-presets] button[type="button"][data-period-from][data-period-to]');
+        // Прежняя ссылка на журнал с периодом открывается; период применяет остров.
+        $client->request('GET', '/balance/journal?from=2026-08-01&to=2026-08-31');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-island="balance-journal"]');
+        foreach (['2026-07-31', '2026-08-01', '2026-08-31', '2026-09-01'] as $i => $day) {
+            $this->em()->persist(new BalanceOperation($companyId, (string) ($i + 1), BalanceOperationKind::OPERATION, new \DateTimeImmutable($day), Uuid::uuid7()->toString(), 'period-'.$i, hash('sha256', (string) $i), 'Период'));
         }
+        $this->em()->flush();
+        self::assertSame(['2026-08-31', '2026-08-01'], array_column($this->api($client, '/api/balance/documents?from=2026-08-01&to=2026-08-31')['items'], 'date'));
     }
 
     public function testCardAndHistoryPaginationKeepsRouteIdsAndFilters(): void
@@ -535,15 +543,12 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         }
         $this->em()->flush();
         $filters = ['from' => '2026-08-01', 'to' => '2026-08-31', 'search' => 'Фильтруемый', 'status' => 'draft', 'kind' => 'operation', 'author_id' => $authorId, 'account_id' => $asset];
-        $client->request('GET', '/balance/journal?'.http_build_query($filters));
+        $client->request('GET', '/balance/journal?'.http_build_query($filters + ['page' => 2]));
         self::assertResponseIsSuccessful();
-        $next = $client->getCrawler()->filter('[data-balance-root] a[aria-label="Вперёд"]')->link();
-        parse_str((string) parse_url($next->getUri(), \PHP_URL_QUERY), $query);
-        self::assertSame($filters + ['page' => '2'], $query);
-        $client->click($next);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('tbody', 'Фильтруемый документ');
-        self::assertSelectorTextContains('[data-balance-root]', 'Показано с 51');
+        $first = $this->api($client, '/api/balance/documents?'.http_build_query($filters));
+        self::assertSame([51, 1, 50], [$first['total'], $first['page'], count($first['items'])]);
+        $second = $this->api($client, '/api/balance/documents?'.http_build_query($filters + ['page' => 2]));
+        self::assertSame([51, 2, ['Фильтруемый документ']], [$second['total'], $second['page'], array_column($second['items'], 'reason')]);
     }
 
     public function testGrantTableDisplaysReopeningPermission(): void
@@ -590,7 +595,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->loginOwner($client);
         $client->request('GET', '/balance/');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Учет не начат');
+        $report = $this->api($client, '/api/balance/report');
+        self::assertSame([false, false, [], ['manage' => true, 'prepare' => true]], [$report['initialized'], $report['started'], $report['rows'], $report['permissions']]);
     }
 
     public function testAccountsPageAddsStandardChartForExistingStructure(): void
@@ -636,9 +642,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame('posted', $saved['status']);
         $client->request('GET', '/balance/?date=2026-08-01');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Актив');
-        self::assertSelectorTextContains('main', 'Пассив');
-        self::assertSelectorNotExists('.empty-title');
+        $report = $this->api($client, '/api/balance/report?date=2026-08-01');
+        self::assertSame([true, '10000000', '10000000'], [$report['started'], $report['asset'], $report['passive']]);
         foreach (['/balance/accounts/'.$asset.'/card', '/balance/statement?from=2026-08-01&to=2026-08-31', '/balance/compare?from=2026-08-01&to=2026-08-31'] as $path) {
             $client->request('GET', $path);
             self::assertResponseIsSuccessful($path);
@@ -654,10 +659,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame('10000000', (string) $this->em()->getConnection()->fetchOne('SELECT balance FROM balance_account_states WHERE company_id=? AND account_id=?', [$companyId, $asset]));
         $articleId = (string) $this->em()->getConnection()->fetchOne('SELECT article_id FROM balance_accounts WHERE company_id=? AND id=?', [$companyId, $asset]);
         $this->em()->getConnection()->update('balance_articles', ['is_visible' => false], ['company_id' => $companyId, 'id' => $articleId], ['is_visible' => \Doctrine\DBAL\ParameterType::BOOLEAN]);
-        $client->request('GET', '/balance/?date=2026-08-01');
-        self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('a[href="/balance/articles/'.$articleId.'/card"]');
-        self::assertSelectorTextContains('main', "100\u{00A0}000,00");
+        $report = $this->api($client, '/api/balance/report?date=2026-08-01');
+        self::assertNotContains($articleId, array_column($report['rows'], 'id'));
+        self::assertSame('10000000', $report['asset']);
     }
 
     public function testCategoryFormRejectsInvalidCsrf(): void
@@ -838,11 +842,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '100000.00'], [$passive, 'increase', '100000.00']]);
         $this->postDocument($client, 'operation', '2026-08-10', [[$asset, 'decrease', '1500.00'], [$passive, 'decrease', '1500.00']]);
 
-        $crawler = $client->request('GET', '/balance/journal');
+        $client->request('GET', '/balance/journal');
         self::assertResponseIsSuccessful();
-        self::assertSame('10.08.2026', trim($crawler->filter('tbody tr')->first()->filter('td')->eq(1)->text()));
-        self::assertSelectorTextSame('tbody .badge.bg-success-lt', 'Проведен');
+        self::assertSelectorExists('section.vf-card > .card-header > [data-balance-nav]');
+        self::assertSelectorTextSame('[data-balance-root] h1.page-title', 'Документы баланса');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Документы');
+        $first = $this->api($client, '/api/balance/documents')['items'][0];
+        self::assertSame(['2026-08-10', 'posted', '150000'], [$first['date'], $first['status'], $first['amount']]);
 
         $crawler = $client->request('GET', '/balance/accounts');
         self::assertSelectorTextSame('[data-balance-nav] [aria-current="page"]', 'Счета');
@@ -859,10 +865,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSelectorTextSame('[data-balance-nav] .dropdown-toggle.active', 'Периоды');
 
         // Баланс — до копейки, без сокращения.
-        $crawler = $client->request('GET', '/balance/?date=2026-08-31');
-        self::assertSame("98\u{00A0}500,00\u{00A0}₽", trim($crawler->filter('[data-balance-value]')->first()->text()));
-        self::assertSelectorNotExists('[data-balance-value].text-danger');
-        self::assertSelectorTextSame('[data-balance-explanation]', 'Актив и пассив равны');
+        $report = $this->api($client, '/api/balance/report?date=2026-08-31');
+        self::assertSame(['9850000', '9850000', '0'], [$report['asset'], $report['passive'], $report['difference']]);
     }
 
     public function testPhoneShowsThreeTabsIncludingTheActiveOne(): void
@@ -901,13 +905,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             [$companyId, $asset],
         );
 
-        $crawler = $client->request('GET', '/balance/?date=2026-08-31');
-        self::assertResponseIsSuccessful();
-        $kpi = $crawler->filter('[data-balance-mismatch="true"]');
-        self::assertCount(1, $kpi);
-        self::assertStringContainsString('border-danger', (string) $kpi->attr('class'));
-        self::assertSame("0,40\u{00A0}₽", trim($kpi->filter('[data-balance-value].text-danger')->text()));
-        self::assertStringContainsString("Актив больше пассива на 0,40\u{00A0}₽", $kpi->filter('[data-balance-explanation].text-danger')->text());
+        // Красную полосу «Актив больше пассива» по этой разнице рисует остров: ReportSummary.test.ts.
+        self::assertSame('40', $this->api($client, '/api/balance/report?date=2026-08-31')['difference']);
     }
 
     /** Путь → заголовок → карточка с вкладками в шапке; вложенная страница ссылается на свой раздел. */
@@ -998,6 +997,17 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->em()->flush();
 
         return [$asset->getId(), $passive->getId()];
+    }
+
+    /** @return array<string, mixed> */
+    private function api(KernelBrowser $client, string $url): array
+    {
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($data);
+
+        return $data;
     }
 
     private function configure(KernelBrowser $client): void

@@ -6,6 +6,8 @@ import { usePopover } from '@/react/shared/ui/usePopover';
 export interface FilterPillProps {
     label: string;
     active: boolean;
+    /** Значок перед подписью: `ti-calendar`. */
+    icon?: string;
     dialogLabel: string;
     /** `vf-ops-pop--sm` — узкое окно. */
     popClassName?: string;
@@ -17,7 +19,7 @@ export interface FilterPillProps {
 }
 
 /** Пилюля фильтра `.vf-ops-pill` с окном `.vf-ops-pop` под ней. */
-export function FilterPill({ label, active, dialogLabel, popClassName, wide = false, children, buttonProps }: FilterPillProps): JSX.Element {
+export function FilterPill({ label, active, icon, dialogLabel, popClassName, wide = false, children, buttonProps }: FilterPillProps): JSX.Element {
     const popover = usePopover();
     const popId = useId();
 
@@ -33,6 +35,7 @@ export function FilterPill({ label, active, dialogLabel, popClassName, wide = fa
                 aria-controls={popover.open ? popId : undefined}
                 onClick={popover.toggle}
             >
+                {icon !== undefined && <i className={`ti ${icon}`} aria-hidden="true" />}
                 <span className="vf-ops-pill__label">{label}</span>
                 <i className="ti ti-chevron-down" aria-hidden="true" />
             </button>

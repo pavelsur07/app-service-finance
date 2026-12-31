@@ -1,31 +1,13 @@
 @import '@/styles/components/segment-tabs.css';
 @import '@/styles/components/docform.css';
+@import '@/styles/components/list-bar.css';
 /* ===== НОВОЕ: модуль «Сделки» (vf-dl-* реестр, vf-df-* форма сделки, vf-ct-* типы расходов, vf-ctf-* форма типа) ===== */
-.vf-dl-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--vf-border);
-}
 .vf-dl-bar .vf-ops-search {
     flex: 1 1 280px;
     max-width: 360px;
 }
-.vf-dl-bar--sub {
-    justify-content: space-between;
-    background: var(--vf-table-readonly-bg);
-}
-.vf-dl-bar .dropdown {
-    position: relative;
-}
 .vf-ops-pill .ti {
     font-size: 16px;
-}
-.vf-dl-reset {
-    padding: 0 4px;
-    font-size: 13px;
 }
 .vf-dl-tot {
     display: flex;
@@ -142,14 +124,6 @@
 .vf-dl-row.is-cancelled .vf-dl-m {
     color: var(--vf-text-muted);
     font-weight: 400;
-}
-.vf-dl-act {
-    width: 48px;
-    text-align: right;
-}
-.vf-dl-act .dropdown {
-    position: relative;
-    display: inline-block;
 }
 .vf-dl-foot {
     display: flex;
@@ -447,12 +421,6 @@ a.vf-ct-name:hover {
 }
 .vf-dl-table thead.sticky-top {
     z-index: 2;
-}
-@media (max-width: 767.98px) {
-    .vf-dl-bar--sub {
-        flex-direction: column;
-        align-items: stretch;
-    }
 }
 .vf-ct-kind {
     display: inline-flex;

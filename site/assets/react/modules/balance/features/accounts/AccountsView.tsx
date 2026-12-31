@@ -1,4 +1,5 @@
 import '@/styles/components/segment-tabs.css';
+import '@/styles/components/balance-totals.css';
 import './accounts.css';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { abs, formatMinor, withSymbol } from '../common/money';
