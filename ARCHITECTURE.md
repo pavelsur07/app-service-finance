@@ -854,8 +854,8 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 при записи остаётся за сервисом.
 `documents`: создание и правка черновика (`post: true` — сохранить и провести через `saveAndPost`), проведение
 сохранённого, удаление с `version`, сторно. Отказ в проведении при сохранении — ответ 2xx со `status: draft` и причиной
-в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Транзакцией владеет
-`BalanceLedgerService`.
+в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Сохранение и чтение
+версии — одна транзакция `SaveBalanceDocumentAction`, остальными действиями владеет `BalanceLedgerService`.
 
 Экраны `/balance/accounts` и `/balance/documents/{new,id}` — React-острова `balance-accounts` и `balance-document`
 (`assets/react/modules/balance/features/`), вся запись — через этот API. Прежние адреса ведут туда же:

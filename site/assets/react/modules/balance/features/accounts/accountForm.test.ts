@@ -29,4 +29,10 @@ describe('форма счёта', () => {
             { label: 'Пассив', options: [{ id: 'capital', label: 'capital' }] },
         ]);
     });
+
+    it('одинаковые подписи из разных групп различает полным путём', () => {
+        const group = (id: string): ArticleRow => article(id, 'asset', { kind: 'group', path: id });
+        const list = [group('current'), group('fixed'), article('a', 'asset', { parentId: 'current', name: 'Прочие', path: 'Оборотные / Прочие' }), article('b', 'asset', { parentId: 'fixed', name: 'Прочие', path: 'Внеоборотные / Прочие' })];
+        expect(articleGroups(list)[0]?.options.map((option) => option.label)).toEqual(['Оборотные / Прочие', 'Внеоборотные / Прочие']);
+    });
 });

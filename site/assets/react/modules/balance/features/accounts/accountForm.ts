@@ -59,7 +59,15 @@ export function articleGroups(articles: readonly ArticleRow[]): ArticleGroup[] {
         return parent === undefined || parent.parentId === null ? item.name : `${parent.name} / ${item.name}`;
     };
 
+    const options = (type: ArticleRow['type']): ArticleGroup['options'] => {
+        const rows = articles.filter((item) => item.kind === 'article' && !item.archived && item.type === type);
+        const labels = rows.map(label);
+
+        // Одинаковые подписи из разных групп различает полный путь.
+        return rows.map((item, i) => ({ id: item.id, label: labels.filter((text) => text === labels[i]).length > 1 ? item.path : label(item) }));
+    };
+
     return ([['Актив', 'asset'], ['Пассив', 'passive']] as const)
-        .map(([side, type]) => ({ label: side, options: articles.filter((item) => item.kind === 'article' && !item.archived && item.type === type).map((item) => ({ id: item.id, label: label(item) })) }))
+        .map(([side, type]) => ({ label: side, options: options(type) }))
         .filter((group) => group.options.length > 0);
 }

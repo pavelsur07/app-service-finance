@@ -28,7 +28,7 @@ const Required = (): JSX.Element => <span className="vf-docform-req" aria-hidden
 
 /** Окно создания и правки счёта. Ошибки — у полей, при отказе введённое остаётся. */
 export function AccountDialog({ account, list, csrfToken, onSaved, onDeleted, onRefresh, onClose }: AccountDialogProps): JSX.Element {
-    const [form, setForm] = useState(() => formOf(account));
+    const [draft, setForm] = useState(() => formOf(account));
     const [failure, setFailure] = useState(NO_FAILURE);
     const [refusals, setRefusals] = useState(0);
     const [conflict, setConflict] = useState(false);
@@ -36,6 +36,8 @@ export function AccountDialog({ account, list, csrfToken, onSaved, onDeleted, on
     const [step, setStep] = useState<'form' | 'leave' | 'delete'>('form');
     const formRef = useRef<HTMLFormElement>(null);
     const locked = account?.hasPostings ?? false;
+    // Движения могли появиться, пока окно открыто: закреплённые поля — всегда из счёта.
+    const form: AccountForm = account !== null && locked ? { ...draft, articleId: account.articleId, allowNegative: account.allowNegative } : draft;
     const groups = articleGroups(list.articles);
     const article = list.articles.find((item) => item.id === form.articleId);
     const listed = groups.some((group) => group.options.some((option) => option.id === form.articleId));

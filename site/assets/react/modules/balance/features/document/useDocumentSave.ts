@@ -14,6 +14,9 @@ export interface SavedState {
 /** Ответ не дошёл: сервер мог и выполнить запрос. */
 const isLost = (error: unknown): boolean => !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
 
+/** Документ изменили, провели или закрыли к нему доступ — поможет только его открыть. */
+const isRejected = (error: unknown): boolean => error instanceof ApiError && (error.status === 409 || error.status === 403);
+
 export interface DocumentSave {
     saved: SavedState;
     busy: boolean;
@@ -23,26 +26,54 @@ export interface DocumentSave {
     send: (build: (version: number | null) => SaveRequest) => Promise<SavedDocument | null>;
 }
 
+/** Прежний запрос успел провести документ, а форма уже изменена: правки некуда сохранить. */
+export class PostedEarlier extends Error {
+    constructor() {
+        super('Документ уже проведён с прежними данными: ответ на прошлую попытку не дошёл. Последние правки не сохранены.');
+    }
+}
+
+type Request = (id: string | null, body: SaveRequest) => Promise<SavedDocument>;
+
 /**
- * Сохранение с повтором. Запрос без ответа сначала повторяется как был: сервер вернёт прежний результат
- * по ключу, и правки, внесённые после обрыва, лягут поверх него, а не во второй документ.
+ * Отправка с учётом создания, на которое не пришёл ответ (`lost`). Тот же запрос повторяется как был: сервер вернёт
+ * прежний результат по ключу. Если форму изменили, прежний запрос повторяется только как черновик — он находит или
+ * создаёт документ, но ничего не проводит, а правки ложатся поверх. Повторно провести старые данные нельзя.
  */
+export async function sendDocument(saved: Pick<SavedState, 'id' | 'version'>, lost: SaveRequest | null, build: (version: number | null) => SaveRequest, request: Request): Promise<SavedDocument> {
+    const body = build(saved.version);
+    if (saved.id !== null || lost === null || JSON.stringify(lost) === JSON.stringify(body)) {
+        return request(saved.id, body);
+    }
+    const earlier = await request(null, { ...lost, post: false, confirmZero: false });
+    if (earlier.status === 'posted') {
+        throw new PostedEarlier();
+    }
+
+    return request(earlier.id, build(earlier.version));
+}
+
 export function useDocumentSave(initial: SavedState, csrfToken: string): DocumentSave {
     const [saved, setSaved] = useState(initial);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<DocumentSave['failure']>(null);
-    const lost = useRef<{ id: string | null; body: SaveRequest } | null>(null);
+    const lost = useRef<SaveRequest | null>(null);
+    /** На правку сохранённого документа не пришёл ответ: она могла и выполниться. */
+    const editLost = useRef(false);
 
-    const request = async (id: string | null, body: SaveRequest): Promise<SavedDocument> => {
+    const request: Request = async (id, body) => {
         try {
-            const result = await saveDocument(id, body, csrfToken);
+            const answer = await saveDocument(id, body, csrfToken);
+            // Повтор создания нашёл черновик, который уже правили: правим по первой версии, чтобы сервер ответил конфликтом.
+            const result = id === null && answer.status === 'draft' ? { ...answer, version: 1 } : answer;
             lost.current = null;
+            editLost.current = false;
             setSaved({ id: result.id, number: result.number, version: result.version });
 
             return result;
         } catch (error) {
-            // Правка черновика без проведения не повторяется: её повтор — конфликт версий.
-            lost.current = isLost(error) && (id === null || body.post) ? { id, body } : null;
+            lost.current = id === null && isLost(error) ? body : null;
+            editLost.current = id !== null && (isLost(error) || (editLost.current && isRejected(error)));
             throw error;
         }
     };
@@ -50,16 +81,14 @@ export function useDocumentSave(initial: SavedState, csrfToken: string): Documen
         setBusy(true);
         setFailure(null);
         try {
-            const body = build(saved.version);
-            const previous = lost.current;
-            if (previous === null || JSON.stringify(previous.body) === JSON.stringify(body)) {
-                return await request(saved.id, body);
-            }
-            const earlier = await request(previous.id, previous.body);
-
-            return earlier.status === 'posted' ? earlier : await request(earlier.id, build(earlier.version));
+            return await sendDocument(saved, lost.current, build, request);
         } catch (error) {
-            setFailure({ text: errorText(error, 'Нет ответа сервера. Введённое осталось на экране — попробуйте ещё раз.'), conflict: error instanceof ApiError && error.status === 409 });
+            setFailure(error instanceof PostedEarlier
+                ? { text: error.message, conflict: true }
+                : {
+                    text: errorText(error, 'Нет ответа сервера. Введённое осталось на экране — попробуйте ещё раз.') + (editLost.current && isRejected(error) ? ' Прошлая попытка могла сохраниться — сверьте документ.' : ''),
+                    conflict: isRejected(error),
+                });
 
             return null;
         } finally {

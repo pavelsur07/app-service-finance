@@ -73,6 +73,10 @@ final class BalanceDocumentsApiTest extends WebTestCaseBase
         self::assertSame($this->ok($client, 'POST', self::URL, $body), $this->ok($client, 'POST', self::URL, $body));
         self::assertSame(3, $this->documents($company));
         self::assertSame('11000', $this->balance($company, $asset));
+        // Тот же запрос без проведения только находит документ — так форма узнаёт исход потерянного ответа.
+        $found = $this->ok($client, 'POST', self::URL, ['post' => false] + $body);
+        self::assertSame('posted', $found['status']);
+        self::assertSame('11000', $this->balance($company, $asset));
 
         $refusal = $this->body('operation', '2026-08-04', [[$asset, 'increase', '5']], ['post' => true]);
         $first = $this->ok($client, 'POST', self::URL, $refusal);

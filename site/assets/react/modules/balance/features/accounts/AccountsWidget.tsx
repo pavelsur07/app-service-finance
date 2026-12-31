@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOpenBranches } from '@/react/shared/category-tree/useOpenBranches';
 import { currencySymbol } from '@/react/shared/format/amount';
@@ -34,7 +34,15 @@ export function AccountsWidget({ companyId, csrfToken, canManage, slots }: Accou
     const [archiving, setArchiving] = useState<AccountRow | null>(null);
     const [rebuilding, setRebuilding] = useState(false);
 
-    const { articles, accounts } = resource.data ?? EMPTY;
+    // Последний загруженный список: открытое окно счёта переживает неудачное перечитывание.
+    const [latest, setLatest] = useState<AccountList | null>(null);
+    useEffect(() => {
+        if (resource.data !== null) {
+            setLatest(resource.data);
+        }
+    }, [resource.data]);
+    const list = resource.data ?? latest;
+    const { articles, accounts } = list ?? EMPTY;
     const open = useMemo(() => new Set(branches.ids ?? articles.filter((item) => item.parentId === null).map((item) => item.id)), [branches.ids, articles]);
     const selected = useMemo(() => selectAccounts(articles, accounts, url.tab, url.query), [articles, accounts, url.tab, url.query]);
     const rows = useMemo(() => treeRows(articles, accounts, selected, open, url.query, url.tab), [articles, accounts, selected, open, url.query, url.tab]);
@@ -83,14 +91,14 @@ export function AccountsWidget({ companyId, csrfToken, canManage, slots }: Accou
                 notFound={{ href: ROUTES.index, label: 'Обновить страницу' }}
                 skeleton={<TableSkeleton label="Загружаю счета" columns={['Счёт', 'Код', 'Остаток']} />}
             >
-                {(list) => (
+                {(loaded) => (
                     <AccountsView
-                            list={list}
+                            list={loaded}
                             url={url}
                             onUrl={go}
-                            counts={tabCounts(list.accounts)}
+                            counts={tabCounts(loaded.accounts)}
                             found={selected.length}
-                            totals={totals(list.articles, list.accounts)}
+                            totals={totals(loaded.articles, loaded.accounts)}
                             rows={rows}
                             unfolded={isUnfolded(url.tab, url.query)}
                             allOpen={allOpen}
@@ -101,11 +109,11 @@ export function AccountsWidget({ companyId, csrfToken, canManage, slots }: Accou
                         />
                 )}
             </LoadState>
-            {canManage && resource.data !== null && (url.create || (edited !== null && !edited.archived)) && (
+            {canManage && list !== null && (url.create || (edited !== null && !edited.archived)) && (
                 <AccountDialog
                     key={edited?.id ?? 'new'}
                     account={url.create ? null : edited}
-                    list={resource.data}
+                    list={list}
                     csrfToken={csrfToken}
                     onSaved={(form) => {
                         // Сохранённый счёт виден: отбор снят, ветка раскрыта.

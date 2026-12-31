@@ -75,6 +75,7 @@ export function DocumentLines({ form, rules, accounts, errors, lockedAccountId, 
                                             />
                                         )}
                                         {account !== null && <div className="vf-bd-sub"><span className="vf-bd-side">{sideName(account.side)}</span> · {account.article} · {account.code}</div>}
+                                        {account?.archived === true && <div className="vf-bd-warn">Счёт в архиве: с ним документ не провести.</div>}
                                         {error?.account !== undefined && <div id={`line-${line.key}-account`} className="invalid-feedback d-block">{error.account}</div>}
                                     </td>
                                     <td className="vf-bd-c-dir">

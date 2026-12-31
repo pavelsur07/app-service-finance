@@ -4,6 +4,7 @@ import { errorText } from '@/react/shared/ui/Notice';
 import { formatShort, withSymbol } from '../common/money';
 import { balanceAfter, balanceNow, balanceOf, negativeLines } from './documentForm';
 import type { DocumentForm, Rules } from './documentForm';
+import { isConflict, ReloadLink } from './ReloadLink';
 
 export interface PostDialogProps {
     form: DocumentForm;
@@ -17,7 +18,7 @@ export interface PostDialogProps {
 export function PostDialog({ form, rules, onConfirm, onClose }: PostDialogProps): JSX.Element {
     const [zero, setZero] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<{ text: string; conflict: boolean } | null>(null);
     const { filled } = balanceOf(form, rules);
     const opening = form.kind === 'opening';
     const empty = opening && filled.length === 0;
@@ -26,7 +27,7 @@ export function PostDialog({ form, rules, onConfirm, onClose }: PostDialogProps)
         setError(null);
         onConfirm(zero).then(onClose, (e: unknown) => {
             setBusy(false);
-            setError(errorText(e));
+            setError({ text: errorText(e), conflict: isConflict(e) });
         });
     };
 
@@ -70,7 +71,7 @@ export function PostDialog({ form, rules, onConfirm, onClose }: PostDialogProps)
                 </label>
             )}
             {opening ? 'После проведения начальные остатки нельзя изменить или сторнировать. Ошибку исправит только корректировка.' : 'После проведения документ нельзя изменить — только сторнировать.'}
-            {error !== null && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
+            {error !== null && <div className="alert alert-danger mt-3 mb-0" role="alert"><div>{error.text}{error.conflict && <ReloadLink />}</div></div>}
         </Modal>
     );
 }

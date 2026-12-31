@@ -29,6 +29,7 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
     const [form, setForm] = useState(() => initialForm(props));
     const [stored, setStored] = useState(() => storedForm(props));
     const [attempt, setAttempt] = useState<Attempt>('none');
+    const [refusals, setRefusals] = useState(0);
     const [refusal, setRefusal] = useState<string | null>(null);
     const arrived = useArrivedNotice();
     const [notice, setNotice] = useState<Notice | null>(arrived);
@@ -50,11 +51,18 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
     const allowLeave = useLeaveGuard(dirty, (href) => setDialog({ type: 'leave', href }));
     useReloadOnReturn(leaving);
 
+    // Фокус на сводке — только после отказа: при правке поля он остаётся у пользователя.
     useEffect(() => {
-        if (attempt !== 'none') {
+        if (refusals > 0) {
             summary.current?.focus();
         }
-    }, [attempt, failure]);
+    }, [refusals]);
+    // Документ создан — обновление страницы должно открыть его, а не пустую форму.
+    useEffect(() => {
+        if (saved.id !== null) {
+            window.history.replaceState(null, '', PAGES.document(saved.id));
+        }
+    }, [saved.id]);
     // Вернулись из вкладки с новым счётом: список и остатки — свежие, введённое не меняется.
     useEffect(() => {
         if (!awaiting) {
@@ -86,12 +94,11 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
         if (result === null) {
             return;
         }
-        window.history.replaceState(null, '', PAGES.document(result.id));
         if (result.status === 'posted') {
             allowLeave();
             setLeaving(true);
             leaveNotice('Документ проведён, остатки обновлены.');
-            window.location.reload();
+            window.location.assign(PAGES.document(result.id));
 
             return;
         }
@@ -105,7 +112,7 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
         setNotice(null);
         if (errorsOf(form, rules, next).summary.length > 0) {
             setAttempt(next);
-            summary.current?.focus();
+            setRefusals((count) => count + 1);
         } else if (post) {
             setAttempt('none');
             setDialog({ type: 'post' });
@@ -168,8 +175,8 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
                             </div>
                             <div className="vf-docform-fields__wide">
                                 <label className="form-label" htmlFor="document-reason">Основание<span className="vf-docform-req" aria-hidden="true">*</span></label>
-                                <textarea id="document-reason" rows={2} className={cn('form-control', errors.reason !== null && 'is-invalid')} aria-invalid={errors.reason !== null} placeholder="Например: поступление товара, накладная № 318" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
-                                {errors.reason !== null && <div className="invalid-feedback d-block">{errors.reason}</div>}
+                                <textarea id="document-reason" rows={2} className={cn('form-control', errors.reason !== null && 'is-invalid')} aria-invalid={errors.reason !== null} aria-describedby={errors.reason === null ? undefined : 'document-reason-error'} placeholder="Например: поступление товара, накладная № 318" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
+                                {errors.reason !== null && <div id="document-reason-error" className="invalid-feedback d-block">{errors.reason}</div>}
                             </div>
                         </div>
                     </section>
