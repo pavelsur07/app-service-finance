@@ -74,22 +74,6 @@ const server = http.createServer((req, res) => {
     await p.click('[data-money-account-default]');
     return (await p.$eval('[data-money-account-default-badge]', (n) => !n.classList.contains('d-none'))) || 'badge hidden';
   });
-  // pl category
-  await t('pl: leaf → formula disabled, hint, LEAF badge visible', async () => {
-    const s = await p.evaluate(() => `${document.querySelector('[data-pl-category-formula]').disabled}|${document.querySelector('[data-pl-category-formula-hint]').textContent}|${[...document.querySelectorAll('[data-pl-category-badge]')].filter((b) => !b.hidden).map((b) => b.dataset.plCategoryBadge).join()}`);
-    return s === 'true|Лист: без формулы|LEAF_INPUT' || s;
-  });
-  await t('pl: KPI → formula enabled, KPI badge; expense type follows flow', async () => {
-    await p.select('[data-pl-category-type]', 'KPI');
-    await p.select('[data-pl-category-flow]', 'EXPENSE');
-    const s = await p.evaluate(() => `${document.querySelector('[data-pl-category-formula]').disabled}|${[...document.querySelectorAll('[data-pl-category-badge]')].filter((b) => !b.hidden).map((b) => b.dataset.plCategoryBadge).join()}|${document.querySelector('[data-pl-category-expense-type]').disabled}`);
-    return s === 'false|KPI|false' || s;
-  });
-  await t('pl: insert code button puts code into formula at cursor', async () => {
-    await p.click('#ins');
-    await p.click('#ins');
-    return (await p.$eval('#formula', (n) => n.value)) === 'REVREV' || await p.$eval('#formula', (n) => n.value);
-  });
   // import status
   await t('import status: polls until done and renders result as text (no XSS)', async () => {
     await p.waitForFunction(() => !document.getElementById('progress-block'), { timeout: 3000 });

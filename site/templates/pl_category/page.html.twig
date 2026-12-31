@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('pl_categories_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('pl_categories_page') }}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова «Категории ОПиУ»: страница — data-page, данные — /api/finance/pl-categories
+   (assets/react/modules/finance/features/pl-categories). #}
+{% set islandProps = {companyId: companyId, id: id|default(null), parent: parent|default(''), source: source|default(''), sourceCompanyId: sourceCompanyId|default(''), csrfToken: csrf_token('finance_documents_api'), canWrite: is_granted('module.finance.write')} %}
+<div data-island="pl-categories" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
+{% endblock %}

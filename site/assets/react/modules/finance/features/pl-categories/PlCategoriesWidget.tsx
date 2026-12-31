@@ -1,12 +1,16 @@
+import { useState } from 'react';
 import { useAudit } from './useAudit';
 import { DeleteCategoryDialog } from '@/react/shared/category-tree/DeleteCategoryDialog';
 import { useCategoryTree } from '@/react/shared/category-tree/useCategoryTree';
+import { DeleteCategoryText } from './DeleteCategoryText';
 import { PlCategoriesView } from './PlCategoriesView';
+import { useArrivedNotice } from '@/react/shared/lib/nextNotice';
+import { NoticeBar } from '@/react/shared/ui/Notice';
 import { deleteCategory, LIST_URL, moveCategory } from './plCategories.api';
 import type { Category, PlCategoriesPageProps } from './plCategories.types';
 
 /** Остров «Категории ОПиУ». */
-export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategoriesPageProps): JSX.Element {
+export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: Pick<PlCategoriesPageProps, 'companyId' | 'canWrite' | 'csrfToken'>): JSX.Element {
     const tree = useCategoryTree<Category>({
         listUrl: LIST_URL,
         storageKey: `vf.pl-categories.open.${companyId}`,
@@ -15,9 +19,12 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
     });
     const item = tree.deleting;
     const audit = useAudit(csrfToken, tree.items);
+    // Итог сохранения, импорта или удаления на прошлой странице.
+    const [saved, setSaved] = useState(useArrivedNotice());
 
     return (
         <>
+            <NoticeBar notice={saved} onClose={() => setSaved(null)} />
             <PlCategoriesView audit={audit} canWrite={canWrite} tree={tree} />
             {item !== null && (
                 <DeleteCategoryDialog
@@ -26,12 +33,7 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
                     onDelete={() => tree.confirmDelete(item)}
                     onClose={tree.closeDelete}
                 >
-                    <p className="mb-0">«{item.name}» будет удалена без возможности восстановления. Её суммы в отчёте перейдут в «Без категории».</p>
-                    {item.usedInFormulas.length > 0 && (
-                        <p className="vf-cat-warn mt-3 mb-0">
-                            Код {item.code} используется в формулах: {item.usedInFormulas.map((name) => `«${name}»`).join(', ')}. После удаления там появится неизвестный код.
-                        </p>
-                    )}
+                    <DeleteCategoryText item={item} />
                 </DeleteCategoryDialog>
             )}
         </>

@@ -45,7 +45,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
     public function testPreviewShowsOrderChange(): void
     {
-        $preview = $this->preview('Расход', ['sortOrder' => '902']);
+        $preview = $this->preview('EXPENSE', ['sortOrder' => '902']);
         self::assertResponseIsSuccessful();
         self::assertContains('Сортировка', $preview['changes']);
     }
@@ -65,51 +65,40 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
             $em->persist($entity);
         }
         $em->flush();
-        $result = $this->preview('Расход', ['parent' => $next->getId()]);
+        $result = $this->preview('EXPENSE', ['parent' => $next->getId()]);
         self::assertResponseIsSuccessful();
         $diff = array_column($result['rows'], 'delta', 'name');
         self::assertSame('140.00', $diff['Группа']);
         self::assertSame('-140.00', $diff['Другая']);
         self::assertSame('0.00', $diff['Итог']);
-        $this->preview('Расход', ['parent' => $this->services->getId()]);
+        $this->preview('EXPENSE', ['parent' => $this->services->getId()]);
         self::assertResponseStatusCodeSame(422);
     }
 
     public function testRejectBrokenCode(): void
     {
-        $this->preview('Расход', ['code' => 'RENT']);
+        $this->preview('EXPENSE', ['code' => 'RENT']);
         self::assertResponseStatusCodeSame(422);
     }
 
     public function testNewIndicatorPreviewMatchesSavedIndicator(): void
     {
-        $crawler = $this->client->request('GET', '/pl-categories/new');
-        $form = $crawler->filter('#pl-category-edit-form')->form();
-        $values = $form->getPhpValues();
-        $prefix = array_key_first($values);
-        $fields = $values[$prefix];
-        $fields['name'] = 'Остаток';
-        $fields['code'] = 'BALANCE_TEST';
-        $fields['type'] = $crawler->filter('select[id$="_type"] option[data-kind="KPI"]')->attr('value');
-        $fields['formula'] = 'SERVICES + RENT';
-        $fields['weightInParent'] = '1';
-        $fields['sortOrder'] = '10';
-        $payload = $fields;
-        unset($payload['_token']);
-        $this->client->jsonRequest('POST', '/pl-categories/assistant/impact', ['fields' => $payload, 'from' => '2026-01', 'to' => '2026-03'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
+        $fields = ['name' => 'Остаток', 'code' => 'BALANCE_TEST', 'parent' => '', 'type' => 'KPI', 'flow' => 'NONE', 'expenseType' => 'other', 'format' => 'MONEY', 'weightInParent' => '1', 'formula' => 'SERVICES + RENT', 'sortOrder' => '10', 'calcOrder' => ''];
+        $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')];
+        $this->client->jsonRequest('POST', '/pl-categories/assistant/impact', ['fields' => $fields, 'from' => '2026-01', 'to' => '2026-03'], $token);
         self::assertResponseIsSuccessful();
         $preview = json_decode((string) $this->client->getResponse()->getContent(), true);
         self::assertSame('-702.00', $preview['rows'][0]['after']);
-        $this->client->request('POST', '/pl-categories/new', [$prefix => $fields]);
-        self::assertResponseRedirects();
-        $check = $this->preview('Расход');
+        $this->client->jsonRequest('POST', '/api/finance/pl-categories', ['id' => Uuid::uuid7()->toString(), 'parent' => null, 'sortOrder' => null, 'calcOrder' => null] + $fields, $token);
+        self::assertResponseIsSuccessful();
+        $check = $this->preview('EXPENSE');
         self::assertSame($preview['rows'][0]['after'], array_column($check['rows'], 'before', 'name')['Остаток']);
     }
 
     public function testPreviewReversesOnlyTheEditedArticleAndDoesNotSave(): void
     {
         $initial = $this->register();
-        $preview = $this->preview('Доход');
+        $preview = $this->preview('INCOME');
         self::assertResponseIsSuccessful();
         $row = $preview['rows'][0];
         self::assertSame('-140.00', $row['before']);
@@ -117,14 +106,14 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         self::assertSame('280.00', $row['delta']);
         self::assertSame($initial, $this->register());
         $this->submitFlow(PLFlow::INCOME);
-        self::assertResponseRedirects();
-        self::assertSame($row['after'], $this->preview('Доход')['rows'][0]['before']);
+        self::assertResponseIsSuccessful();
+        self::assertSame($row['after'], $this->preview('INCOME')['rows'][0]['before']);
     }
 
     public function testPreviewRefusesWhenLocked(): void
     {
         $this->lock('2026-02-01');
-        $this->preview('Доход');
+        $this->preview('INCOME');
         self::assertResponseStatusCodeSame(422);
     }
 
@@ -132,11 +121,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
      * @return array<string,mixed> */
     private function preview(string $flow, array $overrides = []): array
     {
-        $crawler = $this->client->request('GET', '/pl-categories/'.$this->services->getId().'/edit');
-        $fields = $crawler->filter('#pl-category-edit-form')->form()->getPhpValues();
-        $fields = reset($fields);
-        $fields['flow'] = $crawler->filter('select[id$="_flow"] option')->reduce(static fn ($node): bool => $node->text() === $flow)->attr('value');
-        unset($fields['_token']);
+        $fields = ['name' => 'Услуги', 'code' => 'SERVICES', 'parent' => '', 'type' => 'LEAF_INPUT', 'flow' => $flow, 'expenseType' => 'other', 'format' => 'MONEY', 'weightInParent' => '1.0000', 'formula' => '', 'sortOrder' => (string) $this->services->getSortOrder(), 'calcOrder' => ''];
         $this->client->jsonRequest('POST', '/pl-categories/assistant/impact', ['id' => $this->services->getId(), 'fields' => $overrides + $fields, 'from' => '2026-01', 'to' => '2026-03'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
 
         return json_decode((string) $this->client->getResponse()->getContent(), true) ?? [];
@@ -193,7 +178,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
         $this->submitFlow(PLFlow::INCOME);
 
-        self::assertResponseRedirects('/pl-categories/');
+        self::assertResponseIsSuccessful();
         self::assertSame(PLFlow::INCOME->value, $this->storedFlow());
         self::assertSame([
             '2026-01-15 Услуги 100.00 0.00',
@@ -211,7 +196,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         $this->submitFlow(PLFlow::EXPENSE);
 
         // Закрытый период правке без смены движения не мешает, регистр не пересчитан.
-        self::assertResponseRedirects('/pl-categories/');
+        self::assertResponseIsSuccessful();
         self::assertContains('2026-03-20 Услуги 0.00 1.00', $this->register());
     }
 
@@ -222,9 +207,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
         $this->submitFlow(PLFlow::INCOME);
 
-        self::assertResponseRedirects('/pl-categories/'.$this->services->getId().'/edit');
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('.text-bg-danger .toast-body', 'Нельзя сменить движение статьи «Услуги»: по ней есть документы в закрытом периоде (раньше 01.02.2026)');
+        $this->assertRefused('Нельзя сменить движение статьи «Услуги»: по ней есть документы в закрытом периоде (раньше 01.02.2026)');
         self::assertSame(PLFlow::EXPENSE->value, $this->storedFlow());
         self::assertSame($before, $this->register());
     }
@@ -236,7 +219,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
         $this->submitFlow(PLFlow::INCOME);
 
-        self::assertResponseRedirects('/pl-categories/');
+        self::assertResponseIsSuccessful();
         self::assertContains('2026-01-15 Услуги 100.00 0.00', $this->register());
     }
 
@@ -330,9 +313,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
         $this->submitFlow(PLFlow::INCOME);
 
-        self::assertResponseRedirects('/pl-categories/'.$this->services->getId().'/edit');
-        $this->client->followRedirect();
-        self::assertSelectorTextContains('.text-bg-danger .toast-body', 'Нет курса ЦБ РФ для USD');
+        $this->assertRefused('Нет курса ЦБ РФ для USD');
         self::assertSame(PLFlow::EXPENSE->value, $this->storedFlow());
         self::assertSame($before, $this->register());
     }
@@ -351,17 +332,19 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
     private function submitFlow(PLFlow $flow): void
     {
-        $crawler = $this->client->request('GET', '/pl-categories/'.$this->services->getId().'/edit');
+        $url = '/api/finance/pl-categories/'.$this->services->getId();
+        $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
-        $form = $crawler->filter('#pl-category-edit-form')->form();
-        $select = $crawler->filter('select[id$="_flow"]');
-        $option = $select->filter('option')->reduce(static fn ($node): bool => $node->text() === match ($flow) {
-            PLFlow::INCOME => 'Доход',
-            PLFlow::EXPENSE => 'Расход',
-            PLFlow::NONE => 'Нейтральная / составная',
-        });
-        $form->setValues([(string) $select->attr('name') => (string) $option->attr('value')]);
-        $this->client->submit($form);
+        $card = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        $body = ['id' => null, 'parent' => $card['parentId'], 'flow' => $flow->value]
+            + array_intersect_key($card, array_flip(['name', 'code', 'sortOrder', 'type', 'expenseType', 'format', 'weightInParent', 'formula', 'calcOrder']));
+        $this->client->jsonRequest('PUT', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
+    }
+
+    private function assertRefused(string $message): void
+    {
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString($message, (string) json_decode((string) $this->client->getResponse()->getContent(), true)['error']['message']);
     }
 
     private function lock(string $day): void

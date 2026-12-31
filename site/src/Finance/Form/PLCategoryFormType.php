@@ -13,7 +13,6 @@ use App\Finance\Formula\Tokenizer;
 use App\Finance\Report\PlFormulaVariables;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
-use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
@@ -34,7 +33,6 @@ class PLCategoryFormType extends AbstractType
             ])
             ->add('sortOrder', IntegerType::class, [
                 'label' => 'Сортировка',
-                'help' => 'Меньше — выше в списке',
             ])
             ->add('parent', EntityType::class, [
                 'class' => PLCategory::class,
@@ -48,8 +46,6 @@ class PLCategoryFormType extends AbstractType
             ->add('code', TextType::class, [
                 'label' => 'Код (уникален в компании)',
                 'required' => false,
-                'help' => 'Латинские буквы, цифры и _. Уникален в компании, используется в формулах.',
-                'attr' => ['placeholder' => 'REV_WB, COGS, EBITDA ...'],
                 'constraints' => [new Regex(
                     pattern: '/^\s*('.implode('|', PlFormulaVariables::NAMES).')\s*$/i',
                     message: 'Код зарезервирован под переменную формул.',
@@ -61,7 +57,7 @@ class PLCategoryFormType extends AbstractType
             ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Тип строки',
-                'choice_attr' => static fn (PLCategoryTypeEnum $type): array => ['data-kind' => $type->value],
+                'choice_value' => static fn (?PLCategoryTypeEnum $type): ?string => $type?->value,
                 'choices' => [
                     'Лист (из фактов)' => PLCategoryTypeEnum::LEAF_INPUT,
                     'Итог (subtotal)' => PLCategoryTypeEnum::SUBTOTAL,
@@ -69,7 +65,7 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('flow', ChoiceType::class, [
-                'choice_attr' => static fn (PLFlow $value): array => ['data-kind' => $value->value],
+                'choice_value' => static fn (?PLFlow $value): ?string => $value?->value,
                 'label' => 'Движение',
                 'choices' => [
                     'Доход' => PLFlow::INCOME,
@@ -78,21 +74,16 @@ class PLCategoryFormType extends AbstractType
                 ],
             ])
             ->add('expenseType', ChoiceType::class, [
-                'choice_attr' => static fn (PLExpenseType $value): array => ['data-kind' => $value->value],
+                'choice_value' => static fn (?PLExpenseType $value): ?string => $value?->value,
                 'label' => 'Тип расхода',
-                'choices' => $options['expanded_choices'] ? [
+                'choices' => [
                     'Переменные' => PLExpenseType::VARIABLE,
                     'Операционные' => PLExpenseType::OPEX,
                     'Прочие' => PLExpenseType::OTHER,
-                ] : [
-                    'VARIABLE' => PLExpenseType::VARIABLE,
-                    'OPEX' => PLExpenseType::OPEX,
-                    'OTHER' => PLExpenseType::OTHER,
                 ],
-                'help' => 'variable — переменные, opex — операционные, other — прочее',
             ])
             ->add('format', ChoiceType::class, [
-                'choice_attr' => static fn (PLValueFormat $value): array => ['data-kind' => $value->value],
+                'choice_value' => static fn (?PLValueFormat $value): ?string => $value?->value,
                 'label' => 'Формат',
                 'choices' => [
                     'Деньги' => PLValueFormat::MONEY,
@@ -106,22 +97,14 @@ class PLCategoryFormType extends AbstractType
                 'html5' => true,
                 'scale' => 4,
                 'required' => false,
-                'help' => 'Множитель для расчётов в родителе',
-            ])
-            ->add('isVisible', CheckboxType::class, [
-                'label' => 'Показывать',
-                'required' => false,
             ])
             ->add('formula', TextareaType::class, [
                 'label' => 'Формула (для KPI/особых итогов)',
                 'required' => false,
-                'help' => 'Пример: REV_TOTAL - VAR_COSTS_TOTAL. Ставки из налогового профиля, %: VAT_RATE — НДС, TAX_RATE — налог УСН/АУСН (REV_TOTAL * TAX_RATE / 100). FX_DIFFERENCE — курсовая разница периода из отчёта ДДС, ₽.',
-                'attr' => ['rows' => 5, 'placeholder' => 'Напр.: REV_TOTAL - VAR_COSTS_TOTAL', 'class' => 'font-monospace'],
             ])
             ->add('calcOrder', IntegerType::class, [
                 'label' => 'Порядок расчёта',
                 'required' => false,
-                'help' => 'Порядок вычисления, если есть формулы/итоги',
             ]);
     }
 
@@ -130,8 +113,6 @@ class PLCategoryFormType extends AbstractType
         $resolver->setDefaults([
             'data_class' => PLCategory::class,
             'parents' => [],
-            'expanded_choices' => false,
         ]);
-        $resolver->setAllowedTypes('expanded_choices', 'bool');
     }
 }
