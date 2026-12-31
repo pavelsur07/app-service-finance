@@ -52,6 +52,9 @@
                         {% if store.status == 'posted' and store.date != date %}<span class="text-warning">Снимок раньше даты отчёта</span>{% endif %}
                         <span>{{ store.detail }}</span>
                         <a href="{{ path('moysklad_stores', {connectionId: store.connection}) }}">Открыть склады</a>
+                        {% if store.status == 'error' and not store.retryable %}
+                            <a href="{{ path('moysklad_connections_index') }}">К подключениям</a>
+                        {% endif %}
                         {% if date == today and writeStores and store.retryable %}
                             {{ _self.retry(companyId, 'store', store.snapshot, 'Повторить оценку') }}
                         {% endif %}

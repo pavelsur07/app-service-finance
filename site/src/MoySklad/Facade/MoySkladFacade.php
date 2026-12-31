@@ -7,11 +7,12 @@ namespace App\MoySklad\Facade;
 use App\MoySklad\Application\DTO\StoreSync;
 use App\MoySklad\Infrastructure\Query\StoreBalanceQuery;
 use App\MoySklad\Message\ValueStoreStocksMessage;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 final readonly class MoySkladFacade
 {
-    public function __construct(private StoreBalanceQuery $query, private MessageBusInterface $bus)
+    public function __construct(private StoreBalanceQuery $query, private MessageBusInterface $bus, private LockFactory $locks)
     {
     }
 
@@ -29,14 +30,26 @@ final readonly class MoySkladFacade
 
     public function retryBalance(string $companyId, string $snapshot): bool
     {
-        foreach ($this->balanceSync($companyId, (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d')) as $source) {
-            if ($source->retryable && $source->snapshot === $snapshot) {
-                $this->bus->dispatch(new ValueStoreStocksMessage($companyId, $source->connection, $snapshot));
+        // На время до очередного автоматического подбора блокируем повторный клик со всех инстансов.
+        $lock = $this->locks->createLock('store-retry:'.$companyId.':'.$snapshot, 1800, false);
+        if (!$lock->acquire()) {
+            return false;
+        }
+        $sent = false;
+        try {
+            foreach ($this->balanceSync($companyId, (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d')) as $source) {
+                if ($source->retryable && $source->snapshot === $snapshot) {
+                    $this->bus->dispatch(new ValueStoreStocksMessage($companyId, $source->connection, $snapshot));
+                    $sent = true;
+                    break;
+                }
+            }
 
-                return true;
+            return $sent;
+        } finally {
+            if (!$sent) {
+                $lock->release();
             }
         }
-
-        return false;
     }
 }

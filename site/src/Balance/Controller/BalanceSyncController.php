@@ -40,6 +40,7 @@ final class BalanceSyncController extends AbstractController
         $readStores = $this->isGranted(ModuleAccess::MARKETPLACE_READ);
         $writeStores = $readStores && $this->isGranted(ModuleAccess::MARKETPLACE_WRITE);
         if ($request->isMethod('POST')) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
             if ($date !== $today || !$this->isCsrfTokenValid('sync_'.$companyId, $request->request->getString('_token'))) {
                 throw $this->createAccessDeniedException();
             }

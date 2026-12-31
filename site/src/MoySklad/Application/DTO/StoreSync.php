@@ -12,13 +12,18 @@ final readonly class StoreSync
     public static function from(array $row): self
     {
         $run = StoreBalanceStatus::tryFrom($row['run'] ?? '');
-        $reason = StoreBalanceStatus::errorLabel($row['error_reason']);
+        $category = explode(':', $row['error_reason'] ?? '', 2)[0];
+        $reason = StoreBalanceStatus::errorLabel($category ?: null);
+        $temporary = in_array($category, ['rate_limited', 'temporary'], true);
+        $expired = !$row['recent'] || $row['attempts'] >= 6;
         [$status, $detail] = match (true) {
             !$row['enabled'] => ['off', 'Запись остатков выключена'],
             !$row['is_active'] => ['setup', 'Подключение отключено'],
             !$row['linked'] => ['setup', 'Свяжите склад со счётом Баланса'],
             null === $row['snapshot'] => ['setup', 'Нет снимка на выбранную дату'],
             'failed' === $row['state'] => ['error', 'Не удалось загрузить остатки'],
+            !$row['stale'] && in_array($run, [StoreBalanceStatus::VALUING, StoreBalanceStatus::POSTING], true) => ['processing', 'Обрабатывается'],
+            'completed' === $row['state'] && $expired && !in_array($run, [StoreBalanceStatus::POSTED, StoreBalanceStatus::UNCHANGED], true) && 'superseded' !== $category => ['error', 'Автоповтор завершён. Обновите остатки в подключениях МойСклад.'],
             'building' === $row['state'] || in_array($run, [StoreBalanceStatus::VALUING, StoreBalanceStatus::POSTING], true) => $row['stale'] ? ['error', 'Обработка задерживается'] : ['processing', 'Обрабатывается'],
             null === $run || StoreBalanceStatus::VALUED === $run => ['queued', 'Ожидает проведения'],
             in_array($run, [StoreBalanceStatus::POSTED, StoreBalanceStatus::UNCHANGED], true) => ['posted', $run->label()],
@@ -27,7 +32,7 @@ final readonly class StoreSync
         };
 
         return new self($row['id'], $row['name'], $row['snapshot'], $row['date'], $status, $detail, (int) $row['attempts'],
-            'completed' === $row['state'] && 'error' === $status && $row['recent'] && in_array($run, [StoreBalanceStatus::PARTIAL, StoreBalanceStatus::FAILED, StoreBalanceStatus::SKIPPED], true));
+            'completed' === $row['state'] && 'error' === $status && !$expired && !$temporary && in_array($run, [StoreBalanceStatus::PARTIAL, StoreBalanceStatus::FAILED, StoreBalanceStatus::SKIPPED], true));
     }
 
     private function __construct(public string $connection, public string $name, public ?string $snapshot, public ?string $date, public string $status, public string $detail, public int $attempts, public bool $retryable)

@@ -4,7 +4,7 @@ import type { TransactionPage } from './transactions.types';
 
 export type BalanceStatuses = Record<string, { status: string; label: string; url: string; detail: string | null }>;
 
-export function useBalanceStatuses(page: TransactionPage | null) {
+export function useBalanceStatuses(page: TransactionPage | null): { balance: BalanceStatuses | undefined; unavailable: boolean } {
     const ids = [...new Set(page?.items.map((row) => row.transfer_id ?? row.id))];
     const url = '/balance/sync/status?ids=' + ids.join(',');
     const { data, dataUrl, error, loading, denied, invalid, reload } = useResource<{ items: BalanceStatuses }>(url);
