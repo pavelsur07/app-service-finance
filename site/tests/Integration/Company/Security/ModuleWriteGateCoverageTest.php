@@ -68,8 +68,6 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         // Every route remains individually bound to its controller and exact actor gate.
         // Negative behavior: ModuleMixedRouteGateTest, BalanceLedgerUiTest and
         // LedgerReadAndPeriodTest (revocation, delegated rights, owner-only mutation).
-        'balance_document_new' => ['balance-prepare', 'App\Balance\Controller\BalanceDocumentController::__invoke'],
-        'balance_document' => ['balance-prepare', 'App\Balance\Controller\BalanceDocumentController::__invoke'],
         'api_balance_accounts_create' => ['balance-manage', 'App\Balance\Controller\Api\Account\CreateBalanceAccountController::__invoke'],
         'api_balance_accounts_update' => ['balance-manage', 'App\Balance\Controller\Api\Account\UpdateBalanceAccountController::__invoke'],
         'api_balance_accounts_archive' => ['balance-manage', 'App\Balance\Controller\Api\Account\ArchiveBalanceAccountController::__invoke'],
@@ -86,13 +84,10 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'balance_structure_move' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMoveController::__invoke'],
         'balance_structure_delete' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
         'balance_structure_archive' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
-        'balance_document_post' => ['balance-document-mutation', 'App\Balance\Controller\BalanceDocumentMutationController::__invoke'],
-        'balance_document_delete' => ['balance-document-mutation', 'App\Balance\Controller\BalanceDocumentMutationController::__invoke'],
         'balance_access' => ['balance-manage', 'App\Balance\Controller\BalanceGrantsController::__invoke'],
         'balance_structure_link_money_accounts_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_structure_link_money_funds_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_periods' => ['balance-periods', 'App\Balance\Controller\BalancePeriodsController::__invoke'],
-        'balance_document_reverse' => ['balance-post', 'App\Balance\Controller\BalanceReversalController::__invoke'],
         'balance_setup' => ['balance-manage', 'App\Balance\Controller\BalanceSetupController::__invoke'],
         'balance_cash' => ['balance-manage', 'App\Balance\Controller\BalanceCashController::__invoke'],
         'balance_structure_seed' => ['balance-manage', 'App\Balance\Controller\BalanceStructureSeedController::__invoke'],
@@ -351,7 +346,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
     public function testBalancePolicyDoesNotAcceptReadOnlyOrWrongGrantControllers(): void
     {
         self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceAccountsController::class, '__invoke', 'balance-manage'));
-        self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceReversalController::class, '__invoke', 'balance-prepare'));
+        self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\Api\Document\ReverseBalanceDocumentController::class, '__invoke', 'balance-prepare'));
         self::assertTrue($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceCategoryEditController::class, '__invoke', 'balance-manage'));
     }
 
@@ -401,7 +396,6 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
             'balance-manage' => ['manage'],
             'balance-prepare' => ['prepare'],
             'balance-post' => ['post'],
-            'balance-document-mutation' => ['post', 'prepare'],
             'balance-periods' => ['manage_periods', 'reopen_periods'],
             'balance-disabled' => [],
             default => null,

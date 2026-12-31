@@ -68,6 +68,7 @@ export default defineConfig({
                 counterparties_page: "./assets/react/entrypoints/counterparties_page.tsx",
                 balance_structure_page: "./assets/react/entrypoints/balance_structure_page.tsx",
                 balance_accounts_page: "./assets/react/entrypoints/balance_accounts_page.tsx",
+                balance_document_page: "./assets/react/entrypoints/balance_document_page.tsx",
                 pl_report_page: "./assets/react/entrypoints/pl_report_page.tsx",
                 partners: "./assets/react/entrypoints/partners.tsx",
                 partner_switcher: "./assets/react/entrypoints/partner_switcher.tsx",

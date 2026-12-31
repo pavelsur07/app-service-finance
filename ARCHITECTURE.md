@@ -832,7 +832,7 @@ Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/defa
 
 ## Модуль Balance
 
-Редактор документов вызывает `BalanceLedgerService::saveAndPost` с правами `prepare` и `post`. Под блокировкой книги сервис сохраняет введённые поля и проводит документ. При доменной ошибке проведения откатывается только проведение. Повтор идентичного запроса возвращает сохранённый результат, пока версия документа не изменилась.
+Документ сохраняет `SaveBalanceDocumentAction`: проведение — `BalanceLedgerService::saveAndPost` с правами `prepare` и `post`. Под блокировкой книги сервис сохраняет введённые поля и проводит документ. При доменной ошибке проведения откатывается только проведение. Повтор идентичного запроса возвращает сохранённый результат, пока версия документа не изменилась.
 
 `CashPresetCatalog` формирует предложения по BusinessProfile на основе `config/balance/cash_posting_templates`. Общая версия и дополнение профиля покрывают листья ядра ДДС. `CashFacade::postingCategories(companyId)` отдаёт активные нетехнические статьи без детей, направление, код и подсказку по точному названию. Только системный код взноса собственника допускает предварительный выбор корреспондирующего счёта. Название не присваивает group_code. Денежные счета сопоставляются в валюте книги, при неоднозначности выбор остаётся за владельцем.
 
@@ -856,6 +856,12 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 сохранённого, удаление с `version`, сторно. Отказ в проведении при сохранении — ответ 2xx со `status: draft` и причиной
 в `error`: черновик уже записан. Повтор с тем же `requestKey` возвращает тот же документ. Транзакцией владеет
 `BalanceLedgerService`.
+
+Экраны `/balance/accounts` и `/balance/documents/{new,id}` — React-острова `balance-accounts` и `balance-document`
+(`assets/react/modules/balance/features/`), вся запись — через этот API. Прежние адреса ведут туда же:
+`/balance/accounts/new` и `/{id}/edit` открывают окно счёта, `/balance/documents/{id}/reverse` — окно сторно
+(`?reverse=1`). Данные документа собирает `Infrastructure/Query/DocumentPageQuery`. Форма повторяет правила
+проведения только как подсказку: остаток ниже нуля предупреждает, решает сервис.
 
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 

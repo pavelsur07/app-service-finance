@@ -1,11 +1,11 @@
 ## Current checkpoint
 
-**Phase:** Stage 4 / 4.1
-**Status:** implementing
-**Stage base commit:** коммит Stage 3
+**Phase:** handoff
+**Status:** reviewing
+**Stage base commit:** 850d7ce62 (база задачи)
 
 ### Completed
-- Stage 1–3.
+- Stage 1–4.
 
 ### Exact next action
-- Stage 4: расчёты документа и Vitest.
+- Внутреннее ревью в свежей сессии, внешнее ревью, `make site-accept`, снимки рядом с refs, `handoff.md`.
