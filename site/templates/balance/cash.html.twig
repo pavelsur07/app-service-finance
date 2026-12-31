@@ -18,7 +18,7 @@
                 {% endfor %}
             </select>
         </label>
-        <button class="btn btn-outline-primary" name="action" value="rule">Сохранить</button>
+        <button class="btn btn-outline-primary" name="action" value="{{ source ? 'rule' : 'catalog' }}">Сохранить</button>
     </form>
 {% endmacro %}
 {% block balance_content %}
@@ -43,10 +43,22 @@
             {% endif %}
         </div>
     </section>
+    {% set names = choices.money|merge(choices.counter) %}
+    <nav class="btn-list mb-3" data-cash-mode aria-label="Режим настройки">
+        <a class="btn {{ not advanced ? 'btn-primary' : 'btn-outline-secondary' }}" href="{{ path('balance_cash') }}">Быстрая настройка</a>
+        <a class="btn {{ advanced ? 'btn-primary' : 'btn-outline-secondary' }}" href="{{ path('balance_cash', {mode: 'advanced'}) }}">Расширенная настройка</a>
+    </nav>
+    {% if preview %}
+        {% include 'balance/_cash_preview.html.twig' with {preview, companyId, settings, items, currency: book.currency} only %}
+    {% endif %}
+    {% if not advanced %}
+        {% include 'balance/_cash_quick.html.twig' with {plan, companyId, settings, items, names, selected} only %}
+    {% endif %}
     {% if book.initialized %}
         <section class="card vf-card mb-4"><div class="card-body">
             <h2 class="h3">Сверка с начала учета</h2>
             <form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+                {% if advanced %}<input type="hidden" name="mode" value="advanced">{% endif %}
                 <label>По дату включительно
                     <input type="date" class="form-control" required name="through" min="{{ book.start_date }}" max="{{ today }}" value="{{ report.date|default(today) }}">
                 </label>
@@ -96,6 +108,7 @@
             {% endif %}
         </div></section>
     {% endif %}
+    {% if advanced %}
     <section class="card vf-card mb-4"><div class="card-body">
         <h2 class="h3">Денежные счета</h2>
         {% for account in accounts %}
@@ -105,9 +118,17 @@
         {% endfor %}
         <a href="{{ path('balance_account_new') }}">Добавить счет баланса</a>
     </div></section>
+    {% include 'balance/_cash_advanced.html.twig' with {plan, companyId, settings, items, names, filter, filters, directory, choices, edit} only %}
+    {% if exceptions %}
+        <section class="card vf-card mb-4"><div class="card-body">
+            <h2 class="h3">Правила контрагентов</h2>
+            {% for key, rule in exceptions %}
+                {{ _self.rule(companyId, settings, key, rule.title, choices.counter, '') }}
+            {% endfor %}
+        </div></section>
+    {% endif %}
     <h2 class="h3">Разбор и предварительный расчет</h2>
     <p>Назначение для одной операции важнее правила контрагента. Правило статьи действует на все платежи того же направления, если нет более точного назначения.</p>
-    {% set names = choices.money|merge(choices.counter) %}
     {% for row in rows %}
         <details class="card vf-card mb-2">
             <summary class="card-body">
@@ -137,8 +158,9 @@
         <p>Нет действующих операций за выбранный период.</p>
     {% endfor %}
     <div class="btn-list mt-3">
-        {% if sourceId %}<a href="{{ path('balance_cash') }}">Все операции</a>{% endif %}
-        {% if page > 1 %}<a class="btn" href="{{ path('balance_cash', {page: page - 1}) }}">Назад</a>{% endif %}
-        {% if more %}<a class="btn" href="{{ path('balance_cash', {page: page + 1}) }}">Далее</a>{% endif %}
+        {% if sourceId %}<a href="{{ path('balance_cash', {mode: 'advanced'}) }}">Все операции</a>{% endif %}
+        {% if page > 1 %}<a class="btn" href="{{ path('balance_cash', {mode: 'advanced', page: page - 1}) }}">Назад</a>{% endif %}
+        {% if more %}<a class="btn" href="{{ path('balance_cash', {mode: 'advanced', page: page + 1}) }}">Далее</a>{% endif %}
     </div>
+    {% endif %}
 {% endblock %}
