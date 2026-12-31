@@ -174,6 +174,12 @@ SQL, ['company' => $companyId, 'from' => $effectiveFrom ?? $from, 'to' => $to]);
         });
     }
 
+    /** Черновики с датой не позже указанной: в остатки они не входят. */
+    public function draftsThrough(string $companyId, string $date): int
+    {
+        return (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date<=?", [$companyId, $date]);
+    }
+
     /** @return array<string, mixed> */
     public function compare(string $companyId, string $date1, string $date2): array
     {

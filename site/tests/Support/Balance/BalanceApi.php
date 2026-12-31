@@ -70,4 +70,44 @@ trait BalanceApi
             [Uuid::uuid7()->toString(), $company->getId(), $member, $prepare ? 1 : 0, $post ? 1 : 0],
         );
     }
+
+    /** @param list<array{string, string, string}> $lines счёт, направление, сумма */
+    private function postBalance(KernelBrowser $client, string $kind, string $date, array $lines, string $reason = 'Проверка'): string
+    {
+        $saved = $this->ok($client, 'POST', '/api/balance/documents', $this->balanceDocument($kind, $date, $lines, true, $reason));
+        self::assertSame('posted', $saved['status'], (string) json_encode($saved, \JSON_UNESCAPED_UNICODE));
+
+        return (string) $saved['id'];
+    }
+
+    /**
+     * @param list<array{string, string, string}> $lines
+     *
+     * @return array<string, mixed>
+     */
+    private function balanceDocument(string $kind, string $date, array $lines, bool $post, string $reason = 'Проверка'): array
+    {
+        return [
+            'requestKey' => Uuid::uuid7()->toString(), 'kind' => $kind, 'date' => $date, 'reason' => $reason, 'version' => null, 'post' => $post, 'confirmZero' => false,
+            'lines' => array_map(static fn (array $line): array => ['accountId' => $line[0], 'direction' => $line[1], 'amount' => $line[2]], $lines),
+        ];
+    }
+
+    /** Переносит статью под группу; группа создаётся в корне. */
+    private function groupOf(Company $company, string $name, string ...$articleIds): string
+    {
+        $group = $this->article($company, $name);
+        $db = $this->em()->getConnection();
+        $db->executeStatement("UPDATE balance_articles SET kind='group' WHERE id=?", [$group]);
+        foreach ($articleIds as $id) {
+            $db->executeStatement('UPDATE balance_articles SET parent_id=?,level=level+1 WHERE id=?', [$group, $id]);
+        }
+
+        return $group;
+    }
+
+    private function articleOf(string $accountId): string
+    {
+        return (string) $this->em()->getConnection()->fetchOne('SELECT article_id FROM balance_accounts WHERE id=?', [$accountId]);
+    }
 }

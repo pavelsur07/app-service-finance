@@ -6,6 +6,8 @@ namespace App\Tests\Integration\Balance;
 
 use App\Balance\Application\BalanceLedgerService;
 use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Http\LedgerPeriod;
+use App\Balance\Infrastructure\Query\CardQuery;
 use App\Balance\Infrastructure\Query\JournalQuery;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
@@ -299,10 +301,10 @@ final class BalanceLedgerServiceTest extends IntegrationTestCase
         $this->connection->executeStatement("UPDATE balance_articles SET parent_id = ?, level = 2 WHERE company_id = ? AND type = 'asset' AND id <> ?", [$group, $this->companyId, $group]);
         $this->document('opening', '2025-01-01', ['money' => '0.01', 'equipment' => '92233720368547758.06', 'equity' => '92233720368547758.07']);
         $this->document('operation', '2025-01-02', ['money' => '0.01', 'equipment' => '-0.01']);
-        $card = (new LedgerQuery($this->connection))->articleCard($this->companyId, $group, '2025-01-01', '2025-01-31');
-        self::assertCount(2, $card['entries']);
-        foreach ($card['entries'] as $entry) {
-            self::assertSame((string) \PHP_INT_MAX, $entry['balance']);
+        $card = (new CardQuery($this->connection, new LedgerQuery($this->connection)))->article($this->companyId, $group, new LedgerPeriod('2025-01-01', '2025-01-31'), true);
+        self::assertCount(2, $card->rows);
+        foreach ($card->rows as $row) {
+            self::assertSame((string) \PHP_INT_MAX, $row->balance);
         }
     }
 
