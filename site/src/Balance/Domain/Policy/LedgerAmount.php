@@ -26,6 +26,12 @@ final class LedgerAmount
         return (string) Money::fromString($decimal, $currency)->amountMinor();
     }
 
+    /** Уже рассчитанная сумма, в том числе ноль и минус, — в минимальных единицах валюты. */
+    public static function signedMinor(string $decimal, string $currency): string
+    {
+        return (string) Money::fromString($decimal, $currency)->amountMinor();
+    }
+
     public static function decimal(string $minor, string $currency): string
     {
         if (!preg_match('/^-?\d+$/D', $minor) || !Currencies::exists($currency)) {

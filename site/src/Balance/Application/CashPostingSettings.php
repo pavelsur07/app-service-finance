@@ -8,6 +8,7 @@ use App\Balance\Application\DTO\BalancePostingAccount;
 use App\Balance\Domain\Policy\CashPostingLines;
 use App\Balance\Domain\Policy\CashPostingRules;
 use App\Balance\Enum\BalanceDirection;
+use App\Balance\Exception\BalanceFieldsException;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Facade\BalanceFacade;
 use App\Balance\Security\BalanceAccess;
@@ -25,6 +26,8 @@ use Ramsey\Uuid\Uuid;
 final readonly class CashPostingSettings
 {
     public const MONEY_ARTICLES = ['CASH_BANK', 'CASH_REGISTER', 'CASH_PAYMENT_SYSTEMS'];
+    /** Счета выплат площадок: на всю статью не назначаются. */
+    public const MARKETPLACES = ['ACC_AR_WB', 'ACC_AR_OZON'];
 
     public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties)
     {
@@ -68,10 +71,71 @@ final readonly class CashPostingSettings
         return $keys;
     }
 
-    /** @param array<string,string> $changes */
-    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, ?string $sourceId = null, ?string $batch = null): void
+    /**
+     * Строки операции без счёта расчётов: назначения нет или назначенный счёт недоступен.
+     *
+     * Перевод, чужая валюта, дата до входящего остатка и операция с ошибкой данных назначения не ждут.
+     *
+     * @param BalanceSource $source
+     * @param array<string,string> $rules
+     * @param Choices $choices
+     *
+     * @return array<int,string|null> номер строки => недоступное правило, null — правила нет
+     */
+    public static function unassigned(array $source, string $currency, array $rules, array $choices): array
     {
-        $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sourceId, $batch): void {
+        $missing = [];
+        if (self::needsCounter($source, $currency)) {
+            foreach (self::keys($source) as $index => $keys) {
+                $key = CashPostingRules::match($keys, $rules);
+                if (null === $key || !isset($choices['counter'][$rules[$key]])) {
+                    $missing[$index] = $key;
+                }
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * Счета ДДС операции, не связанные со счётом баланса. Сторона вне валюты книги или до входящего остатка не считается.
+     *
+     * @param BalanceSource $source
+     * @param array<string,string> $rules
+     * @param Choices $choices
+     *
+     * @return list<string>
+     */
+    public static function unlinked(array $source, string $currency, array $rules, array $choices): array
+    {
+        $accounts = [];
+        if (null === $source['issue']) {
+            if ($source['currency'] === $currency && !($source['beforeOpening'] ?? false)) {
+                $accounts[] = $source['accountId'];
+            }
+            if (null !== $source['targetId'] && ($source['targetCurrency'] ?? null) === $currency && !($source['targetBeforeOpening'] ?? false)) {
+                $accounts[] = $source['targetId'];
+            }
+        }
+
+        return array_values(array_filter($accounts, static fn (string $id): bool => !isset($choices['money'][$rules['money:'.$id] ?? ''])));
+    }
+
+    /** @param BalanceSource $source */
+    public static function needsCounter(array $source, string $currency): bool
+    {
+        return null === $source['targetTransactionId'] && null === $source['issue'] && $source['currency'] === $currency && !($source['beforeOpening'] ?? false);
+    }
+
+    /**
+     * Пачка сохраняется целиком или не сохраняется: отказ называет каждое неверное правило.
+     *
+     * @param array<string,string> $changes
+     * @param string|list<string>|null $sources операции, для которых назначают счёт; у списка потерянный ключ — конфликт версий
+     */
+    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null): void
+    {
+        $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch): void {
             $this->access->lockForMutation($companyId, $actor, 'manage');
             $book = $this->db->fetchAssociative('SELECT id,currency,start_date,initialized FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actor, 'manage');
@@ -105,9 +169,10 @@ final readonly class CashPostingSettings
             }
             if ([] !== $changes) {
                 $choices = $this->choices($companyId);
-                $allowed = [];
-                if (null !== $sourceId && Uuid::isValid($sourceId)) {
-                    foreach ($this->cash->balanceSources($companyId, $book['start_date'], self::today(), $sourceId) as $source) {
+                $allowed = $errors = [];
+                $sourceIds = array_values(array_filter((array) $sources, Uuid::isValid(...)));
+                if ([] !== $sourceIds) {
+                    foreach ($this->cash->balanceSourcesByIds($companyId, $book['start_date'], self::today(), $sourceIds) as $source) {
                         foreach (self::keys($source) as $keys) {
                             foreach ($keys as $key) {
                                 $allowed[$key] = 'counter';
@@ -115,7 +180,7 @@ final readonly class CashPostingSettings
                         }
                     }
                 }
-                if (null === $sourceId) {
+                if (null === $sources) {
                     $categories = array_column($this->cash->postingCategories($companyId), null, 'id');
                     foreach ($changes as $key => $value) {
                         if (!preg_match('/^(?:category|party:([a-f0-9-]+)):(in|out):([a-f0-9-]+)$/D', $key, $parts) || !isset($categories[$parts[3]])) {
@@ -150,23 +215,43 @@ final readonly class CashPostingSettings
                                 };
                                 $articleId = $this->db->fetchOne("SELECT id FROM balance_articles WHERE company_id=? AND code=? AND type='asset' AND NOT is_archived", [$companyId, $article]);
                                 if (!$articleId) {
-                                    throw new BalanceLedgerException('Сначала настройте статью денежных средств.');
+                                    $errors[$key] = 'Сначала настройте статью денежных средств.';
+                                    continue;
                                 }
-                                $value = $this->structure->saveAccount($companyId, $actor, $articleId, $account->name, 'DDS_'.$account->id, false);
+                                try {
+                                    $value = $this->structure->saveAccount($companyId, $actor, $articleId, $account->name, 'DDS_'.$account->id, false);
+                                } catch (BalanceLedgerException $e) {
+                                    $errors[$key] = $e->getMessage();
+                                    continue;
+                                }
                                 $choices = $this->choices($companyId);
                             }
                         }
                     }
-                    if (!isset($allowed[$key], $choices[$allowed[$key]][$value])) {
-                        throw new BalanceLedgerException('Проверьте доступность статьи и счета в этой компании.');
+                    if (!isset($allowed[$key]) && is_array($sources)) {
+                        throw new BalanceLedgerException('Операции изменились. Проверьте назначение ещё раз.', 409);
                     }
-                    if (str_starts_with($key, 'category:') && in_array($choices['counter'][$value]->code, ['ACC_AR_WB', 'ACC_AR_OZON'], true)) {
-                        throw new BalanceLedgerException('Для выплаты площадки укажите контрагента или одну операцию.');
+                    if (!isset($allowed[$key], $choices[$allowed[$key]][$value])) {
+                        $errors[$key] = 'Проверьте доступность статьи и счета в этой компании.';
+                        continue;
+                    }
+                    if (str_starts_with($key, 'category:') && in_array($choices['counter'][$value]->code, self::MARKETPLACES, true)) {
+                        $errors[$key] = 'Для выплаты площадки укажите контрагента или одну операцию.';
+                        continue;
                     }
                     $settings['rules'][$key] = $value;
                 }
                 $money = array_filter($settings['rules'], static fn (string $key): bool => str_starts_with($key, 'money:'), \ARRAY_FILTER_USE_KEY);
-                if (count($money) !== count(array_unique($money))) {
+                $repeated = array_filter(array_count_values($money), static fn (int $count): bool => $count > 1);
+                foreach (array_intersect_key($money, $changes) as $key => $value) {
+                    if (isset($repeated[$value])) {
+                        $errors[$key] = 'Каждому денежному счету нужен отдельный счет баланса.';
+                    }
+                }
+                if ([] !== $errors) {
+                    throw new BalanceFieldsException($errors, reset($errors));
+                }
+                if ([] !== $repeated) {
                     throw new BalanceLedgerException('Каждому денежному счету нужен отдельный счет баланса.');
                 }
             }

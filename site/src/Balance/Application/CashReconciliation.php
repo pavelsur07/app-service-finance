@@ -21,7 +21,7 @@ final readonly class CashReconciliation
     }
 
     /** @phpstan-impure
-     * @return array{digest:string,matched:bool,openingOk:bool,manual:bool,outside:int,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string} */
+     * @return array{digest:string,matched:bool,openingOk:bool,manual:bool,outside:int,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string,counts:array{unassigned:int,failed:int,processing:int,ready:int,replace:int},exchanges:list<array{source:string,reference:string,date:string,amount:string}>} */
     public function report(string $companyId, string $date): array
     {
         $to = LedgerAmount::date($date);
@@ -96,10 +96,14 @@ final readonly class CashReconciliation
         $hash = hash_init('sha256');
         hash_update($hash, json_encode([$companyId, $date, $book['version'], $settings['revision'], $accounts, $manualRows], \JSON_THROW_ON_ERROR));
         $missing = $total = $linked = 0;
+        // Разбивка для показа: в контрольную сумму и `matched` не входит.
+        $counts = ['unassigned' => 0, 'failed' => 0, 'processing' => 0, 'ready' => 0, 'replace' => 0];
+        $exchanges = $documentIds = [];
         $issues = $ready = $retry = $exchange = [];
         $closed = $this->db->fetchOne('SELECT MAX(month) FROM balance_periods WHERE company_id=? AND is_closed=true', [$companyId]);
         $closedThrough = $closed ? LedgerAmount::date($closed)->format('Y-m-t') : '';
-        $offset = $outside = 0;
+        $outside = 0;
+        $last = null;
         // При удалении или переносе за границу отчёта сама операция уже не попадёт в выборку ДДС.
         $unresolved = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
             SELECT s.source_id,s.document_id,s.failure,s.due,o.operation_date FROM balance_cash_sources s
@@ -108,8 +112,8 @@ final readonly class CashReconciliation
             ORDER BY s.source_id
             SQL, [$companyId, $date]);
         do {
-            $batch = $this->cash->balanceSources($companyId, $book['start_date'], $date, null, 500, $offset);
-            $offset += count($batch);
+            $batch = $this->cash->balanceSourcesAfter($companyId, $book['start_date'], $date, $last, 500);
+            $last = end($batch) ?: null;
             $states = $this->query->cashStates($companyId, array_column($batch, 'id'));
             foreach ($batch as $source) {
                 $id = $source['id'];
@@ -125,12 +129,15 @@ final readonly class CashReconciliation
                     continue;
                 }
                 ++$total;
+                $unassigned = [] !== CashPostingSettings::unassigned($source, $currency, $settings['rules'], $choices);
+                $counts['unassigned'] += $unassigned ? 1 : 0;
                 if (isset($source['targetAmount'], $source['targetId']) && $sourceInBook !== $targetInBook && !isset($states[$id]['document_id'])) {
                     $incoming = $targetInBook;
                     $cashId = $incoming ? $source['targetId'] : $source['accountId'];
                     $ref = ($targetCurrency === $source['currency'] ? 'Перевод ДДС ' : 'Обмен ДДС ').$id;
                     $references[$ref] = [$settings['rules']['money:'.$cashId] ?? '', $source['date'], $incoming ? $source['targetAmount'] : '-'.$source['amount']];
                     $exchange[$ref] = $id;
+                    $exchanges[$ref] = ['source' => $id, 'reference' => $ref, 'date' => $source['date'], 'amount' => $references[$ref][2]];
                     hash_update($hash, json_encode([$source, $states[$id] ?? null], \JSON_THROW_ON_ERROR));
                     continue;
                 }
@@ -138,6 +145,12 @@ final readonly class CashReconciliation
                 $state = $states[$id] ?? null;
                 if (isset($state['document_id'])) {
                     ++$linked;
+                    $documentIds[$id] = true;
+                }
+                if (!$unassigned && isset($state['due'])) {
+                    ++$counts['processing'];
+                } elseif (!$unassigned && isset($state['failure']) && [] === CashPostingSettings::unlinked($source, $currency, $settings['rules'], $choices)) {
+                    ++$counts['failed'];
                 }
                 $issue = null;
                 try {
@@ -150,11 +163,15 @@ final readonly class CashReconciliation
                         if ($source['date'] <= $closedThrough || ($state['operation_date'] ?? $source['date']) <= $closedThrough) {
                             $issue = 'Период закрыт. Проверьте дату платежа.';
                         } elseif (isset($state['failure'])) {
+                            ++$counts['ready'];
                             if (count($retry) < 100) {
                                 $retry[] = $id;
                             }
-                        } elseif (count($ready) < 100) {
-                            $ready[] = $id;
+                        } else {
+                            ++$counts['ready'];
+                            if (count($ready) < 100) {
+                                $ready[] = $id;
+                            }
                         }
                     }
                 } catch (BalanceLedgerException $e) {
@@ -176,11 +193,17 @@ final readonly class CashReconciliation
             if (count($issues) < 100) {
                 $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает исправления');
             }
-            if (null === $state['due'] && $state['operation_date'] > $closedThrough && count($retry) < 100) {
-                $retry[] = $id;
+            $documentIds[$id] = true;
+            ++$counts[null === $state['due'] ? 'failed' : 'processing'];
+            if (null === $state['due'] && $state['operation_date'] > $closedThrough) {
+                ++$counts['ready'];
+                if (count($retry) < 100) {
+                    $retry[] = $id;
+                }
             }
         }
         $ready = array_slice(array_merge($ready, $retry), 0, 100);
+        $counts['replace'] = count(array_intersect_key(array_flip($ready), $documentIds));
         $manual = false;
         foreach ($manualRows as $line) {
             $ref = $line['reason'];
@@ -202,7 +225,7 @@ final readonly class CashReconciliation
         $matched = $matched && $openingOk && 0 === $missing && $documents === $linked;
         $digest = hash_final($hash);
 
-        return compact('outside', 'date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest');
+        return compact('outside', 'date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest', 'counts') + ['exchanges' => array_values(array_intersect_key($exchanges, $references))];
     }
 
     public function apply(string $companyId, string $actor, string $date, string $digest): int

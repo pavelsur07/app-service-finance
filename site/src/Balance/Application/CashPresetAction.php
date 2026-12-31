@@ -80,12 +80,13 @@ final readonly class CashPresetAction
             }
         }
         hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $today], \JSON_THROW_ON_ERROR));
-        $outside = $offset = $ready = $missing = $posted = $transfers = 0;
+        $outside = $ready = $missing = $posted = $transfers = 0;
         $inflow = $outflow = '0.00';
         $effects = $issues = [];
+        $last = null;
         do {
-            $batch = $this->cash->balanceSources($companyId, $book['start_date'], $today, null, 500, $offset);
-            $offset += count($batch);
+            $batch = $this->cash->balanceSourcesAfter($companyId, $book['start_date'], $today, $last, 500);
+            $last = end($batch) ?: null;
             $states = $this->query->cashStates($companyId, array_column($batch, 'id'));
             foreach ($batch as $source) {
                 $id = $source['id'];
