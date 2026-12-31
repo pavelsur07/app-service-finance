@@ -1,0 +1,26 @@
+{% extends 'balance/layout.html.twig' %}
+{% set title = document ? 'Документ № ' ~ document.number : (book.initialized ? 'Новый документ' : 'Начальные остатки') %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_document_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_document_page') }}
+{% endblock %}
+
+{% block balance_content %}
+    {# Заголовок до загрузки острова; затем его рисует React: статус и действия меняются вместе с формой. #}
+    <div class="mb-4" data-island="balance-document" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="vf-page-head">
+            <div class="vf-page-head__title">
+                {% include 'balance/_path.html.twig' %}
+                <h1 class="page-title d-block">{{ title }}</h1>
+            </div>
+        </div>
+        <div class="card vf-ops-empty" role="status">Загрузка…</div>
+    </div>
+{% endblock %}

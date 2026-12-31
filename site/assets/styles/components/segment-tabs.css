@@ -1,0 +1,26 @@
+/* Переключатель `.vf-seg` с числом записей у каждой вкладки: «Сделки», «Типы расходов», «Счета учёта». */
+.vf-dl-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.vf-dl-tabs > button {
+    flex: none;
+    gap: 6px;
+}
+.vf-dl-n {
+    display: inline-block;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 9px;
+    background: var(--vf-hover-bg);
+    color: var(--vf-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: center;
+}
+.vf-dl-tabs > button.active .vf-dl-n {
+    background: var(--vf-surface);
+    color: var(--vf-primary);
+}
