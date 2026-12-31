@@ -7,7 +7,6 @@ namespace App\Balance\Controller\Api\Cash;
 use App\Balance\Api\Request\BalanceCashPresetApplyRequest;
 use App\Balance\Api\Request\BalanceDocumentSaveRequest;
 use App\Balance\Api\Response\BalanceCashRevision;
-use App\Balance\Application\CashPostingSettings;
 use App\Balance\Application\CashPresetAction;
 use App\Balance\Security\BalanceAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -26,7 +25,6 @@ final class ApplyBalanceCashPresetController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $activeCompany,
         private readonly BalanceAccess $access,
-        private readonly CashPostingSettings $settings,
         private readonly CashPresetAction $presets,
     ) {
     }
@@ -43,8 +41,6 @@ final class ApplyBalanceCashPresetController extends AbstractController
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $actor = $this->access->actor($companyId, 'manage');
 
-        $this->presets->apply($companyId, $actor, $request->revision, $request->map(), $request->digest);
-
-        return $this->json(new BalanceCashRevision($this->settings->read($companyId)['revision']));
+        return $this->json(new BalanceCashRevision($this->presets->apply($companyId, $actor, $request->revision, $request->map(), $request->digest)));
     }
 }

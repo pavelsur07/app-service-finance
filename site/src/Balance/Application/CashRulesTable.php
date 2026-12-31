@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Balance\Application;
 
 use App\Balance\Api\Response\BalanceCashAccount;
-use App\Balance\Api\Response\BalanceCashParty;
 use App\Balance\Api\Response\BalanceCashRule;
 use App\Balance\Api\Response\BalanceCashRules;
 use App\Balance\Domain\Policy\CashPostingRules;
@@ -13,7 +12,6 @@ use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Cash\Facade\CashFacade;
 use App\Company\Facade\CounterpartyFacade;
-use App\Company\Facade\DTO\CounterpartyChoiceDTO;
 
 /**
  * Вкладка «Правила»: все назначения одной таблицей, в том числе недоступные. Один проход операций, без записи.
@@ -104,7 +102,6 @@ final readonly class CashRulesTable
             count($single),
             $table,
             BalanceCashAccount::listOf($choices),
-            array_map(static fn (CounterpartyChoiceDTO $party): BalanceCashParty => new BalanceCashParty($party->id, $party->label()), $this->parties->getSelectable($companyId)),
         );
     }
 

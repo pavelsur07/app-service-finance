@@ -41,8 +41,6 @@ final class SetBalanceCashAutomationController extends AbstractController
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $actor = $this->access->actor($companyId, 'manage');
 
-        $this->settings->save($companyId, $actor, $request->revision, [], $request->enabled);
-
-        return $this->json(new BalanceCashRevision($this->settings->read($companyId)['revision']));
+        return $this->json(new BalanceCashRevision($this->settings->save($companyId, $actor, $request->revision, [], $request->enabled)));
     }
 }

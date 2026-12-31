@@ -6766,6 +6766,7 @@ export interface components {
             /** Format: date */
             opened: string | null;
             entry: string | null;
+            entered: boolean;
         };
         BalanceCashExchange: {
             id: string;
@@ -6816,17 +6817,12 @@ export interface components {
             marketplaces: boolean;
             create: boolean;
         };
-        BalanceCashParty: {
-            id: string;
-            name: string;
-        };
         BalanceCashRules: {
             revision: number;
             profile: string;
             single: number;
             rows: components["schemas"]["BalanceCashRule"][];
             accounts: components["schemas"]["BalanceCashAccount"][];
-            parties: components["schemas"]["BalanceCashParty"][];
         };
         BalanceCashPresetOpening: {
             name: string;

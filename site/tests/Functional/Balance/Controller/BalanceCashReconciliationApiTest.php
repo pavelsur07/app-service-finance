@@ -162,6 +162,7 @@ final class BalanceCashReconciliationApiTest extends WebTestCaseBase
         $rows = array_column($report['accounts'], null, 'name');
         self::assertSame(['5000', '0'], [$rows['Расчётный счёт']['opening'], $rows['Расчётный счёт']['initial']]);
         self::assertSame([null, 'Ввод ДДС '.$late->getId(), '2026-08-10', '1700'], [$rows['Новый банк']['actual'], $rows['Новый банк']['reference'], $rows['Новый банк']['opened'], $rows['Новый банк']['entry']]);
+        self::assertSame([true, false], [$rows['Расчётный счёт']['entered'], $rows['Новый банк']['entered']]);
         self::assertSame([['id' => $exchange->getId(), 'reference' => 'Обмен ДДС '.$exchange->getId(), 'date' => '2026-08-05', 'amount' => '-1000']], $report['exchanges']);
         self::assertStringContainsString('Проведите вручную', array_column($report['issues'], 'text', 'id')[$exchange->getId()]);
         $this->fails($client, 422, 'balance_validation_failed', 'GET', self::URL.'?date=2026-07-31');

@@ -143,16 +143,17 @@ final readonly class CashPresetAction
     }
 
     /** @param array<string,string> $changes */
-    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest): void
+    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest): int
     {
         if (!hash_equals($this->preview($companyId, $changes)['digest'], $digest)) {
             throw new BalanceLedgerException('Данные изменились. Повторите предпросмотр.', 409);
         }
-        $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply');
+
+        return $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply');
     }
 
-    public function undo(string $companyId, string $actor, int $revision): void
+    public function undo(string $companyId, string $actor, int $revision): int
     {
-        $this->settings->save($companyId, $actor, $revision, [], batch: 'undo');
+        return $this->settings->save($companyId, $actor, $revision, [], batch: 'undo');
     }
 }

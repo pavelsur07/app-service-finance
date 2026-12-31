@@ -33,9 +33,7 @@ final readonly class AssignCashAccountAction
             }
         }
         if (null === $request->accountId) {
-            $this->settings->save($companyId, $actor, $request->revision, $changes, sources: $request->sourceIds);
-
-            return $this->result($companyId, [], false);
+            return $this->result($companyId, $this->settings->save($companyId, $actor, $request->revision, $changes, sources: $request->sourceIds), [], false);
         }
         // Более точное правило с недоступным счётом перекрыло бы новое.
         $counter = $this->settings->choices($companyId)['counter'];
@@ -49,9 +47,9 @@ final readonly class AssignCashAccountAction
         $affected = 'operation' === $request->scope ? $request->sourceIds : $this->waiting($companyId, $rules, $changes);
 
         return $this->db->transactional(function () use ($companyId, $actor, $request, $changes, $obsolete, $affected, $undoable): BalanceCashAssigned {
-            $this->settings->save($companyId, $actor, $request->revision, $changes + $obsolete, sources: $request->sourceIds);
+            $revision = $this->settings->save($companyId, $actor, $request->revision, $changes + $obsolete, sources: $request->sourceIds);
 
-            return $this->result($companyId, $affected, $undoable);
+            return $this->result($companyId, $revision, $affected, $undoable);
         });
     }
 
@@ -84,14 +82,14 @@ final readonly class AssignCashAccountAction
     }
 
     /** @param list<string> $affected */
-    private function result(string $companyId, array $affected, bool $undoable): BalanceCashAssigned
+    private function result(string $companyId, int $revision, array $affected, bool $undoable): BalanceCashAssigned
     {
         $queued = 0;
         foreach (array_chunk($affected, 5000) as $ids) {
             $queued += count(array_filter($this->query->cashStates($companyId, $ids), static fn (array $state): bool => null !== $state['due']));
         }
-        $settings = $this->settings->read($companyId);
+        $enabled = null !== $this->settings->read($companyId)['owner'];
 
-        return new BalanceCashAssigned($settings['revision'], null !== $settings['owner'], $queued, count($affected) - $queued, $undoable && null === $settings['owner']);
+        return new BalanceCashAssigned($revision, $enabled, $queued, count($affected) - $queued, $undoable && !$enabled);
     }
 }

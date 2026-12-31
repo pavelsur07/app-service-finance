@@ -21,7 +21,7 @@ final readonly class CashReconciliation
     }
 
     /** @phpstan-impure
-     * @return array{digest:string,matched:bool,openingOk:bool,manual:bool,outside:int,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string,counts:array{unassigned:int,failed:int,processing:int,ready:int,replace:int},exchanges:list<array{source:string,reference:string,date:string,amount:string}>} */
+     * @return array{digest:string,matched:bool,openingOk:bool,manual:bool,outside:int,missing:int,total:int,ready:list<string>,accounts:list<array<string,mixed>>,issues:array<string,string>,date:string,counts:array{unassigned:int,failed:int,processing:int,ready:int,replace:int},exchanges:list<array{source:string,reference:string,date:string,amount:string}>,awaiting:list<string>} */
     public function report(string $companyId, string $date): array
     {
         $to = LedgerAmount::date($date);
@@ -225,7 +225,7 @@ final readonly class CashReconciliation
         $matched = $matched && $openingOk && 0 === $missing && $documents === $linked;
         $digest = hash_final($hash);
 
-        return compact('outside', 'date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest', 'counts') + ['exchanges' => array_values(array_intersect_key($exchanges, $references))];
+        return compact('outside', 'date', 'accounts', 'total', 'missing', 'matched', 'openingOk', 'manual', 'issues', 'ready', 'digest', 'counts') + ['exchanges' => array_values(array_intersect_key($exchanges, $references)), 'awaiting' => array_keys($references)];
     }
 
     public function apply(string $companyId, string $actor, string $date, string $digest): int

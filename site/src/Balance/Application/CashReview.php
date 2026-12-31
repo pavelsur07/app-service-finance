@@ -84,6 +84,9 @@ final readonly class CashReview
                 $groups[$id]['amount'] = bcadd($groups[$id]['amount'], $amount, 0);
                 $groups[$id]['last'] = $source['date'];
                 $groups[$id]['broken'][null === $rule ? '' : CashPostingRules::level($rule)] = true;
+                if (self::OPERATIONS === count($groups[$id]['operations'])) {
+                    array_shift($groups[$id]['operations']);
+                }
                 $groups[$id]['operations'][] = ['id' => $source['id'], 'date' => $source['date'], 'accountId' => $source['accountId'], 'amount' => $amount];
                 $articles[$article] = ['count' => ($articles[$article]['count'] ?? 0) + 1, 'amount' => bcadd($articles[$article]['amount'] ?? '0', $amount, 0)];
             }
@@ -113,7 +116,7 @@ final readonly class CashReview
         if ([] === $groups) {
             return [];
         }
-        $shown = array_map(static fn (array $group): array => array_reverse(array_slice($group['operations'], -self::OPERATIONS)), $groups);
+        $shown = array_map(static fn (array $group): array => array_reverse($group['operations']), $groups);
         $summaries = $this->cash->balanceSourceSummaries($companyId, array_values(array_unique(array_column(array_merge(...array_values($shown)), 'id'))));
         $accounts = array_column($this->cash->listMoneyAccounts($companyId, false), 'name', 'id');
         $categories = array_column($this->cash->getCashflowCategoryTree($companyId), 'name', 'id');

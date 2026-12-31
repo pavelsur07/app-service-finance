@@ -7,7 +7,7 @@ namespace App\Balance\Api\Response;
 use OpenApi\Attributes as OA;
 
 /** Счёт в сверке. Суммы в минимальных единицах, null — нет связи. */
-#[OA\Schema(required: ['name', 'opening', 'initial', 'expected', 'actual', 'difference', 'reference', 'opened', 'entry'])]
+#[OA\Schema(required: ['name', 'opening', 'initial', 'expected', 'actual', 'difference', 'reference', 'opened', 'entry', 'entered'])]
 final readonly class BalanceCashReconciledAccount
 {
     /**
@@ -18,6 +18,7 @@ final readonly class BalanceCashReconciledAccount
      * @param string|null $reference точное основание ручного ввода остатка: счёт начат позже книги
      * @param string|null $opened дата начального остатка счёта
      * @param string|null $entry сумма ручного ввода
+     * @param bool $entered остаток уже введён или вводить его не нужно
      */
     public function __construct(
         public string $name,
@@ -30,6 +31,7 @@ final readonly class BalanceCashReconciledAccount
         #[OA\Property(type: 'string', format: 'date', nullable: true)]
         public ?string $opened,
         public ?string $entry,
+        public bool $entered,
     ) {
     }
 }

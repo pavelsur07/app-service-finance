@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Balance\Api\Request;
 
+use App\Balance\Exception\BalanceLedgerException;
 use OpenApi\Attributes as OA;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -28,6 +29,14 @@ final readonly class BalanceCashRuleChange
      */
     public static function map(array $changes): array
     {
-        return array_map(static fn (self $change): string => $change->accountId ?? '', array_column($changes, null, 'key'));
+        $map = [];
+        foreach ($changes as $change) {
+            if (isset($map[$change->key])) {
+                throw new BalanceLedgerException('Одно правило указано дважды.');
+            }
+            $map[$change->key] = $change->accountId ?? '';
+        }
+
+        return $map;
     }
 }

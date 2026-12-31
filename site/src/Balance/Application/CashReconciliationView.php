@@ -50,6 +50,7 @@ final readonly class CashReconciliationView
                     $row['reference'] ?? null,
                     isset($row['reference']) ? $row['opened'] : null,
                     isset($row['reference']) ? $minor($row['entry']) : null,
+                    !in_array($row['reference'] ?? null, $report['awaiting'], true),
                 ), $report['accounts']),
                 array_map(static fn (array $row): BalanceCashExchange => new BalanceCashExchange($row['source'], $row['reference'], $row['date'], (string) $minor($row['amount'])), $report['exchanges']),
                 BalanceCashIssue::listOf($report['issues']),

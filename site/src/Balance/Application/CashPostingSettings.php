@@ -132,10 +132,12 @@ final readonly class CashPostingSettings
      *
      * @param array<string,string> $changes
      * @param string|list<string>|null $sources операции, для которых назначают счёт; у списка потерянный ключ — конфликт версий
+     *
+     * @return int новая версия настроек
      */
-    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null): void
+    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null): int
     {
-        $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch): void {
+        return $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch): int {
             $this->access->lockForMutation($companyId, $actor, 'manage');
             $book = $this->db->fetchAssociative('SELECT id,currency,start_date,initialized FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actor, 'manage');
@@ -268,6 +270,8 @@ final readonly class CashPostingSettings
                 'author_id' => $actor, 'action' => 'cash_settings', 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
                 'changes' => json_encode(['revision' => $settings['revision'], 'batch' => $batch, 'presetVersion' => $settings['presetVersion'] ?? null, 'before' => ['owner' => $before['owner'], 'rules' => array_intersect_key($before['rules'], $changes)], 'after' => ['owner' => $settings['owner'], 'rules' => array_intersect_key($settings['rules'], $changes)]], \JSON_THROW_ON_ERROR),
             ]);
+
+            return $settings['revision'];
         });
     }
 

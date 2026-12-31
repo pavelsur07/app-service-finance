@@ -54,6 +54,19 @@ final class BalanceCashReviewApiTest extends WebTestCaseBase
         self::assertSame(5, $this->ok($client, 'GET', self::CASH.'/reconciliation?date='.$view['state']['today'])['unassigned']);
     }
 
+    public function testGroupKeepsOnlyTheLastHundredOperations(): void
+    {
+        [$client, $company] = $this->cashStarted();
+        $payment = $this->payment($this->moneyAccount($company), '1', '2026-08-03', $this->category($company, 'Поставщики'));
+        $columns = implode(',', array_diff($this->em()->getConnection()->fetchFirstColumn("SELECT column_name FROM information_schema.columns WHERE table_name='cash_transaction' AND is_generated='NEVER'"), ['id', 'occurred_at', 'external_id']));
+        $this->em()->getConnection()->executeStatement("INSERT INTO cash_transaction (id,occurred_at,$columns) SELECT gen_random_uuid(), DATE '2026-08-04'+(n/50), $columns FROM cash_transaction, generate_series(1,104) n WHERE id=?", [$payment->getId()]);
+
+        $group = $this->ok($client, 'GET', self::CASH)['groups'][0];
+
+        self::assertSame([105, '10500', 100, '2026-08-06'], [$group['count'], $group['amount'], count($group['operations']), $group['operations'][0]['date']]);
+        self::assertNotContains($payment->getId(), array_column($group['operations'], 'id'));
+    }
+
     public function testSkipsOperationsThatDoNotNeedAnAccount(): void
     {
         [$client, $company, $accounts] = $this->cashStarted();
@@ -219,7 +232,6 @@ final class BalanceCashReviewApiTest extends WebTestCaseBase
         $payouts = $rows['category:in:'.$sales->getId()];
         self::assertTrue($payouts['marketplaces']);
         self::assertSame([], array_intersect($payouts['options'], [$accounts['ACC_AR_WB'], $accounts['ACC_AR_OZON']]));
-        self::assertSame([$a->getId()], array_column($view['parties'], 'id'));
 
         // Недоступное правило можно удалить; счёт в архиве помечен у своей строки.
         $this->ok($client, 'PUT', self::CASH.'/rules', ['revision' => 1, 'changes' => [['key' => 'party:'.$gone->getId().$out, 'accountId' => null]]]);
@@ -248,6 +260,7 @@ final class BalanceCashReviewApiTest extends WebTestCaseBase
         $error = $this->fails($client, 422, 'balance_validation_failed', 'PUT', $url, $save(0, ['money:'.$bank->getId() => $accounts['ACC_MAIN_BANK'], 'money:'.$other->getId() => $accounts['ACC_MAIN_BANK']]));
         self::assertCount(2, $error['fields']);
         $this->fails($client, 422, 'balance_validation_failed', 'PUT', $url, $save(0, ['tx:'.Uuid::uuid7()->toString().'::out:'.substr($goods, 13) => $accounts['ACC_AP_SUPPLIERS']]));
+        $this->fails($client, 422, 'balance_validation_failed', 'PUT', $url, ['revision' => 0, 'changes' => [['key' => $sales, 'accountId' => $accounts['ACC_AR_WB']], ['key' => $sales, 'accountId' => $accounts['ACC_AR_BUYERS'] ?? $accounts['ACC_AP_SUPPLIERS']]]]);
         self::assertSame([], $this->savedRules($company));
         self::assertSame($before, $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$company->getId()]));
 
