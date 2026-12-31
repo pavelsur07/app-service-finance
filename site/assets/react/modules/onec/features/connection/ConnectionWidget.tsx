@@ -55,6 +55,12 @@ export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: Co
                 token={token}
                 pending={pending}
                 busy={pending !== null || loading}
+                onAuto={(org, kind, allowed) => save({ kind: 'auto', id: org }, api.auto(org, kind, allowed),
+                    allowed ? 'Контроль автообмена включён.' : 'Контроль автообмена выключен.')}
+                onDecision={(item, decision) => api.decide(item, decision).then(() => {
+                    setNotice({ variant: 'success', text: 'Решение сохранено.' });
+                    reload();
+                })}
                 onExport={({ id, name: organization }, allowed) => save(
                     { kind: 'export', id, allowed },
                     api.setExport(id, allowed),

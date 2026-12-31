@@ -1,9 +1,11 @@
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
 import { LoadState } from '../documents/parts';
+import { DiscrepanciesCard } from './DiscrepanciesCard';
+import { ExchangeCard } from './ExchangeCard';
 import { BankAccountsCard } from './BankAccountsCard';
 import { ROUTES } from './connection.api';
-import type { BankAccount, ConnectionCard, ConnectionState, IssuedToken, Organization, Pending } from './connection.types';
+import type { BankAccount, ConnectionCard, ConnectionState, Decision, Discrepancy, IssuedToken, Organization, Pending } from './connection.types';
 import { dateTimeRu } from './format';
 import { OrganizationsCard } from './OrganizationsCard';
 import { PackagesCard } from './PackagesCard';
@@ -30,6 +32,8 @@ export interface ConnectionViewProps {
     pending: Pending | null;
     /** Идёт сохранение или перечитывание: следующее действие — после него. */
     busy: boolean;
+    onAuto: (org: string, kind: string, allowed: boolean) => void;
+    onDecision: (item: Discrepancy, decision: Decision) => Promise<void>;
     onExport: (organization: Organization, allowed: boolean) => void;
     onLink: (account: BankAccount, moneyAccountId: string | null) => void;
     onReissue: () => void;
@@ -73,7 +77,9 @@ export function ConnectionView(props: ConnectionViewProps): JSX.Element {
                     <StateCard state={card.connection} />
                     <OrganizationsCard items={card.organizations} canWrite={canWrite} busy={busy} pending={pending} onExport={props.onExport} />
                     <BankAccountsCard items={card.bank_accounts} moneyAccounts={card.money_accounts} canWrite={canWrite} busy={busy} pending={pending} onLink={props.onLink} />
-                    <PackagesCard items={card.packages} />
+                    <ExchangeCard card={card} canWrite={canWrite} busy={busy} onAuto={props.onAuto} />
+                    <DiscrepanciesCard card={card} canWrite={canWrite} busy={busy} onDecision={props.onDecision} />
+                    <PackagesCard items={card.packages} organizations={card.organizations} />
                 </>
             )}
         </>
@@ -88,7 +94,8 @@ function StateCard({ state }: { state: ConnectionState }): JSX.Element {
         ['Платформа', versionText(state.platform_version)],
         ['Обработка', versionText(state.processor_version)],
         ['Рукопожатие', dateTimeRu(state.last_handshake_at)],
-        ['Последняя загрузка', dateTimeRu(state.last_success_at)],
+        ['Приём последней части', dateTimeRu(state.last_success_at)],
+        ['Успешное применение', dateTimeRu(state.last_applied_at)],
     ];
 
     return (
@@ -99,7 +106,7 @@ function StateCard({ state }: { state: ConnectionState }): JSX.Element {
                         <div className="datagrid-title">Статус</div>
                         <div className="datagrid-content">
                             <span className={`badge vf-status ${STATUS_CLASS[state.status]}`}>{state.status_label}</span>
-                            {state.stale && <>{' '}<span className="badge bg-yellow-lt">Нет загрузок больше суток</span></>}
+                            {!state.reconcile_enabled && <div className="text-secondary mt-2">Повторная выписка не исправляет ранее загруженные операции.</div>}
                         </div>
                     </div>
                     {rows.map(([title, value]) => (

@@ -1,5 +1,5 @@
 import { apiFetch } from '@/api/client';
-import type { IssuedToken } from './connection.types';
+import type { Decision, Discrepancy, IssuedToken } from './connection.types';
 
 export const ROUTES = {
     connections: '/onec/connections',
@@ -10,6 +10,8 @@ export const ROUTES = {
 export const cardUrl = (connectionId: string): string => `/api/onec/connections/${connectionId}`;
 
 export interface ConnectionApi {
+    auto: (org: string, kind: string, allowed: boolean) => Promise<void>;
+    decide: (item: Discrepancy, decision: Decision) => Promise<void>;
     setExport: (organizationId: string, allowed: boolean) => Promise<void>;
     setLink: (bankAccountId: string, moneyAccountId: string | null) => Promise<void>;
     reissue: () => Promise<IssuedToken>;
@@ -21,6 +23,8 @@ export function connectionApi(connectionId: string, csrfToken: string): Connecti
     const send = <T>(method: 'POST' | 'PUT', path: string, body?: unknown): Promise<T> => apiFetch<T>(`${cardUrl(connectionId)}${path}`, { method, body, csrfToken });
 
     return {
+        auto: (org, kind, allowed) => send('PUT', `/organizations/${org}/auto/${kind}`, { allowed }),
+        decide: (item, decision) => send('POST', `/movements/${item.organization_guid}/${item.guid}/${item.package_id}/${decision}`),
         setExport: (id, allowed) => send('PUT', `/organizations/${id}/export`, { allowed }),
         setLink: (id, moneyAccountId) => send('PUT', `/bank-accounts/${id}/link`, { money_account_id: moneyAccountId }),
         reissue: () => send('POST', '/token'),
