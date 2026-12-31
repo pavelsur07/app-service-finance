@@ -42,6 +42,8 @@ final readonly class PackageEnvelope
         public array $organizationGuids,
         public ?array $balances,
         public bool $universal,
+        public bool $reconcile,
+        public ?bool $snapshotComplete,
     ) {
     }
 
@@ -58,10 +60,14 @@ final readonly class PackageEnvelope
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
         }
-        if (property_exists($data, 'sync_mode') && ('append_only' !== $data->sync_mode || self::KIND_STATEMENTS !== ($kind ?? $data->kind ?? null))) {
+        if (property_exists($data, 'sync_mode') && (!\in_array($data->sync_mode, ['append_only', 'reconcile_v1'], true) || self::KIND_STATEMENTS !== ($kind ?? $data->kind ?? null))) {
             throw new OneCApiException(422, 'unsupported_sync_mode', 'Режим обмена не поддерживается.');
         }
-        if (property_exists($data, 'snapshot_complete') && true !== $data->snapshot_complete) {
+        $reconcile = 'reconcile_v1' === ($data->sync_mode ?? null);
+        if ($reconcile && !\is_bool($data->snapshot_complete ?? null)) {
+            throw self::invalid('Для исправлений нужен признак snapshot_complete.');
+        }
+        if (!$reconcile && property_exists($data, 'snapshot_complete') && true !== $data->snapshot_complete) {
             throw self::invalid('Ожидается полный снимок.');
         }
         $universal = self::KIND_STATEMENTS === $kind && '2.0' === ($data->schema_version ?? null);
@@ -136,6 +142,8 @@ final readonly class PackageEnvelope
             $organizationGuids,
             $balances ?? (self::KIND_STATEMENTS === $data->kind ? self::balances($data->balances ?? null) : null),
             $universal,
+            $reconcile,
+            $data->snapshot_complete ?? null,
         );
     }
 

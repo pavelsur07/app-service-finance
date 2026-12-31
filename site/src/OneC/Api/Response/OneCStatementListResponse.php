@@ -34,6 +34,10 @@ use OpenApi\Attributes as OA;
                         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
                         new OA\Property(property: 'number', type: 'string', nullable: true),
                         new OA\Property(property: 'currency', type: 'string', nullable: true),
+                        new OA\Property(property: 'onec_incoming', type: 'string', nullable: true),
+                        new OA\Property(property: 'onec_outgoing', type: 'string', nullable: true),
+                        new OA\Property(property: 'dds_incoming', type: 'string', nullable: true),
+                        new OA\Property(property: 'dds_outgoing', type: 'string', nullable: true),
                         new OA\Property(property: 'onec_opening', type: 'string'),
                         new OA\Property(property: 'onec_closing', type: 'string'),
                         new OA\Property(property: 'dds_opening', type: 'string', nullable: true),
@@ -53,7 +57,7 @@ use OpenApi\Attributes as OA;
 final readonly class OneCStatementListResponse
 {
     /**
-     * @param list<PackageSummary> $packages
+     * @param list<PackageSummary>  $packages
      * @param list<OneCBankAccount> $banks
      */
     public function __construct(private array $packages, private array $banks)
@@ -74,7 +78,10 @@ final readonly class OneCStatementListResponse
             $accounts = [];
             foreach ($package->balances as $guid => $balance) {
                 $local = $result['reconciliation'][$guid] ?? null;
-                $accounts[] = [
+                $accounts[] = (isset($balance['incoming']) ? [
+                    'onec_incoming' => $balance['incoming'], 'onec_outgoing' => $balance['outgoing'],
+                    'dds_incoming' => $local['incoming'] ?? null, 'dds_outgoing' => $local['outgoing'] ?? null,
+                ] : []) + [
                     'id' => $guid,
                     'number' => ($banks[$guid] ?? null)?->number,
                     'currency' => ($banks[$guid] ?? null)?->currency,

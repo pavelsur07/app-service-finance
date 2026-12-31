@@ -31,7 +31,7 @@ final class ConnectionCardController extends AbstractController
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Финансы» или 1С отключён')]
     #[OA\Response(response: 404, description: 'Нет такого подключения у компании')]
-    public function __invoke(string $id, ActiveCompanyService $activeCompany, OneCConnectionRepository $connections, CashFacade $cash, ClockInterface $clock): JsonResponse
+    public function __invoke(string $id, ActiveCompanyService $activeCompany, OneCConnectionRepository $connections, CashFacade $cash, ClockInterface $clock, \App\OneC\Infrastructure\Query\ExchangeQuery $exchange): JsonResponse
     {
         $company = (string) $activeCompany->getActiveCompany()->getId();
         $connection = $connections->getForCompany($id, $company);
@@ -40,7 +40,19 @@ final class ConnectionCardController extends AbstractController
         foreach (array_unique(array_map(static fn (OneCBankAccount $bank): string => $bank->currency, $banks)) as $currency) {
             array_push($moneyAccounts, ...$cash->listStatementLinkCandidates($company, $currency));
         }
-        $card = new OneCConnectionCardResponse($connection, $connections->organizations($connection), $banks, $moneyAccounts, $connections->packages($connection), $clock->now());
+        $issues = $connections->discrepancies($company, $id);
+        $keys = array_map(static fn (array $issue): string => $issue['base_id'].':'.$issue['guid'], $issues);
+        $current = $cash->findStatementMovements($company, 'onec', $keys);
+        foreach ($issues as $index => $issue) {
+            $operation = $current[$keys[$index]] ?? [];
+            unset($issues[$index]['base_id']);
+            $issues[$index]['current_amount'] = $operation['amount'] ?? null;
+            $issues[$index]['current_date'] = $operation['occurred_at'] ?? null;
+            $issues[$index]['current_currency'] = $operation['currency'] ?? null;
+            $issues[$index]['current_direction'] = $operation['direction'] ?? null;
+            $issues[$index]['current_account'] = $operation['money_account_id'] ?? null;
+        }
+        $card = new OneCConnectionCardResponse($connection, $connections->organizations($connection), $banks, $moneyAccounts, $connections->packages($connection), $clock->now(), $issues, $this->isGranted(ModuleAccess::ADMIN_WRITE), $exchange->statuses($company, $id));
 
         return $this->json($card->toArray(), headers: ['Cache-Control' => 'private, no-store']);
     }

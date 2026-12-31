@@ -20,6 +20,41 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 /** /api/onec/connections/{id}/…: данные и привязки для React-островов «Документы 1С» и «Подключение 1С». */
 final class DocumentsApiTest extends WebTestCaseBase
 {
+    public function testAutoExchangeWarnsOncePerOutage(): void
+    {
+        $client = self::createClient();
+        [$id, $company, $token] = $this->connection($client);
+        $hello = (string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/handshake_request.json');
+        $client->request('POST', '/api/onec/v1/handshake', server: ['HTTP_AUTHORIZATION' => 'Bearer '.$token], content: $hello);
+        $url = '/api/onec/connections/'.$id;
+        $org = $url.'/organizations/'.self::ORG;
+        $this->put($client, $org.'/export', ['allowed' => true], 204);
+        $auto = $org.'/auto/invoices';
+        $this->put($client, $auto, ['allowed' => true], 204);
+        $db = $this->em()->getConnection();
+        $db->executeStatement("UPDATE onec_exchange SET enabled_at = now() - interval '25 hours' WHERE connection_id = ?", [$id]);
+        $this->put($client, $auto, ['allowed' => true], 204);
+        self::assertTrue($this->json($client, $url)['exchange'][0]['overdue']);
+        $companies = self::getContainer()->get(\App\Company\Facade\CompanyFacade::class);
+        $sender = $this->createMock(\App\Notification\Contract\NotificationSenderInterface::class);
+        $sender->method('supports')->willReturn('email');
+        $email = $companies->findById($company)?->getUser()?->getEmail();
+        $sender->expects(self::exactly(2))->method('send')->with(self::callback(static fn ($message) => $message->to === $email))->willReturn(true);
+        $command = new \App\OneC\Command\NotifyOverdueCommand($db, $companies, new \App\Notification\Service\NotificationRouter([$sender]));
+        $tester = new \Symfony\Component\Console\Tester\CommandTester($command);
+        self::assertSame(0, $tester->execute([]));
+        self::assertSame(0, $tester->execute([]));
+        $body = (string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/package_part.json');
+        $client->request('POST', '/api/onec/v1/packages', server: ['HTTP_AUTHORIZATION' => 'Bearer '.$token], content: $body);
+        self::assertResponseIsSuccessful();
+        self::getContainer()->get(ImportPackageHandler::class)(new ImportPackage($company, $id, json_decode($body, true, flags: \JSON_THROW_ON_ERROR)['package_id']));
+        self::assertFalse($this->json($client, $url)['exchange'][0]['overdue']);
+        $db->executeStatement("UPDATE onec_exchange SET success_at = now() - interval '25 hours' WHERE connection_id = ?", [$id]);
+        self::assertSame(0, $tester->execute([]));
+        $this->put($client, $auto, ['allowed' => false], 204);
+        self::assertFalse($this->json($client, $url)['exchange'][0]['overdue']);
+    }
+
     private const ORG = '23c15967-e31e-49bb-afa7-8441c7784b63';
     // Вариант и версия не по RFC 9562: 1С отдаёт и такие GUID.
     private const INVOICE = '29b49210-1111-0000-0000-000000000001';
@@ -136,7 +171,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $url = '/api/onec/connections/'.$id;
         $empty = $this->json($client, $url);
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
-        self::assertSame(['pending', 'Ждёт рукопожатия', false, null, null, null, null, null, null], array_values($empty['connection']));
+        self::assertSame(['pending', 'Ждёт рукопожатия', false, null, null, null, null, null, false, null, null], array_values($empty['connection']));
         self::assertSame([[], [], [], []], [$empty['organizations'], $empty['bank_accounts'], $empty['money_accounts'], $empty['packages']]);
 
         $examples = __DIR__.'/../../../src/OneC/Contract/v1/examples/';
@@ -190,7 +225,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->importResult($id, ['applied' => 3, 'cancelled' => 1, 'errors' => 2]);
         $package = $this->json($client, $url)['packages'][0];
         self::assertSame(['invoices', 'processed', null], [$package['kind'], $package['state'], $package['error']]);
-        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2], $package['result']);
+        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2, 'updated' => 0, 'deactivated' => 0, 'restored' => 0, 'stale' => 0, 'conflicts' => 0, 'missing' => 0, 'matched' => 0], $package['result']);
         $client->request('GET', '/onec/packages/'.$package['parts'][0]['id'].'/raw');
         self::assertResponseIsSuccessful();
 
@@ -228,6 +263,9 @@ final class DocumentsApiTest extends WebTestCaseBase
         foreach (['', '/invoices', '/invoices/'.self::ORG.'/'.self::INVOICE, '/statements'] as $path) {
             self::assertSame('not_found', $this->json($client, '/api/onec/connections/'.$id.$path, 404)['error']['code'], $path);
         }
+        $client->request('POST', '/api/onec/connections/'.$id.'/movements/'.self::ORG.'/'.self::INVOICE.'/'.Uuid::uuid7()->toString().'/apply',
+            server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame(404);
         // Своё подключение не открывает чужой счёт.
         $this->json($client, '/api/onec/connections/'.$own.'/invoices/'.self::ORG.'/'.self::INVOICE, 404);
     }

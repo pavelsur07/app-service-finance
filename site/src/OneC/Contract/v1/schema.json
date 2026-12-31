@@ -91,6 +91,7 @@
                     "description": "Параметры выгрузки от сервера. Отсутствующий ключ — значение по умолчанию из контракта.",
                     "properties": {
                         "statement_schema_version": {"const": "2.0"},
+                        "statement_sync_modes": {"type":"array","items":{"enum":["append_only","reconcile_v1"]}},
                         "open_outside_period_months": {"type": "integer", "minimum": 1, "description": "Устаревшая настройка v1. Не используется в выгрузке за период"}
                     }
                 }
@@ -127,9 +128,13 @@
         },
         "bank_statements": {
             "$ref": "#/$defs/package_envelope",
+            "if": {"required":["sync_mode"],"properties":{"sync_mode":{"const":"reconcile_v1"}}},
+            "then": {"required":["snapshot_complete"]},
             "required": ["balances"],
             "properties": {
                 "kind": {"const": "bank_statements"},
+                "sync_mode": {"enum":["append_only","reconcile_v1"]},
+                "snapshot_complete": {"type":"boolean"},
                 "documents": {"items": {"$ref": "#/$defs/statement"}}
             }
         },

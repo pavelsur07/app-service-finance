@@ -34,6 +34,33 @@ final readonly class OneCConnectionRepository
         return $this->em->getRepository(OneCConnection::class)->findBy(['companyId' => $companyId], ['name' => 'ASC']);
     }
 
+    /** @return list<array<string,mixed>> */
+    public function discrepancies(string $companyId, string $connectionId): array
+    {
+        return $this->em->getConnection()->fetchAllAssociative(<<<'SQL'
+            WITH entries AS (
+                SELECT m.guid, m.organization_guid, m.package_id, m.issue, m.source_date, m.received, m.applied,
+                    'open' AS state, false AS reversible, m.snapshot_at AS stamp
+                FROM onec_movement m WHERE m.connection_id = :id AND m.issue IS NOT NULL
+                UNION ALL
+                SELECT d.guid, d.organization_guid, d.package_id, d.action, (d.changes->'source'->>'date')::date,
+                    d.changes->'source', jsonb_build_object('amount', d.changes->'before'->>'amount', 'date', d.changes->'before'->>'occurred_at'),
+                    'resolved', m.package_id = d.package_id AND m.issue IS NULL AND d.action NOT IN ('keep', 'undo')
+                        AND NOT EXISTS (SELECT 1 FROM onec_decision u WHERE u.connection_id = d.connection_id
+                            AND u.organization_guid = d.organization_guid AND u.guid = d.guid AND u.package_id = d.package_id AND u.action = 'undo'),
+                    d.decided_at
+                FROM onec_decision d JOIN onec_movement m USING (connection_id, organization_guid, guid)
+                WHERE d.connection_id = :id AND d.action IN ('updated', 'restored', 'deactivated', 'apply', 'keep', 'cancel', 'undo')
+            )
+            SELECT m.guid, m.organization_guid, m.package_id, m.issue, m.source_date, m.state, m.reversible,
+                m.received->>'amount' AS amount, m.received->>'currency' AS currency,
+                m.received->>'direction' AS direction, m.received->>'bank' AS bank,
+                m.applied->>'amount' AS base_amount, m.applied->>'date' AS base_date, c.base_id
+            FROM entries m JOIN onec_connection c ON c.id = :id AND c.company_id = :company
+            ORDER BY m.state, m.stamp DESC, m.guid LIMIT 100
+            SQL, ['company' => $companyId, 'id' => $connectionId]);
+    }
+
     /** Подключение с самой свежей загрузкой; без загрузок — первое по названию. */
     public function findFreshestForCompany(string $companyId): ?OneCConnection
     {

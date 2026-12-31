@@ -98,6 +98,7 @@ final readonly class CashFacade
         private CashReportQuery $reportQuery,
         private DailyBalanceRecalculator $dailyBalanceRecalculator,
         private ImportBankStatementDayAction $importBankStatementDay,
+        private \App\Cash\Application\Import\BankStatement\CorrectStatementAction $correctStatement,
         private CashImportAccountLock $importAccountLock,
         private CashImportLogLease $importLogLease,
         private ImportLogger $importLogger,
@@ -316,9 +317,19 @@ final readonly class CashFacade
      *
      * @return array<string,array<string,mixed>>
      */
-    public function findStatementMovements(string $companyId, string $source, array $externalIds): array
+    public function findStatementMovements(string $companyId, string $source, array $externalIds, bool $lock = false): array
     {
-        return $this->cashTransactionRepository->findStatementMovements($companyId, $source, $externalIds);
+        return $this->cashTransactionRepository->findStatementMovements($companyId, $source, $externalIds, $lock);
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $changes
+     *
+     * @return array<string,string>
+     */
+    public function correctStatement(string $companyId, array $changes): array
+    {
+        return ($this->correctStatement)($companyId, $changes);
     }
 
     /**
@@ -326,7 +337,7 @@ final readonly class CashFacade
      * транзакции вызывающего (`wrapInTransaction()`): коммитит он, вместе со своим курсором.
      *
      * @throws StatementImportOutsideTransactionException транзакция не открыта
-     * @throws StatementImportTargetNotFoundException счёт не принадлежит компании
+     * @throws StatementImportTargetNotFoundException     счёт не принадлежит компании
      */
     public function importBankStatementDay(
         string $companyId,

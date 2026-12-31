@@ -33,6 +33,12 @@ class OneCConnection
     #[ORM\Column(nullable: true)]
     public private(set) ?\DateTimeImmutable $lastSuccessAt = null;
 
+    #[ORM\Column(options: ['default' => false])]
+    public private(set) bool $reconcileEnabled = false;
+
+    #[ORM\Column(nullable: true)]
+    public private(set) ?\DateTimeImmutable $lastAppliedAt = null;
+
     /** Автор подключения — только для аудита, доступ определяет компания. */
     #[ORM\Column(type: 'guid', nullable: true)]
     public private(set) ?string $createdByUserId;
