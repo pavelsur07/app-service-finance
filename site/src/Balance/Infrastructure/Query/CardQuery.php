@@ -36,7 +36,8 @@ final readonly class CardQuery
     public function account(string $companyId, string $id, LedgerPeriod $period, bool $canManage, array $filters = self::NO_FILTERS, int $page = 1): BalanceCardView
     {
         return $this->ledger->snapshot(function () use ($companyId, $id, $period, $canManage, $filters, $page): BalanceCardView {
-            $this->ledger->account($companyId, $id);
+            // UUID в адресе бывает заглавными буквами: дальше id сравнивается строкой.
+            $id = (string) $this->ledger->account($companyId, $id)['id'];
 
             return $this->card($companyId, static fn (array $account): bool => $account['id'] === $id, $period, $canManage, ['account_id' => ''] + $filters, $page);
         });
@@ -46,7 +47,7 @@ final readonly class CardQuery
     public function article(string $companyId, string $id, LedgerPeriod $period, bool $canManage, array $filters = self::NO_FILTERS, int $page = 1): BalanceCardView
     {
         return $this->ledger->snapshot(function () use ($companyId, $id, $period, $canManage, $filters, $page): BalanceCardView {
-            $this->ledger->category($companyId, $id);
+            $id = (string) $this->ledger->category($companyId, $id)['id'];
             $order = [];
             foreach ($this->ledger->categories($companyId) as $article) {
                 if ($article['id'] === $id || isset($order[$article['parent_id'] ?? ''])) {

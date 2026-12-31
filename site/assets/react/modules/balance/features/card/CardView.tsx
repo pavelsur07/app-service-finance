@@ -8,12 +8,12 @@ import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { currencySymbol, formatDecimal } from '@/react/shared/format/amount';
 import { clip } from '@/react/shared/format/clip';
 import { pluralRu } from '@/react/shared/format/plural';
-import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { totalPages } from '@/react/shared/ui/pagination';
 import { yearStart } from '../common/dates';
 import { formatChange, formatMinor, withSymbol } from '../common/money';
 import { PeriodPill } from '../common/PeriodPill';
+import { balanceLabels } from '../common/periods';
 import type { Period } from '../common/periods';
 import { BeforeStart, ClippedStart, NotStarted } from '../common/PeriodStart';
 import type { Card, CardFilters, CardKind, CardUrl } from './card.types';
@@ -45,6 +45,7 @@ export function CardView({ kind, card, url, onPeriod, onView, onFilters, onReset
     const symbol = currencySymbol(card.currency ?? '');
     const money = (text: string): string => withSymbol(text, symbol);
     const filtered = hasFilters(filters);
+    const [opening, closing] = balanceLabels(card.effectiveFrom ?? card.from, card.to);
     const year = { from: yearStart(today), to: today };
     const movesText = `${count(total)} ${pluralRu(total, ['движение', 'движения', 'движений'])}`;
 
@@ -65,10 +66,10 @@ export function CardView({ kind, card, url, onPeriod, onView, onFilters, onReset
             {!started ? startDate !== null && <BeforeStart startDate={startDate} today={today} onPick={onPeriod} /> : (
                 <>
                     <dl className="vf-cd-sum">
-                        <div><dt>{`На ${formatDateRu(card.effectiveFrom ?? card.from)}`}</dt><dd>{money(formatMinor(BigInt(amounts.opening), digits))}</dd></div>
+                        <div><dt>{opening}</dt><dd>{money(formatMinor(BigInt(amounts.opening), digits))}</dd></div>
                         <div className="is-turn"><dt>Увеличение</dt><dd>{amounts.increase === '0' ? '—' : money(formatChange(BigInt(amounts.increase), digits))}</dd></div>
                         <div className="is-turn"><dt>Уменьшение</dt><dd>{amounts.decrease === '0' ? '—' : money(formatChange(-BigInt(amounts.decrease), digits))}</dd></div>
-                        <div><dt>{`На ${formatDateRu(card.to)}`}</dt><dd>{money(formatMinor(BigInt(amounts.closing), digits))}</dd></div>
+                        <div><dt>{closing}</dt><dd>{money(formatMinor(BigInt(amounts.closing), digits))}</dd></div>
                     </dl>
                     <ClippedStart from={card.from} effectiveFrom={card.effectiveFrom ?? card.from} text="остаток на начало показан" />
                     {view === 'accounts' ? <CardAccounts card={card} /> : moves === 0 ? (

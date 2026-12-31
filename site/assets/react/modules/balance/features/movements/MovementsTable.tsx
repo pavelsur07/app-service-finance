@@ -3,9 +3,8 @@ import { CategoryNameCell } from '@/react/shared/category-tree/CategoryNameCell'
 import type { TreeRow } from '@/react/shared/category-tree/tree';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
-import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { formatChange, formatMinor } from '../common/money';
-import { cardUrl } from '../common/periods';
+import { balanceLabels, cardUrl } from '../common/periods';
 import type { Movements, Turnover } from './movements.types';
 import type { MovementsNode, MovementsSection } from './movementsTree';
 
@@ -20,6 +19,7 @@ export interface MovementsTableProps {
 /** Остатки и обороты: стороны, группы и счета. */
 export function MovementsTable({ movements, sections, found, onToggle }: MovementsTableProps): JSX.Element {
     const symbol = currencySymbol(movements.currency ?? '');
+    const [opening, closing] = balanceLabels(movements.effectiveFrom ?? movements.from, movements.to);
     const row = (tree: TreeRow<MovementsNode>): JSX.Element => {
         const { item } = tree;
         const account = item.kind === 'account';
@@ -41,11 +41,11 @@ export function MovementsTable({ movements, sections, found, onToggle }: Movemen
             <thead>
                 <tr>
                     <th>Счёт</th>
-                    <th className="vf-mv-n vf-mv-a">{`На ${formatDateRu(movements.effectiveFrom ?? movements.from)}, ${symbol}`}</th>
+                    <th className="vf-mv-n vf-mv-a">{`${opening}, ${symbol}`}</th>
                     <th className="vf-mv-n vf-mv-t">{`Увеличение, ${symbol}`}</th>
                     <th className="vf-mv-n vf-mv-t">{`Уменьшение, ${symbol}`}</th>
                     <th className="vf-mv-n vf-mv-c">{`Изменение, ${symbol}`}</th>
-                    <th className="vf-mv-n vf-mv-z">{`На ${formatDateRu(movements.to)}, ${symbol}`}</th>
+                    <th className="vf-mv-n vf-mv-z">{`${closing}, ${symbol}`}</th>
                 </tr>
             </thead>
             <tbody>

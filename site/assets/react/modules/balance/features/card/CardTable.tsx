@@ -1,7 +1,7 @@
 import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { formatChange, formatMinor } from '../common/money';
-import { cardUrl } from '../common/periods';
+import { balanceLabels, cardUrl } from '../common/periods';
 import { PAGES } from '../document/document.api';
 import { kindText } from '../journal/JournalTable';
 import type { Card, CardMove } from './card.types';
@@ -69,6 +69,7 @@ export function CardTable({ card, withAccount, withOpening }: CardTableProps): J
 export function CardAccounts({ card }: { card: Card }): JSX.Element {
     const { digits } = card;
     const symbol = currencySymbol(card.currency ?? '');
+    const [opening, closing] = balanceLabels(card.effectiveFrom ?? card.from, card.to);
     const turnover = (minor: bigint): string => (minor === 0n ? '—' : formatChange(minor, digits));
     if (card.accounts.length === 0) {
         return (
@@ -84,10 +85,10 @@ export function CardAccounts({ card }: { card: Card }): JSX.Element {
             <thead>
                 <tr>
                     <th>Счёт</th>
-                    <th className="vf-cd-c-bal">{`На ${formatDateRu(card.effectiveFrom ?? card.from)}, ${symbol}`}</th>
+                    <th className="vf-cd-c-bal">{`${opening}, ${symbol}`}</th>
                     <th className="vf-cd-c-bal">{`Увеличение, ${symbol}`}</th>
                     <th className="vf-cd-c-bal">{`Уменьшение, ${symbol}`}</th>
-                    <th className="vf-cd-c-bal">{`На ${formatDateRu(card.to)}, ${symbol}`}</th>
+                    <th className="vf-cd-c-bal">{`${closing}, ${symbol}`}</th>
                 </tr>
             </thead>
             <tbody>

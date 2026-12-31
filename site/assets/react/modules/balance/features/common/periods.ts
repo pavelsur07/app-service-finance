@@ -30,6 +30,9 @@ export function periodLabel(period: Period, today: string): string {
     return name === null ? `${from} – ${to}` : `${name}: ${from.slice(0, 5)} – ${to}`;
 }
 
+/** Подписи остатков на начало и конец; у одного дня даты совпали бы. */
+export const balanceLabels = (from: string, to: string): [string, string] => (from === to ? ['На начало дня', 'На конец дня'] : [`На ${formatDateRu(from)}`, `На ${formatDateRu(to)}`]);
+
 /** Карточка счёта или статьи за период. */
 export const cardUrl = (kind: 'accounts' | 'articles', id: string, { from, to }: Period, direction: '' | 'increase' | 'decrease' = ''): string =>
     `/balance/${kind}/${encodeURIComponent(id)}/card${query({ from, to, direction })}`;

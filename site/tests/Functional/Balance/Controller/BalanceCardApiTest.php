@@ -165,6 +165,9 @@ final class BalanceCardApiTest extends WebTestCaseBase
             $this->api($client, 'GET', '/api/balance/'.$path.'/card');
             self::assertResponseStatusCodeSame(404, $path);
         }
+        // Заглавные буквы в UUID — та же запись, а не карточка с нулями.
+        self::assertSame('10000', $this->card($client, strtoupper($asset))['amounts']['closing']);
+        self::assertSame('10000', $this->card($client, strtoupper($article), 'articles')['amounts']['closing']);
         $other = $this->account($company, $this->article($company, 'Товары'), 'GOODS', 'Склад');
         foreach ([$foreignAccount, $other, 'не-uuid'] as $id) {
             $this->api($client, 'GET', '/api/balance/articles/'.$article.'/card?account_id='.$id);

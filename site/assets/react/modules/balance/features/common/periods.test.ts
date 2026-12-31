@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { periodError } from './PeriodPill';
-import { cardUrl, periodLabel, periods } from './periods';
+import { balanceLabels, cardUrl, periodLabel, periods } from './periods';
 
 const ranges = (today: string): string[] => periods(today).map(({ from, to }) => `${from}..${to}`);
 
@@ -25,6 +25,11 @@ describe('период', () => {
         expect(error('2026-12-02', '2026-12-01')).toBe('Начало позже окончания.');
         expect(error('2026-12-01', '2027-01-01')).toBe('Дата не позже сегодняшней.');
         expect(error('2026-12-31', '2026-12-31')).toBeNull();
+    });
+
+    it('остатки одного дня подписаны по-разному', () => {
+        expect(balanceLabels('2026-09-01', '2026-09-30')).toEqual(['На 01.09.2026', 'На 30.09.2026']);
+        expect(balanceLabels('2026-09-01', '2026-09-01')).toEqual(['На начало дня', 'На конец дня']);
     });
 
     it('ссылка на карточку держит период и направление', () => {

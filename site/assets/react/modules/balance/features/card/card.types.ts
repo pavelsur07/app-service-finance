@@ -1,7 +1,6 @@
 import type { components } from '@/api/schema';
 
 export type Card = components['schemas']['BalanceCardView'];
-export type CardAccount = components['schemas']['BalanceCardAccount'];
 export type CardMove = components['schemas']['BalanceCardMove'];
 
 /** Карточка счёта или статьи (группа — тоже статья). */
