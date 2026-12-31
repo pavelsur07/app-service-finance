@@ -69,9 +69,14 @@ final class BalanceSyncController extends AbstractController
         $pager->setMaxPerPage(50);
         $pager->setCurrentPage(max(1, min($pager->getNbPages(), $request->query->getInt('page', 1))));
 
-        return $this->render('balance/sync.html.twig', compact('companyId', 'date', 'today', 'readStores', 'writeStores', 'summary', 'pager', 'filter') + [
+        $context = compact('companyId', 'date', 'today', 'readStores', 'writeStores', 'summary', 'pager', 'filter') + [
             'book' => $this->query->book($companyId), 'permissions' => $this->access->permissions($companyId),
             'history' => $this->sync->history($companyId), 'runs' => $readStores ? $this->stores->balanceHistory($companyId) : [],
-        ])->setPrivate();
+        ];
+        if ($request->query->getBoolean('panel')) {
+            return $this->json(['html' => $this->renderView('balance/_sync_panel.html.twig', $context)], headers: ['Cache-Control' => 'private, no-store']);
+        }
+
+        return $this->render('balance/sync.html.twig', $context)->setPrivate();
     }
 }

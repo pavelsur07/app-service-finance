@@ -21,7 +21,11 @@ import type { Notice, TransactionPage, TransactionRow as Row } from './transacti
 
 export type RowAction = 'accept' | 'dismiss' | 'autoRule' | 'createFrom' | 'delete';
 
+import type { BalanceStatuses } from './useBalanceStatuses';
+
 export interface TransactionsViewProps {
+    balance?: BalanceStatuses;
+    balanceUnavailable: boolean;
     assignment: SelectionProps;
     canWrite: boolean;
     reviewOverdueLabel: string | null;
@@ -188,6 +192,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                     </div>
                 ))}
 
+                {props.balanceUnavailable && <p className="text-warning" role="status">Не удалось обновить статусы Баланса.</p>}
                 {items.length > 0 && (
                     <div
                         className={props.loading ? 'table-responsive opacity-50' : 'table-responsive'}
@@ -213,6 +218,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                                     <th>Статья / проект</th>
                                     <th>Контрагент</th>
                                     <th className="text-center text-nowrap" title="Зелёная — документы ОПиУ созданы, серая — можно создать, жёлтая — создан без полного маппинга">ОПиУ</th>
+                                    {props.balance && <th>Баланс</th>}
                                     <th><span className="visually-hidden">Действия</span></th>
                                 </tr>
                             </thead>
@@ -220,6 +226,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                                 {items.map((row) => (
                                     <TransactionRow
                                         key={row.id}
+                                        balance={props.balance}
                                         row={row}
                                         tree={props.assignment.tree}
                                         chooseCategory={(id) => props.assignment.chooseCategory(id, [target(row)])}

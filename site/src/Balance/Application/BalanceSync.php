@@ -39,14 +39,14 @@ final readonly class BalanceSync
             SQL, ['company' => $companyId, 'date' => $date]);
         $counts['posted'] = (int) $rows['posted']['total'];
         unset($rows['posted']);
-        $dates = $rows ? $this->cash->balanceSourceDates($companyId, array_keys($rows)) : [];
+        $payments = $rows ? $this->cash->balanceSourceSummaries($companyId, array_keys($rows)) : [];
         foreach ($rows as $id => $row) {
-            $current = $dates[$id] ?? null;
+            $current = $payments[$id]->date ?? null;
             $prior = $row['operation_date'];
             if (null !== ($current ?? $prior) && min($current ?? $prior, $prior ?? $current) > $date) {
                 continue;
             }
-            $item = CashSyncItem::from($id, true, $row, $current ?? $prior);
+            $item = CashSyncItem::from($id, true, $row, $payments[$id] ?? null);
             ++$counts[$item->status];
             $items[] = $item;
         }

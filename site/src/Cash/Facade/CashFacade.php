@@ -118,11 +118,11 @@ final readonly class CashFacade
     }
 
     /** @param list<string> $ids
-     * @return array<string,string> дата платежа или исходной стороны перевода, включая удалённые
+     * @return array<string,\App\Cash\Application\DTO\BalanceSourceSummary> платёж или исходная сторона перевода
      */
-    public function balanceSourceDates(string $companyId, array $ids): array
+    public function balanceSourceSummaries(string $companyId, array $ids): array
     {
-        return $this->balanceSources->balanceSourceDates($companyId, $ids);
+        return $this->balanceSources->balanceSourceSummaries($companyId, $ids);
     }
 
     /** @return list<BalanceSource> */

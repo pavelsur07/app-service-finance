@@ -1,0 +1,119 @@
+{% import 'balance/_macros.html.twig' as ui %}
+{% macro retry(companyId, retry, id, label) %}
+    <form method="post" class="d-inline">
+        <input type="hidden" name="_token" value="{{ csrf_token('sync_' ~ companyId) }}">
+        <input type="hidden" name="id" value="{{ id }}">
+        <button class="btn btn-outline-primary btn-sm" name="retry" value="{{ retry }}">{{ label }}</button>
+    </form>
+{% endmacro %}
+{% set cash = summary.cash %}
+{% set labels = {all: 'Все задания', setup: 'Требуется настройка', error: 'Ошибка', queued: 'В очереди', processing: 'Обрабатывается', posted: 'Проведено', off: 'Не подключено', excluded: 'Исключено'} %}
+{% set tones = {setup: 'warning', error: 'danger', posted: 'success', queued: 'secondary', processing: 'primary', off: 'secondary', excluded: 'secondary'} %}
+<div data-balance-sync-target="panel" data-company="{{ companyId }}">
+    <section class="card vf-card mb-4">
+        <div class="card-body">
+            <div class="d-flex justify-content-between flex-wrap gap-2">
+                <h2 class="h3">Движение денег</h2>
+                <span class="text-secondary">Проверено в {{ summary.checked }} МСК</span>
+            </div>
+            {% if cash.enabled %}
+                <div class="row g-3 mb-3">
+                    {% for key, count in cash.counts %}
+                        <div class="col-6 col-md">
+                            <div class="text-secondary">{{ labels[key] }}</div>
+                            <strong class="h2 text-{{ tones[key] }}">{{ count }}</strong>
+                        </div>
+                    {% endfor %}
+                </div>
+                <p class="text-secondary">Здесь только зарегистрированные операции. Для платежей до подключения ДДС выполните сверку.</p>
+            {% else %}
+                <p>Автоматическое проведение ДДС выключено.</p>
+            {% endif %}
+            <div class="btn-list">
+                <a class="btn btn-sm btn-outline-secondary" href="{{ path('cash_transaction_index') }}">Операции ДДС</a>
+                {% if book %}
+                    <a class="btn btn-sm btn-outline-primary" href="{{ path('balance_cash', {through: date}) }}">Настройка и сверка</a>
+                {% endif %}
+                {% if date == today and (cash.counts.error or cash.counts.setup) %}
+                    {{ _self.retry(companyId, 'all', '', 'Повторить все ошибки ДДС') }}
+                {% endif %}
+            </div>
+        </div>
+    </section>
+    {% if readStores %}
+        <section class="card vf-card mb-4">
+            <div class="card-body">
+                <h2 class="h3">МойСклад</h2>
+                {% for store in summary.stores %}
+                    <div class="d-flex flex-wrap gap-2 align-items-center border-top py-2">
+                        <strong>{{ store.name }}</strong>
+                        <span class="badge bg-{{ tones[store.status] }}-lt">{{ labels[store.status] }}</span>
+                        {% if store.date %}<span>Снимок за {{ ui.date(store.date) }}</span>{% endif %}
+                        {% if store.status == 'posted' and store.date != date %}<span class="text-warning">Снимок раньше даты отчёта</span>{% endif %}
+                        <span>{{ store.detail }}</span>
+                        <a href="{{ path('moysklad_stores', {connectionId: store.connection}) }}">Открыть склады</a>
+                        {% if date == today and writeStores and store.retryable %}
+                            {{ _self.retry(companyId, 'store', store.snapshot, 'Повторить оценку') }}
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p class="text-secondary mb-0">Нет подключений.</p>
+                {% endfor %}
+            </div>
+        </section>
+    {% endif %}
+    {% if cash.enabled %}
+        <section class="card vf-card mb-4" data-sync-issues>
+            <div class="card-body">
+                <h2 class="h3">Незавершённые проводки ДДС</h2>
+                <div class="btn-list mb-3">
+                    {% for key in ['all', 'setup', 'error', 'queued', 'processing'] %}
+                        <a class="btn btn-sm {{ filter == key ? 'btn-primary' : 'btn-outline-secondary' }}" href="{{ path('balance_sync', {date: date, status: key}) }}">{{ labels[key] }}</a>
+                    {% endfor %}
+                </div>
+                {% for item in pager.currentPageResults %}
+                    <div class="border-top py-3 d-flex align-items-center flex-wrap gap-2">
+                        <div class="flex-grow-1">
+                            <span class="badge bg-{{ tones[item.status] }}-lt">{{ item.label }}</span>
+                            {{ ui.date(item.date) }}
+                            {% if item.payment and item.payment.transaction %}
+                                <a href="{{ path('cash_transaction_show', {id: item.payment.transaction}) }}">{{ item.payment.amount|vf_money(2, item.payment.currency) }}</a>
+                            {% else %}
+                                · {{ item.source|slice(-8) }}
+                            {% endif %}
+                            {% if item.detail %}<div class="mt-1">{{ item.detail }}</div>{% endif %}
+                        </div>
+                        <a href="{{ path('balance_cash', {source: item.source}) }}">{{ item.status == 'setup' ? 'Настроить проводку' : 'Разобрать операцию' }}</a>
+                        {% if item.action == 'periods' %}<a href="{{ path('balance_periods') }}">К периодам</a>{% endif %}
+                        {% if item.action == 'statement' %}<a href="{{ path('balance_statement') }}">Проверить остатки</a>{% endif %}
+                        {% if date == today and item.status in ['error', 'setup'] %}
+                            {{ _self.retry(companyId, 'cash', item.source, 'Повторить обработку') }}
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p class="text-secondary mb-0">По этому фильтру заданий нет.</p>
+                {% endfor %}
+                {{ ui.pager(pager, 'balance_sync', {date: date, status: filter}) }}
+            </div>
+        </section>
+    {% endif %}
+    <section class="card vf-card">
+        <div class="card-body">
+            <h2 class="h3">История обработки</h2>
+            <p class="text-secondary">Последние 20 результатов каждого источника за все даты</p>
+            {% for event in history %}
+                <div class="border-top py-2">ДДС · {{ ui.datetime(event.created_at) }} · {{ event.result }}
+                    {% if event.document %}
+                        <a href="{{ path('balance_document', {id: event.document}) }}">Открыть проводку</a>
+                    {% else %}
+                        <a href="{{ path('balance_cash', {source: event.source}) }}">Операция {{ event.source|slice(-8) }}</a>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            {% for run in runs %}
+                <div class="border-top py-2">МойСклад · {{ run.name }} · {{ ui.date(run.date) }} · {{ run.result }} · Попыток — {{ run.attempts }}</div>
+            {% endfor %}
+            {% if not history and not runs %}<p class="mb-0">Пока нет результатов обработки.</p>{% endif %}
+        </div>
+    </section>
+</div>

@@ -146,7 +146,7 @@ final readonly class BalanceFacade
             return [];
         }
         $enabled = $this->ledgerQuery->cashEnabled($companyId);
-        $states = $enabled ? $this->ledgerQuery->cashStates($companyId, $sources) : [];
+        $states = $enabled ? $this->ledgerQuery->cashStates($companyId, $sources, true) : [];
         $items = [];
         foreach ($sources as $source) {
             $items[$source] = CashSyncItem::from($source, $enabled, $states[$source] ?? null);

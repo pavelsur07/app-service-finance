@@ -13,6 +13,7 @@
     balance_statement: 'balance_statement',
     balance_compare: 'balance_compare',
     balance_periods: 'balance_periods',
+    balance_sync: 'balance_sync',
     balance_setup: 'balance_setup', balance_cash: 'balance_setup',
     balance_access: 'balance_access',
 }[route]|default(null) %}
@@ -21,7 +22,7 @@
 {% endif %}
 {% set sections = {'balance_index': 'Баланс', 'balance_structure_index': 'Статьи', 'balance_accounts': 'Счета', 'balance_journal': 'Документы', 'balance_statement': 'Движения', 'balance_compare': 'Сравнение', 'balance_periods': 'Периоды'} %}
 {% if permissions.manage %}
-    {% set sections = sections|merge({'balance_setup': 'Настройка', 'balance_access': 'Права'}) %}
+    {% set sections = sections|merge({'balance_sync': 'Синхронизация', 'balance_setup': 'Настройка', 'balance_access': 'Права'}) %}
 {% endif %}
 {% block content %}
     <main class="vf-balance" data-balance-root>
