@@ -15,6 +15,7 @@ final readonly class CashTransactionCreateFromRequest
 {
     public function __construct(
         public bool $confirmed = false,
+        #[Assert\NotBlank(message: 'Укажите месяц расхода.', allowNull: true)]
         #[Assert\Regex(pattern: '/^\d{4}-(0[1-9]|1[0-2])$/D', message: 'Укажите месяц расхода.')]
         public ?string $expenseMonth = null,
     ) {

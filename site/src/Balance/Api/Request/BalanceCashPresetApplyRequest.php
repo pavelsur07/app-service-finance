@@ -26,6 +26,7 @@ final readonly class BalanceCashPresetApplyRequest
         public array $changes,
         #[Assert\NotBlank(message: 'Повторите расчёт.')]
         public string $digest,
+        #[Assert\Unique(message: 'Счёт указан дважды.')]
         #[Assert\All([new Assert\Uuid(message: 'Проверьте счёт.')])]
         #[OA\Property(type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))]
         public array $allowNegative = [],

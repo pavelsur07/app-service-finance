@@ -1,8 +1,8 @@
 ## Current checkpoint
 
-**Phase:** Stage 3 / external review
-**Status:** reviewing
+**Phase:** Stage 4 / 4.1
+**Status:** implementing
 
 - Stage 1–3 реализованы, отчёты — `stages/`.
 - Открытый вопрос Владельцу: ставить ли правила новой компании сразу при создании, с выключенным автопроведением.
-- Exact next action: разобрать внешнее ревью Stage 3, затем Stage 4 / 4.1 — вкладка «Начисления»; там же подсказка контрагента площадки по ИНН.
+- Exact next action: 4.1 — вкладка «Начисления» в `CashWidget`, там же подсказка контрагента площадки по ИНН.

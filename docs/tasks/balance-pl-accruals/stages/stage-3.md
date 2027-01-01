@@ -11,3 +11,4 @@
 Не сделано: правила новой компании при создании — ждёт решения Владельца; подсказка контрагента WB и Ozon по ИНН — в Stage 4.
 
 Checks: Balance, Cash, Finance, Company, `ModuleWriteGateCoverageTest`, схема БД, PHPStan и CS изменённых файлов, типы API, `tsc` — OK.
+External review: Codex, 1 раунд, BLOCKER 0, IMPORTANT 2, MINOR 1 — исправлены, fixed without re-run: пустой месяц расхода, N+1 при сохранении правил, повторы в `allowNegative`.

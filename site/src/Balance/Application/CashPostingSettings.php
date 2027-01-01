@@ -203,10 +203,8 @@ final readonly class CashPostingSettings
                     }
                 }
                 $accounts = null;
-                foreach (array_keys($changes) as $key) {
-                    if (null === $sources && $this->isAccrualKey($companyId, $key)) {
-                        $allowed[$key] = 'counter';
-                    }
+                if (null === $sources) {
+                    $allowed += array_fill_keys($this->accrualKeys($companyId, array_keys($changes)), 'counter');
                 }
                 foreach ($changes as $key => $value) {
                     if ('' === $value) {
@@ -288,15 +286,32 @@ final readonly class CashPostingSettings
         });
     }
 
-    /** Площадка или конечная статья ОПиУ этой компании. */
-    private function isAccrualKey(string $companyId, string $key): bool
+    /**
+     * Ключи площадок и конечных статей ОПиУ этой компании.
+     *
+     * @param list<string> $keys
+     *
+     * @return list<string>
+     */
+    private function accrualKeys(string $companyId, array $keys): array
     {
-        if (str_starts_with($key, 'accrual:source:')) {
-            return PLDocumentSource::tryFrom(substr($key, 15))?->isMarketplace() ?? false;
+        $keys = array_values(array_filter($keys, static fn (string $key): bool => str_starts_with($key, 'accrual:')));
+        if ([] === $keys) {
+            return [];
         }
-        $id = str_starts_with($key, 'accrual:category:') ? substr($key, 17) : '';
+        $known = [];
+        foreach (PLDocumentSource::cases() as $source) {
+            if ($source->isMarketplace()) {
+                $known[] = 'accrual:source:'.$source->value;
+            }
+        }
+        foreach ($this->plCategories->getTreeByCompanyId($companyId) as $category) {
+            if (PLCategoryType::LEAF_INPUT === $category->type) {
+                $known[] = 'accrual:category:'.$category->id;
+            }
+        }
 
-        return Uuid::isValid($id) && PLCategoryType::LEAF_INPUT === $this->plCategories->findByIdAndCompany($id, $companyId)?->type;
+        return array_values(array_intersect($keys, $known));
     }
 
     /** Право владельца отозвано: автоматическое проведение ДДС и начислений останавливается. */

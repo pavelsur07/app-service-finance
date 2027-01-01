@@ -207,6 +207,7 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         yield 'прошлый месяц — последний день' => ['2026-06', 200, '2026-06-30'];
         yield 'будущий месяц — последний день' => ['2026-09', 200, '2026-09-30'];
         yield 'закрытый период' => ['2026-05', 422, null];
+        yield 'пустая строка' => ['', 422, null];
         yield 'не месяц' => ['2026-13', 422, null];
     }
 
