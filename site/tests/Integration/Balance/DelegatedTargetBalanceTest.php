@@ -204,7 +204,7 @@ final class DelegatedTargetBalanceTest extends IntegrationTestCase
         $this->sessionLedger->rebuildCurrentStates($this->companyId, $this->actorId, 'Сверка');
         self::assertSame('200', $this->balance('money'));
         $this->connection->executeStatement('ALTER TABLE balance_books ADD COLUMN IF NOT EXISTS cash_settings JSONB');
-        $period = new BalancePeriodAction($this->connection, $this->access, new LedgerQuery($this->connection), self::getContainer()->get(CashReconciliation::class));
+        $period = new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, new LedgerQuery($this->connection), self::getContainer()->get(CashReconciliation::class)));
         self::assertSame(['drafts' => 0], $period($this->companyId, $this->actorId, '2025-01-01', true, 'Проверка'));
     }
 

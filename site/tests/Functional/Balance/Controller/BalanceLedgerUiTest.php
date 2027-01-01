@@ -25,6 +25,39 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testPeriodCheckAndClosingWithDraft(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($companyId);
+        $lines = [[$asset, 'increase', '100.00'], [$passive, 'increase', '100.00']];
+        $this->postDocument($client, 'opening', '2026-08-01', $lines);
+        $this->saveDocument($client, 'operation', '2026-08-02', $lines);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->documentProps($client)['csrfToken']];
+        $url = '/api/balance/periods';
+        self::assertSame('2026-08-01', $this->api($client, $url)['next']);
+        $result = $this->api($client, $url.'/check');
+        self::assertSame(1, $result['drafts']);
+        self::assertSame('10000', $result['asset']);
+        self::assertSame(['completed' => true, 'equal' => true, 'states' => true], $result['checks']);
+        $client->jsonRequest('POST', $url.'/2026-08-01/close', [], $headers);
+        self::assertResponseIsSuccessful();
+        $event = $this->em()->getConnection()->fetchOne("SELECT changes FROM balance_audit_events WHERE company_id=? AND action='closed'", [$companyId]);
+        $changes = json_decode((string) $event, true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('', $changes['reason']);
+        self::assertEquals($result['checks'], $changes['checks']);
+        self::assertSame(1, $changes['drafts']);
+        self::assertSame('2026-08-01', $this->api($client, $url)['last']);
+        $client->jsonRequest('POST', $url.'/2026-08-01/close', [], $headers);
+        self::assertResponseStatusCodeSame(422);
+        $client->jsonRequest('POST', $url.'/2026-08-01/reopen', ['reason' => ' '], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('reason', (string) $client->getResponse()->getContent());
+        $client->jsonRequest('POST', $url.'/2026-08-01/reopen', ['reason' => 'Ошибка'], $headers);
+        self::assertResponseIsSuccessful();
+    }
+
     public function testSyncPageShowsProblemsOnTheRightDateAndRetries(): void
     {
         $client = static::createClient();
@@ -678,7 +711,13 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         }
         $client->request('GET', '/balance/periods');
         self::assertResponseIsSuccessful();
+        foreach (['close', 'reopen'] as $verb) {
+            $client->jsonRequest('POST', '/api/balance/periods/2026-08-01/'.$verb, ['reason' => 'Тест'], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+            self::assertResponseStatusCodeSame(403);
+        }
         $client->request('POST', '/balance/periods');
+        self::assertResponseStatusCodeSame(405);
+        $client->request('POST', '/api/balance/periods/2026-08-01/close');
         self::assertResponseStatusCodeSame(403);
         $client->jsonRequest('POST', '/api/balance/documents/'.$draft['id'].'/post', ['version' => 1, 'confirmZero' => true], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
         self::assertResponseStatusCodeSame(403);

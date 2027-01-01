@@ -379,7 +379,12 @@ final class CashPostingSettingsTest extends IntegrationTestCase
             self::assertSame(409, $e->statusCode);
         }
         $access = $this->access($this->company->getUser() ?? throw new \LogicException());
-        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $query, $history);
+        $checks = new \App\Balance\Application\PeriodChecks($this->connection, $query, $history);
+        $preview = $checks->inspect($this->id, '2024-01-01', '2024-01-01');
+        self::assertFalse($preview['checks']['cash']);
+        self::assertNull($preview['cash']);
+        self::assertSame(1, $checks->inspect($this->id, '2024-01-01', '2024-01-01', true)['cash']['missing']);
+        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $checks);
         try {
             $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
             self::fail('Не все платежи проведены.');
