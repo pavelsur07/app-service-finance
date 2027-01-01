@@ -1,3 +1,4 @@
+import { financialUrl, costSourcesUrl } from './dealCard.api';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError } from '@/api/client';
@@ -5,7 +6,7 @@ import { creationKey } from '@/react/shared/lib/creationKey';
 import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
-import { cardUrl } from './dealCard.api';
+import { documentHref } from '../common/dealRoutes.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
 import { amendmentBody, excessAdvance, lineRemainder, decimal, units, costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
@@ -127,7 +128,7 @@ export function FinancialPanel({ card, canEdit, save, preview }: Props): JSX.Ele
     const [section, select] = useState(() => new URLSearchParams(window.location.search).get('section') === 'contract' ? 'Договор' : sections[0]);
     const [day, setDay] = useState('');
     const previous = useRef(card);
-    const { data, error, loading, reload } = useResource<FinancialCard>(cardUrl(card.id) + '/financials' + (day ? '?asOf=' + day : ''));
+    const { data, error, loading, reload } = useResource<FinancialCard>(financialUrl(card.id, day));
     useEffect(() => {
         if (previous.current !== card) {
             previous.current = card;
@@ -219,8 +220,8 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
                 ? row.outstanding === '0.00' ? 'Расчёты закрыты' : 'Не оплачено'
                 : row.outstanding === '0.00' ? 'Оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
             {row.debtCancelledOn ? <p className="alert alert-warning">{reversalDates(row.recognized_at, row.debtCancelledOn)} {row.cancellation_reason}</p> : <>
-                <a href={'/documents/' + row.finance_id}>Документ выручки</a>
-                {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}
+                <a href={documentHref(row.finance_id)}>Документ выручки</a>
+                {row.cost_document_id && <a className="ms-3" href={documentHref(row.cost_document_id)}>Документ затрат</a>}
                 <Corrections card={card} sale={row} changes={data.corrections.filter(c => c.sale_id === row.id)} save={save} canWrite={Boolean(choices && confirmed)} />
                 {choices && !data.amendments.some(a => a.current.protectedSales?.includes(row.id)) && !data.corrections.some(c => c.sale_id === row.id) && <details className="mt-2"><summary>Отменить проведение</summary>
                     <p>Выручка и затраты этого акта будут сняты. Аванс восстановится. Более поздняя оплата останется нераспределённой. Остальные акты сохранят свои зачёты.</p>
@@ -347,7 +348,7 @@ function Currency(): JSX.Element {
 }
 
 function ExpenseTitle({ line }: { line: ExpenseLine }): JSX.Element {
-    return <a href={'/documents/' + line.document_id}>{line.supplier ?? 'Без поставщика'} · {line.category} · № {line.number ?? '—'}</a>;
+    return <a href={documentHref(line.document_id)}>{line.supplier ?? 'Без поставщика'} · {line.category} · № {line.number ?? '—'}</a>;
 }
 
 function CostSources({ card, save, allocations }: Pick<Props, 'card' | 'save'> & Pick<FinancialCard, 'allocations'>): JSX.Element {
@@ -355,7 +356,7 @@ function CostSources({ card, save, allocations }: Pick<Props, 'card' | 'save'> &
     const [page, setPage] = useState(1);
     const [selected, select] = useState('');
     const { data, error, loading, reload } = useResource<CostPage>(
-        cardUrl(card.id) + '/cost-sources?' + new URLSearchParams({ q: query, page: String(page) }),
+        costSourcesUrl(card.id, query, page),
     );
     const used = new Set(allocations.filter(a => !a.detached_at).map(a => a.operation_id));
     return <div className="border-top pt-3">
@@ -400,7 +401,7 @@ function Corrections({ card, sale, changes, canWrite, save }: {
             {Object.entries(c.lines).map(([id, part]) => <div key={id} className="text-secondary">
                 {items.find(i => i.id === id)?.name} · <Money value={part.gross} /> · {part.rate == null ? 'Без НДС' : 'НДС ' + part.rate + '%'}
             </div>)}
-            {c.finance_id && <a href={'/documents/' + c.finance_id}>Документ корректировки ОПиУ</a>}
+            {c.finance_id && <a href={documentHref(c.finance_id)}>Документ корректировки ОПиУ</a>}
         </div>)}
         {canWrite && <details className="mt-2">
             <summary>Изменить стоимость акта</summary>

@@ -1,3 +1,4 @@
+import { dealHref, DEALS_INDEX } from '../common/dealRoutes.api';
 import { useEffect, useRef } from 'react';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
@@ -58,7 +59,7 @@ export function DealFormView({
         summary.current?.focus();
     }, [fields, message]);
     const sum = totals(charges, card?.total_amount ?? '0');
-    const back = card ? '/deals/' + card.id : '/deals';
+    const back = card ? dealHref(card.id) : DEALS_INDEX;
     const count = Object.entries(t).filter(([k, v]) => k !== 'version' && v).length;
     const entries = Object.entries(fields);
     const feedback = (key: string) => {
@@ -133,7 +134,7 @@ export function DealFormView({
                     <ol className="breadcrumb">
                         <li className="breadcrumb-item">Сделки</li>
                         <li className="breadcrumb-item">
-                            <a href="/deals">Реестр сделок</a>
+                            <a href={DEALS_INDEX}>Реестр сделок</a>
                         </li>
                         <li className="breadcrumb-item active">{card?.number ?? 'Новая сделка'}</li>
                     </ol>

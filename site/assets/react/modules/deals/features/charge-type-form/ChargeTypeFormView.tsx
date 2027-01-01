@@ -1,3 +1,4 @@
+import { CHARGE_TYPES } from '../common/dealRoutes.api';
 import { FormFooter } from '../common/FormFooter';
 import { kinds, type CostSettings } from '../common/kinds';
 import { NoticeBar } from '@/react/shared/ui/Notice';
@@ -37,7 +38,7 @@ export function ChargeTypeFormView({
     fields,
     message,
 }: Props) {
-    const back = '/deals/charge-types';
+    const back = CHARGE_TYPES;
     const id = state.expenseCategoryId;
     const missing = id && !categories?.some((c) => c.id === id);
     return (

@@ -1,3 +1,4 @@
+import { dealHref, documentHref } from '../common/dealRoutes.api';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Metrics } from '../deal-card/FinancialPanel';
@@ -58,11 +59,11 @@ function Documents({ rows }: DocumentsProps): JSX.Element {
         {rows.map(row => {
             const label = (row.correction ? 'Корректировка' : 'Реализация') + ' № ' + row.number + ' от ' + formatDateRu(row.signedAt);
             return <div key={row.id} className="mt-2 text-wrap">
-                {row.financeId ? <a href={'/documents/' + row.financeId} target="_blank" rel="noreferrer">{label}</a> : label}
+                {row.financeId ? <a href={documentHref(row.financeId)} target="_blank" rel="noreferrer">{label}</a> : label}
                 {row.signedAt !== row.day && <div>Признано {formatDateRu(row.day)}</div>}
                 <div>Выручка <Money value={row.revenue} /></div>
                 {!row.correction && <div>
-                    {row.costId ? <a href={'/documents/' + row.costId} target="_blank" rel="noreferrer">Документ затрат</a> : 'Затраты'} · <Money value={row.cost} />
+                    {row.costId ? <a href={documentHref(row.costId)} target="_blank" rel="noreferrer">Документ затрат</a> : 'Затраты'} · <Money value={row.cost} />
                 </div>}
             </div>;
         })}
@@ -112,7 +113,7 @@ export function Profitability({ report, detail, open, from }: ProfitabilityProps
                     <tbody>{items.map(row => <tr key={row.key}>
                         <td className="text-start text-break">
                             {detail ? <>
-                                <a href={'/deals/' + row.key} target="_blank" rel="noreferrer">{row.label} · {row.number}</a>
+                                <a href={dealHref(row.key)} target="_blank" rel="noreferrer">{row.label} · {row.number}</a>
                                 <Documents rows={row.documents} />
                             </> : <>
                                 <button type="button" className="btn btn-link p-0 text-wrap text-start" onClick={() => open(row.key, row.label)}>{row.label}</button>

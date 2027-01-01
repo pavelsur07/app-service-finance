@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { INITIAL_RESOURCE, resourceReducer, toResourceError } from './useResource';
+import { currentData, INITIAL_RESOURCE, resourceReducer, toResourceError } from './useResource';
 
 const loaded = resourceReducer<number>(INITIAL_RESOURCE, { type: 'loaded', data: 1, url: '/a' });
 const failure = { text: 'Сбой', invalid: false, denied: false, notFound: false };
@@ -42,5 +42,13 @@ describe('toResourceError', () => {
 
     it('не ответ API — общий текст', () => {
         expect(toResourceError(new Error('boom'))).toEqual({ text: 'Не удалось загрузить данные.', invalid: false, denied: false, notFound: false });
+    });
+});
+
+describe('ответ для автоматической навигации', () => {
+    it('при возврате на другую страницу прежний ответ доступен только для показа', () => {
+        expect(currentData(loaded, '/b')).toBeNull();
+        expect(currentData(loaded, '/a')).toBe(1);
+        expect(currentData(resourceReducer(loaded, { type: 'started' }), '/a')).toBeNull();
     });
 });

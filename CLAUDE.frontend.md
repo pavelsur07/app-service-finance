@@ -39,6 +39,8 @@ make site-cs-twig        # если менялись шаблоны
   Ошибка убирает данные прежнего отбора. Хук отдаёт безопасные значения (`?? []`,
   `?? null`). Типы ответов — `assets/api/schema.d.ts` или `<feature>.types.ts`.
 - Фильтры и страница списка — в адресе (`useUrlState`).
+  Для автоматической навигации используй `currentData` из `useResource`. В списках с `total` и `limit`
+  см. `usePageCorrection`. Предыдущие `data` при смене адреса годятся только для отображения.
 - Экран обрабатывает загрузку, пустоту и ошибку. Кликабельное — `button` или `a`, не
   `div`/`tr`/`th` с `onClick`.
 - Модалки и меню — на состоянии React, не чужим JS. `console.log` не коммитить.
@@ -73,7 +75,9 @@ make site-cs-twig        # если менялись шаблоны
 ## Острова в Twig
 
 - `data-props="{{ props|json_encode|e('html_attr') }}"` — без экранирования это XSS.
-- В точке входа только монтирование: проверка элемента, `ErrorBoundary`, виджет.
+- Для стандартного острова с `data-props` используй `mountIsland` из `shared/lib`, пример — `deals_page.tsx`.
+  Он ждёт DOM, разбирает JSON, защищает от двойного запуска и оборачивает виджет в `StrictMode` и `ErrorBoundary`.
+  Если обязательного `data-page` нет, верни `null` для сохранения серверной разметки.
 - Новая точка входа — в `input` файла `vite.config.js`; CSS острова подключает
   `vite_entry_link_tags('<entry>')` в блоке `stylesheets`.
 
