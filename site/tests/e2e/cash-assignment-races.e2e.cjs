@@ -65,6 +65,24 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
   await p.type('input[name="_password"]', 'password');
   await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('button[type=submit]')]);
 
+  await open();
+  await t('Назад на страницу 3: пока ответ задержан, короткая вкладка не меняет адрес', async () => {
+    await p.evaluate(() => {
+      const current = location.href;
+      const previous = new URL(current);
+      previous.searchParams.set('page', '3');
+      history.replaceState(null, '', previous);
+      history.pushState(null, '', current);
+    });
+    await hold('/assignment-queue?');
+    await p.goBack();
+    await heldCount(1);
+    await p.waitForSelector('[aria-busy="true"]');
+    await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+    return new URL(p.url()).searchParams.get('page') === '3';
+  });
+
   for (const fail of [false, true]) {
     await open();
     await t(`группа грузится, вкладку сменили: в новой вкладке можно выбирать (${fail ? 'ошибка' : 'ответ'} позже)`, async () => {

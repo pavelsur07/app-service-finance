@@ -2,6 +2,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 
 export interface Resource<T> {
+    /** Завершённый ответ для текущего адреса. Только он может менять навигацию. */
+    currentData: T | null;
     /** Последний успешный ответ; при перечитывании остаётся на экране до нового. */
     data: T | null;
     /** Адрес, с которого загружены `data`: пока идёт новый запрос, отличается от текущего. */
@@ -35,6 +37,10 @@ export type ResourceAction<T> =
     | { type: 'started' }
     | { type: 'loaded'; data: T; url: string }
     | { type: 'failed'; error: ResourceError };
+
+export function currentData<T>(state: ResourceState<T>, url: string): T | null {
+    return !state.loading && state.dataUrl === url ? state.data : null;
+}
 
 export const INITIAL_RESOURCE: ResourceState<never> = { data: null, dataUrl: null, loading: true, error: null };
 
@@ -104,6 +110,7 @@ export function useResource<T>(url: string, onError?: (error: ApiError) => boole
     const reload = useCallback((): void => setReloadKey((key) => key + 1), []);
 
     return {
+        currentData: currentData(state, url),
         data: state.data,
         dataUrl: state.dataUrl,
         loading: state.loading,

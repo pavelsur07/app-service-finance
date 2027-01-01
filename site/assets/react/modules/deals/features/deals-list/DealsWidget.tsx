@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { FinancialRegistry } from './FinancialRegistry';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
-import { totalPages } from '@/react/shared/ui/pagination';
+import { usePageCorrection } from '@/react/shared/lib/usePageCorrection';
 import { DealsView } from './DealsView';
 import type { DealPage, DealsPageProps } from './deals.types';
 import { readState, toSearch } from './filters';
@@ -10,22 +10,13 @@ import type { Filters } from './filters';
 
 /** Остров «Сделки»: фильтры и страница — в адресе, список — из `GET /api/deals`. */
 function List({ canWrite, statuses, channels, types }: DealsPageProps): JSX.Element {
-    const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
-    const { data, loading, error, invalid, denied, reload } = useResource<DealPage>(`/api/deals${toSearch(state)}`);
+    const url = useUrlState(readState, toSearch);
+    const { state, navigate, hrefFor } = url;
+    const list = useResource<DealPage>(`/api/deals${toSearch(state)}`);
+    const { data, loading, error, invalid, denied, reload } = list;
     const rootRef = useRef<HTMLDivElement>(null);
 
-    // Страница за концом списка — на последнюю непустую, без новой записи в истории.
-    useEffect(() => {
-        if (
-            !loading &&
-            data !== null &&
-            data.items.length === 0 &&
-            data.total > 0 &&
-            state.page > totalPages(data.total, data.limit)
-        ) {
-            navigate({ filters: state.filters, page: totalPages(data.total, data.limit) }, true);
-        }
-    }, [data, loading, state, navigate]);
+    usePageCorrection(url, list);
 
     const setFilters = (filters: Filters): void => navigate({ filters, page: 1 });
 

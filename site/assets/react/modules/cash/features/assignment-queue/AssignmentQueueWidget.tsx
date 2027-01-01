@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { creationKey } from '@/react/shared/lib/creationKey';
@@ -7,7 +7,7 @@ import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
-import { totalPages } from '@/react/shared/ui/pagination';
+import { usePageCorrection } from '@/react/shared/lib/usePageCorrection';
 import { appliedChips, toSearch, without } from '../transactions-list/filters';
 import type { Filters } from '../transactions-list/filters';
 import { ROUTES } from '../transactions-list/transactions.api';
@@ -27,7 +27,8 @@ const unknownResult = (e: unknown): boolean => !(e instanceof ApiError) || e.sta
 
 /** Остров «Разнести операции»: выбор → план → подтверждение → отмена. */
 export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
-    const { state, navigate, hrefFor } = useUrlState(readQueue, queueSearch);
+    const url = useUrlState(readQueue, queueSearch);
+    const { state, navigate, hrefFor } = url;
     const queue = useResource<QueuePage>(queueUrl(state));
     const lastBatch = useResource<{ batch: Batch | null }>(LAST_BATCH_URL);
     const api = useMemo(() => assignmentApi(props.csrfToken), [props.csrfToken]);
@@ -48,12 +49,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
     const running = useRef(false);
 
     const { data, loading } = queue;
-    // Последние строки страницы разнесли — на последнюю непустую.
-    useEffect(() => {
-        if (!loading && data !== null && data.total > 0 && state.page > totalPages(data.total, data.limit)) {
-            navigate({ ...state, page: totalPages(data.total, data.limit) }, true);
-        }
-    }, [data, loading, state, navigate]);
+    usePageCorrection(url, queue);
 
     const toggle = (rows: readonly QueueRow[], checked: boolean): void => {
         const next = toggled(selection, rows, checked);
