@@ -22,7 +22,7 @@ final readonly class MoySkladFacade
         return $this->query->sync($companyId, $date);
     }
 
-    /** @return list<array{name:string,date:string,result:string,attempts:int}> */
+    /** @return list<array{name:string,date:string,result:string,attempts:int,created_at:string}> */
     public function balanceHistory(string $companyId): array
     {
         return $this->query->history($companyId);

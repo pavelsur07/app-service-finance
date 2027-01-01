@@ -266,9 +266,19 @@ final readonly class BalanceStructureService
         return false !== $this->db->fetchOne('SELECT 1 FROM balance_articles WHERE company_id=? AND parent_id=? UNION ALL SELECT 1 FROM balance_accounts WHERE company_id=? AND article_id=? LIMIT 1', [$companyId, $id, $companyId, $id]);
     }
 
-    private function assertUnusedSubtree(string $companyId, string $id): void
+    /** @return array{posted:bool,contents:bool,removal:string} */
+    public function articleUsage(string $companyId, string $id): array
     {
-        $used = $this->db->fetchOne(<<<'SQL'
+        $contents = $this->hasContents($companyId, $id);
+        $active = $this->db->fetchOne('SELECT 1 FROM balance_articles WHERE company_id=? AND parent_id=? AND NOT is_archived UNION ALL SELECT 1 FROM balance_accounts WHERE company_id=? AND article_id=? AND NOT is_archived LIMIT 1', [$companyId, $id, $companyId, $id]);
+        $removal = $active ? 'blocked' : (($contents || $this->hasDocumentReference($companyId, 'article', $id)) ? 'archive' : 'delete');
+
+        return ['posted' => $this->subtreeUsed($companyId, $id), 'contents' => $contents, 'removal' => $removal];
+    }
+
+    private function subtreeUsed(string $companyId, string $id): bool
+    {
+        return false !== $this->db->fetchOne(<<<'SQL'
 WITH RECURSIVE subtree AS (
  SELECT id FROM balance_articles WHERE company_id=:company AND id=:id
  UNION ALL SELECT c.id FROM balance_articles c JOIN subtree s ON c.parent_id=s.id WHERE c.company_id=:company
@@ -277,7 +287,11 @@ SELECT 1 FROM subtree s JOIN balance_accounts a ON a.article_id=s.id AND a.compa
 JOIN balance_operation_lines l ON l.account_id=a.id AND l.company_id=:company
 JOIN balance_operations o ON o.id=l.operation_id AND o.company_id=:company AND o.status='posted' LIMIT 1
 SQL, ['company' => $companyId, 'id' => $id]);
-        if (false !== $used) {
+    }
+
+    private function assertUnusedSubtree(string $companyId, string $id): void
+    {
+        if ($this->subtreeUsed($companyId, $id)) {
             throw new BalanceLedgerException('Нельзя переносить или менять назначение использованной структуры.');
         }
     }

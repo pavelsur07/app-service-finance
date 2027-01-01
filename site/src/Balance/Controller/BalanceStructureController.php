@@ -22,19 +22,31 @@ final class BalanceStructureController extends AbstractController
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly BalanceAccess $access,
         private readonly LedgerQuery $query,
+        private readonly \App\Balance\Application\BalanceStructureService $structure,
         private readonly EnsureBalanceStructureAction $ensureStructure,
     ) {
     }
 
     #[Route('/balance/structure/', name: 'balance_structure_index', methods: ['GET'])]
-    public function __invoke(): Response
+    #[Route('/balance/structure/new', name: 'balance_structure_new', methods: ['GET'])]
+    #[Route('/balance/structure/{id}/edit', name: 'balance_structure_edit', methods: ['GET'])]
+    public function __invoke(\Symfony\Component\HttpFoundation\Request $request, ?string $id = null): Response
     {
         $companyId = $this->activeCompany->getActiveCompany()->getId();
         if (null === $companyId) {
             throw $this->createAccessDeniedException();
         }
         $permissions = $this->access->permissions($companyId);
-        ($this->ensureStructure)($companyId);
+        $editor = null;
+        if ('balance_structure_index' === $request->attributes->get('_route')) {
+            ($this->ensureStructure)($companyId);
+        } else {
+            $this->access->actor($companyId, 'manage');
+            $editor = ['id' => null, 'type' => 'asset', 'kind' => 'article', 'is_visible' => true];
+            if (null !== $id) {
+                $editor = $this->query->category($companyId, $id) + $this->structure->articleUsage($companyId, $id);
+            }
+        }
 
         $articles = [];
         foreach ($this->query->categories($companyId) as $item) {
@@ -61,6 +73,8 @@ final class BalanceStructureController extends AbstractController
             'permissions' => $permissions,
             'book' => $this->query->book($companyId),
             'props' => [
+                'editor' => $editor,
+                'csrfToken' => $this->csrf->getToken('balance_api')->getValue(),
                 'companyId' => $companyId,
                 'items' => $articles,
                 'newUrl' => $permissions['manage'] ? $this->generateUrl('balance_structure_new') : null,

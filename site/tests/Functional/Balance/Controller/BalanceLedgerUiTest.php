@@ -152,7 +152,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $id = $this->loginOwner($client);
         $client->request('GET', '/balance/sync');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('main', 'Настроить книгу');
+        self::assertFalse($this->api($client, '/api/balance/sync')['initialized']);
+        $client->request('GET', '/balance/sync');
         self::assertSelectorTextSame('#navbar-balance .active', 'Настройки');
         $this->configure($client);
         [$asset, $passive] = $this->accounts($id);
@@ -172,18 +173,24 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(1, $problems('2026-08-03'));
         $client->request('GET', '/balance/sync?status=setup');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-sync-issues]', 'Нет связи');
-        self::assertSelectorExists('[data-sync-issues] a[href="/balance/cash?source='.$tx->getId().'"]');
-        self::assertSelectorExists('[data-sync-issues] a[href="/finance/cash-transactions/'.$tx->getId().'"]');
-        $client->submitForm('Повторить обработку');
-        self::assertResponseRedirects('/balance/sync');
-        $client->followRedirect();
-        self::assertSelectorTextContains('[data-sync-issues]', 'В очереди');
-        $client->request('GET', '/balance/sync?panel=1');
-        self::assertResponseFormatSame('json');
-        $panel = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertStringContainsString('В очереди', $panel['html']);
-        self::assertStringNotContainsString('История обработки', $panel['html']);
+        $headers = $this->screenHeaders($client, 'sync');
+        self::assertSame(0, $this->api($client, '/api/balance/sync?date=2026-08-02')['issues']);
+        $data = $this->api($client, '/api/balance/sync?date=2026-08-03');
+        self::assertSame(1, $data['issues']);
+        self::assertSame(1, $data['cash']['counts']['setup']);
+        self::assertStringContainsString('Нет связи', $data['cash']['items'][0]['detail']);
+        self::assertSame('/balance/cash?source='.$tx->getId(), $data['cash']['items'][0]['url']);
+        self::assertSame('/finance/cash-transactions/'.$tx->getId(), $data['cash']['items'][0]['paymentUrl']);
+        $client->jsonRequest('POST', '/api/balance/sync/retry?date=2026-08-03', ['kind' => 'all'], $headers);
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('POST', '/api/balance/sync/retry', ['kind' => 'cash', 'id' => Uuid::uuid7()->toString()], $headers);
+        self::assertResponseStatusCodeSame(404);
+        $client->jsonRequest('POST', '/api/balance/sync/retry', ['kind' => 'all'], $headers);
+        self::assertResponseIsSuccessful();
+        $panel = $this->api($client, '/api/balance/sync');
+        self::assertSame('В очереди', $panel['cash']['items'][0]['label']);
+        self::assertArrayNotHasKey('html', $panel);
+        self::assertNotEmpty($panel['history']);
     }
 
     public function testSyncStatusesAreScopedAndRetryIsProtected(): void
@@ -208,7 +215,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame('/balance/cash?source='.$source, $data['items'][$source]['url']);
         $client->request('GET', '/balance/sync/status?ids=bad');
         self::assertResponseStatusCodeSame(400);
-        $client->request('POST', '/balance/sync', ['retry' => 'cash', 'id' => $source]);
+        $client->jsonRequest('POST', '/api/balance/sync/retry', ['kind' => 'cash', 'id' => $source]);
         self::assertResponseStatusCodeSame(403);
         self::assertNull($this->em()->getConnection()->fetchOne('SELECT due FROM balance_cash_sources WHERE company_id=?', [$id]));
     }
@@ -672,12 +679,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
         $client->request('GET', '/balance/structure/new');
-        $values = $client->getCrawler()->selectButton('Сохранить')->form()->getPhpValues();
-        $values['balance_category_form']['name'] = 'Не сохранять';
-        $values['balance_category_form']['_token'] = 'invalid';
-        $client->request('POST', '/balance/structure/new', $values);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-balance-root] .alert-danger');
+        $client->jsonRequest('POST', '/api/balance/articles', ['name' => 'Не сохранять', 'type' => 'asset', 'kind' => 'article'], ['HTTP_X_CSRF_TOKEN' => 'invalid']);
+        self::assertResponseStatusCodeSame(403);
+        self::assertStringContainsString('access_denied', (string) $client->getResponse()->getContent());
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id=?', [$companyId]));
     }
 
