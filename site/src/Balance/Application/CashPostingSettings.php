@@ -20,7 +20,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * @phpstan-import-type BalanceSource from CashFacade
  *
- * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>,accrualFrom?:?string}
+ * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>,accrualFrom?:?string,accrualStart?:string}
  * @phpstan-type Choices array{money:array<string,BalancePostingAccount>,counter:array<string,BalancePostingAccount>}
  */
 final readonly class CashPostingSettings

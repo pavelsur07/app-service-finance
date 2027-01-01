@@ -1,8 +1,8 @@
 ## Current checkpoint
 
-**Phase:** Stage 2 / external review
-**Status:** reviewing
+**Phase:** Stage 3 / 3.1
+**Status:** ready
 
 - Stage 1 и 2 реализованы, отчёты — `stages/`.
 - Открытый вопрос Владельцу (Stage 3): ставить ли правила новой компании сразу при создании, с выключенным автопроведением.
-- Exact next action: внешнее ревью Stage 2 (diff больше 500 строк), затем Stage 3 / 3.1.
+- Exact next action: Stage 3 / 3.1 — счета шаблона версии 5 и пары правил ДДС + ОПиУ.

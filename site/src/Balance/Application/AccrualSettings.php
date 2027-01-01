@@ -71,7 +71,9 @@ final readonly class AccrualSettings
                 if ($month < substr((string) $book['start_date'], 0, 7).'-01') {
                     throw new BalanceLedgerException('Начисления не могут начаться раньше учёта.');
                 }
-                if ($this->db->fetchOne('SELECT 1 FROM balance_periods WHERE company_id=? AND is_closed AND month>=?', [$companyId, $month])) {
+                // Остановка не сдвигает границу: с прежнего месяца возобновляют, даже если он уже закрыт.
+                $resumed = substr($settings['accrualStart'] ?? '', 0, 7) === substr($month, 0, 7);
+                if (!$resumed && $this->db->fetchOne('SELECT 1 FROM balance_periods WHERE company_id=? AND is_closed AND month>=?', [$companyId, $month])) {
                     throw new BalanceLedgerException('Месяц начала закрыт.');
                 }
                 $posted = $this->db->fetchOne('SELECT MIN(o.operation_date) FROM balance_accrual_sources s JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=?', [$companyId]);
@@ -80,6 +82,7 @@ final readonly class AccrualSettings
                 }
                 // Начальные остатки уже учитывают прибыль до даты начала учёта.
                 $month = max($month, (string) $book['start_date']);
+                $settings['accrualStart'] = $month;
             }
             $settings['accrualFrom'] = $month;
 

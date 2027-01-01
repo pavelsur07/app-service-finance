@@ -33,28 +33,32 @@ final class Version20270101120000 extends AbstractMigration
                 src uuid;
                 day date;
             BEGIN
-                IF TG_TABLE_NAME = 'documents' THEN
-                    tenant := COALESCE(NEW.company_id, OLD.company_id);
-                    src := COALESCE(NEW.id, OLD.id);
-                    day := COALESCE(NEW.date, OLD.date)::date;
-                ELSE
-                    src := COALESCE(NEW.document_id, OLD.document_id);
-                    SELECT d.company_id,d.date::date INTO tenant,day FROM documents d WHERE d.id=src;
-                    IF NOT FOUND THEN
-                        RETURN NULL;
+                -- Строку могли перенести в другой документ: отмечаем оба, в одном порядке у всех транзакций.
+                FOR src IN
+                    SELECT DISTINCT id FROM unnest(CASE WHEN TG_TABLE_NAME = 'documents'
+                        THEN ARRAY[(to_jsonb(NEW)->>'id')::uuid, (to_jsonb(OLD)->>'id')::uuid]
+                        ELSE ARRAY[(to_jsonb(NEW)->>'document_id')::uuid, (to_jsonb(OLD)->>'document_id')::uuid] END) AS ids(id)
+                    WHERE id IS NOT NULL ORDER BY id
+                LOOP
+                    IF TG_TABLE_NAME = 'documents' THEN
+                        tenant := COALESCE(NEW.company_id, OLD.company_id);
+                        day := COALESCE(NEW.date, OLD.date)::date;
+                    ELSE
+                        SELECT d.company_id,d.date::date INTO tenant,day FROM documents d WHERE d.id=src;
+                        CONTINUE WHEN NOT FOUND;
                     END IF;
-                END IF;
-                -- Документ пишут построчно: одна отметка на транзакцию. Чужую отметку обновляем всегда,
-                -- даже за ту же секунду: строка очереди остаётся под блокировкой до commit этой правки.
-                UPDATE balance_accrual_sources s SET due=CURRENT_TIMESTAMP
-                WHERE s.company_id=tenant AND s.source_id=src AND (s.due IS NULL OR s.xmin <> pg_current_xact_id()::xid);
-                IF TG_OP <> 'DELETE' THEN
-                    INSERT INTO balance_accrual_sources(company_id,source_id,due)
-                    SELECT tenant,src,CURRENT_TIMESTAMP FROM balance_books b
-                    WHERE b.company_id=tenant AND b.cash_settings->>'owner' IS NOT NULL AND (b.cash_settings->>'accrualFrom')::date <= day
-                    ON CONFLICT(company_id,source_id) DO UPDATE SET due=CURRENT_TIMESTAMP
-                    WHERE balance_accrual_sources.due IS NULL OR balance_accrual_sources.xmin <> pg_current_xact_id()::xid;
-                END IF;
+                    -- Документ пишут построчно: одна отметка на транзакцию. Чужую отметку обновляем всегда,
+                    -- даже за ту же секунду: строка очереди остаётся под блокировкой до commit этой правки.
+                    UPDATE balance_accrual_sources s SET due=CURRENT_TIMESTAMP
+                    WHERE s.company_id=tenant AND s.source_id=src AND (s.due IS NULL OR s.xmin <> pg_current_xact_id()::xid);
+                    IF TG_OP <> 'DELETE' THEN
+                        INSERT INTO balance_accrual_sources(company_id,source_id,due)
+                        SELECT tenant,src,CURRENT_TIMESTAMP FROM balance_books b
+                        WHERE b.company_id=tenant AND b.cash_settings->>'owner' IS NOT NULL AND (b.cash_settings->>'accrualFrom')::date <= day
+                        ON CONFLICT(company_id,source_id) DO UPDATE SET due=CURRENT_TIMESTAMP
+                        WHERE balance_accrual_sources.due IS NULL OR balance_accrual_sources.xmin <> pg_current_xact_id()::xid;
+                    END IF;
+                END LOOP;
                 RETURN NULL;
             END $$;
             SQL);

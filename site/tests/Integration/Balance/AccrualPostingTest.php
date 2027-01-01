@@ -374,6 +374,63 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertEquals([new PostAccrualMessage($this->id, (string) $document->getId())], $sent);
     }
 
+    public function testMovedLineRequeuesBothDocuments(): void
+    {
+        $this->enable();
+        $from = $this->salary('100.00', '2024-01-31');
+        $to = $this->salary('30.00', '2024-01-31');
+        $this->handle($from);
+        $this->handle($to);
+        $this->connection->update('document_operations', ['document_id' => $to->getId()], ['document_id' => $from->getId()]);
+
+        self::assertNotNull($this->due($from));
+        self::assertNotNull($this->due($to));
+    }
+
+    public function testStoppedAccrualsResumeFromTheSameMonthAfterItIsClosed(): void
+    {
+        $revision = $this->enable();
+        $this->handle($this->salary('100.00', '2024-01-31'));
+        $this->closeJanuary();
+        $revision = $this->settings->start($this->id, $this->actor, $revision, null);
+        self::assertNull($this->cashSettings->read($this->id)['accrualFrom'] ?? null);
+        $this->settings->start($this->id, $this->actor, $revision, '2024-01-01');
+
+        self::assertSame('2024-01-01', $this->connection->fetchOne("SELECT cash_settings->>'accrualFrom' FROM balance_books WHERE company_id=?", [$this->id]));
+        self::assertSame('10000', $this->balances()['payroll']);
+    }
+
+    public function testFirstStartInClosedMonthIsRefused(): void
+    {
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [], true);
+        $this->closeJanuary();
+        $this->expectExceptionMessage('Месяц начала закрыт');
+        $this->settings->start($this->id, $this->actor, $revision, '2024-01-01');
+    }
+
+    /** Удаление, совершённое после чтения документов, видно в очереди: её читают последней. */
+    public function testReportReadsPendingPostingsAfterDocuments(): void
+    {
+        $this->enable();
+        $kept = $this->salary('100.00', '2024-01-31');
+        $gone = $this->salary('30.00', '2024-01-31');
+        $this->handle($kept);
+        $this->handle($gone);
+        $this->connection->update('documents', ['deleted_at' => '2024-02-01'], ['id' => $gone->getId()]);
+        $this->connection->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=?', [$this->id]);
+        $report = self::getContainer()->get(AccrualReconciliation::class)->report($this->id, '2024-01-31');
+
+        self::assertNotNull($report);
+        self::assertSame(1, $report['total']);
+        self::assertSame(2, $report['missing']);
+        self::assertSame([(string) $kept->getId(), (string) $gone->getId()], array_keys($report['issues']));
+    }
+
+    private function closeJanuary(): void
+    {
+        $this->connection->insert('balance_periods', ['id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'company_id' => $this->id, 'month' => '2024-01-01', 'is_closed' => 1, 'changed_by' => $this->actor, 'reason' => 'Проверка', 'changed_at' => '2024-02-01']);
+    }
+
     private function marketplace(string $cost): Document
     {
         $document = $this->persistDocument('WB', project: $this->project, operations: [[$this->salary, $cost]], date: '2024-01-31');

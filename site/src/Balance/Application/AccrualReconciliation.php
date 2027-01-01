@@ -43,12 +43,6 @@ final readonly class AccrualReconciliation
         $closed = $this->query->closedThrough($companyId);
         $hash = hash_init('sha256');
         hash_update($hash, json_encode([$companyId, $from, $date, $settings['revision'], $closed], \JSON_THROW_ON_ERROR));
-        // Удалённый или перенесённый документ в выборку ОПиУ не попадёт, а проводка ещё стоит.
-        $unresolved = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT s.source_id,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
-            JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
-            WHERE s.company_id=? AND o.operation_date<=? AND (s.failure IS NOT NULL OR s.due IS NOT NULL) ORDER BY s.source_id
-            SQL, [$companyId, $date]);
         $total = $missing = 0;
         $cost = '0.00';
         $ready = $issues = [];
@@ -61,7 +55,6 @@ final readonly class AccrualReconciliation
                 $document = $documents[$total % self::BATCH];
                 ++$total;
                 $state = $states[$id] ?? null;
-                unset($unresolved[$id]);
                 $cost = bcadd($cost, AccrualPosting::excludedCost($document), 2);
                 $issue = match (true) {
                     $lines instanceof BalanceLedgerException => $lines->getMessage(),
@@ -87,16 +80,27 @@ final readonly class AccrualReconciliation
                 }
             }
         } while (self::BATCH === count($documents));
-        foreach ($unresolved as $id => $state) {
-            ++$missing;
-            hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
-            if (count($issues) < 100) {
-                $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает обработки');
+        // Удалённый или перенесённый документ в выборку ОПиУ не попадёт, а проводка ещё стоит.
+        // Очередь читается последней: удаление, совершённое во время сверки, уже видно здесь.
+        $cursor = '00000000-0000-0000-0000-000000000000';
+        do {
+            $pending = $this->pending($companyId, $date, $cursor);
+            $active = [] === $pending ? [] : array_column($this->finance->accrualDocuments($companyId, $from, $date, array_keys($pending)), 'id', 'id');
+            foreach ($pending as $id => $state) {
+                $cursor = $id;
+                if (isset($active[$id])) {
+                    continue;
+                }
+                ++$missing;
+                hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
+                if (count($issues) < 100) {
+                    $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает обработки');
+                }
+                if (null === $state['due'] && $state['operation_date'] > $closed && count($ready) < self::BATCH) {
+                    $ready[] = $id;
+                }
             }
-            if (null === $state['due'] && $state['operation_date'] > $closed && count($ready) < self::BATCH) {
-                $ready[] = (string) $id;
-            }
-        }
+        } while (self::BATCH === count($pending));
         // Прибыль, введённая руками за те же месяцы, — вероятный двойной учёт: показываем, решает владелец.
         $manualProfit = (int) $this->db->fetchOne(<<<'SQL'
             SELECT COUNT(DISTINCT o.id) FROM balance_operations o
@@ -139,6 +143,18 @@ final readonly class AccrualReconciliation
 
             return count($report['ready']);
         });
+    }
+
+    /** @return array<string, array<string, mixed>> порция неразобранных проводок после `$cursor` */
+    private function pending(string $companyId, string $date, string $cursor): array
+    {
+        /** @var array<string, array<string, mixed>> $rows */
+        $rows = $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
+            JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
+            WHERE s.company_id=? AND s.source_id>? AND o.operation_date<=? AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
+            ORDER BY s.source_id LIMIT '.self::BATCH, [$companyId, $cursor, $date]);
+
+        return $rows;
     }
 
     /**
