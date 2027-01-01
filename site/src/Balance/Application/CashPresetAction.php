@@ -24,6 +24,7 @@ final readonly class CashPresetAction
     public function preview(string $companyId, array $changes): array
     {
         $plan = $this->catalog->build($companyId);
+        $plan['rows'] += $this->catalog->accruals($companyId)['rows'];
         $book = $this->query->book($companyId) ?? throw new BalanceLedgerException('Книга не настроена.');
         $currency = $book['currency'];
         $today = CashPostingSettings::today();
@@ -47,7 +48,7 @@ final readonly class CashPresetAction
                 throw new BalanceLedgerException('Назначение недоступно для этого профиля.');
             }
             $account = $choices[$money ? 'money' : 'counter'][$target];
-            if (!$money && in_array($account->code, ['ACC_AR_WB', 'ACC_AR_OZON'], true)) {
+            if (str_starts_with($key, 'category:') && in_array($account->code, CashPostingSettings::MARKETPLACES, true)) {
                 throw new BalanceLedgerException('Для выплат Wildberries и Ozon добавьте исключение для контрагента.');
             }
             if ($money && in_array($target, $rules, true)) {
@@ -55,6 +56,14 @@ final readonly class CashPresetAction
             }
             $rules[$key] = $target;
             $assignments[$key] = $account->label();
+        }
+
+        $settlement = $this->catalog->settlementCodes($companyId);
+        $negative = [];
+        foreach ($this->query->accounts($companyId) as $row) {
+            if (in_array($row['id'], $changes, true) && !$row['allow_negative'] && in_array($row['code'], $settlement, true)) {
+                $negative[$row['id']] = $row['name'];
+            }
         }
 
         $hash = hash_init('sha256');
@@ -79,7 +88,7 @@ final readonly class CashPresetAction
                 $openings[] = ['name' => $opening->accountName, 'cash' => $opening->openingBalance, 'book' => '' === $id ? null : $actual];
             }
         }
-        hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $today], \JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $negative, $today], \JSON_THROW_ON_ERROR));
         $outside = $ready = $missing = $posted = $transfers = 0;
         $inflow = $outflow = '0.00';
         $effects = $issues = [];
@@ -139,17 +148,25 @@ final readonly class CashPresetAction
         } while (500 === count($batch));
         $digest = hash_final($hash);
 
-        return compact('outside', 'digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues');
+        return compact('outside', 'digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues', 'negative');
     }
 
-    /** @param array<string,string> $changes */
-    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest): int
+    /**
+     * @param array<string,string> $changes
+     * @param list<string> $allowNegative счета из `negative` предпросмотра, которым пользователь разрешил минус; отмена шаблона его не снимает
+     */
+    public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest, array $allowNegative = []): int
     {
-        if (!hash_equals($this->preview($companyId, $changes)['digest'], $digest)) {
+        $preview = $this->preview($companyId, $changes);
+        if (!hash_equals($preview['digest'], $digest)) {
             throw new BalanceLedgerException('Данные изменились. Повторите предпросмотр.', 409);
         }
 
-        return $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply');
+        if ([] !== array_diff($allowNegative, array_keys($preview['negative']))) {
+            throw new BalanceLedgerException('Отрицательный остаток можно разрешить только счетам расчётов из предпросмотра.');
+        }
+
+        return $this->settings->save($companyId, $actor, $revision, $changes, batch: 'apply', allowNegative: $allowNegative);
     }
 
     public function undo(string $companyId, string $actor, int $revision): int

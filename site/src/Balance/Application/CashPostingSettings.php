@@ -14,6 +14,9 @@ use App\Balance\Facade\BalanceFacade;
 use App\Balance\Security\BalanceAccess;
 use App\Cash\Facade\CashFacade;
 use App\Company\Facade\CounterpartyFacade;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Enum\PLDocumentSource;
+use App\Finance\Facade\PLCategoryFacade;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
@@ -29,7 +32,7 @@ final readonly class CashPostingSettings
     /** Счета выплат площадок: на всю статью не назначаются. */
     public const MARKETPLACES = ['ACC_AR_WB', 'ACC_AR_OZON'];
 
-    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties)
+    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties, private PLCategoryFacade $plCategories)
     {
     }
 
@@ -132,12 +135,13 @@ final readonly class CashPostingSettings
      *
      * @param array<string,string> $changes
      * @param string|list<string>|null $sources операции, для которых назначают счёт; у списка потерянный ключ — конфликт версий
+     * @param list<string> $allowNegative счета, которым вместе с правилами разрешается отрицательный остаток
      *
      * @return int новая версия настроек
      */
-    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null): int
+    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null, array $allowNegative = []): int
     {
-        return $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch): int {
+        return $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch, $allowNegative): int {
             $this->access->lockForMutation($companyId, $actor, 'manage');
             $book = $this->db->fetchAssociative('SELECT id,currency,start_date,initialized FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actor, 'manage');
@@ -199,6 +203,11 @@ final readonly class CashPostingSettings
                     }
                 }
                 $accounts = null;
+                foreach (array_keys($changes) as $key) {
+                    if (null === $sources && $this->isAccrualKey($companyId, $key)) {
+                        $allowed[$key] = 'counter';
+                    }
+                }
                 foreach ($changes as $key => $value) {
                     if ('' === $value) {
                         unset($settings['rules'][$key]);
@@ -257,6 +266,9 @@ final readonly class CashPostingSettings
                     throw new BalanceLedgerException('Каждому денежному счету нужен отдельный счет баланса.');
                 }
             }
+            foreach ($allowNegative as $accountId) {
+                $this->structure->allowNegative($companyId, $actor, $accountId);
+            }
             if (null !== $enable) {
                 $settings['owner'] = $enable ? $actor : null;
             }
@@ -274,6 +286,17 @@ final readonly class CashPostingSettings
 
             return $settings['revision'];
         });
+    }
+
+    /** Площадка или конечная статья ОПиУ этой компании. */
+    private function isAccrualKey(string $companyId, string $key): bool
+    {
+        if (str_starts_with($key, 'accrual:source:')) {
+            return PLDocumentSource::tryFrom(substr($key, 15))?->isMarketplace() ?? false;
+        }
+        $id = str_starts_with($key, 'accrual:category:') ? substr($key, 17) : '';
+
+        return Uuid::isValid($id) && PLCategoryType::LEAF_INPUT === $this->plCategories->findByIdAndCompany($id, $companyId)?->type;
     }
 
     /** Право владельца отозвано: автоматическое проведение ДДС и начислений останавливается. */

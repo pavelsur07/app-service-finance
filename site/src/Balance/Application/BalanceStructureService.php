@@ -178,6 +178,19 @@ final readonly class BalanceStructureService
         });
     }
 
+    /** Только разрешает минус, поэтому допустимо и для использованного счёта: прежние остатки не нарушаются. */
+    public function allowNegative(string $companyId, string $actorId, string $id): void
+    {
+        $this->access->require($companyId, $actorId, 'manage');
+        $this->transaction(function () use ($companyId, $actorId, $id): void {
+            $this->lock($companyId, $actorId);
+            $before = $this->account($companyId, $id);
+            $data = ['allow_negative' => 1, 'updated_at' => date('Y-m-d H:i:s')];
+            $this->db->update('balance_accounts', $data, ['company_id' => $companyId, 'id' => $id]);
+            $this->audit($companyId, $actorId, 'account', $id, 'update', ['before' => $before, 'after' => $data + $before]);
+        });
+    }
+
     public function archiveAccount(string $companyId, string $actorId, string $id, bool $archive): void
     {
         $this->access->require($companyId, $actorId, 'manage');

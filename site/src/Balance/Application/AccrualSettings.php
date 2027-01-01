@@ -4,54 +4,20 @@ declare(strict_types=1);
 
 namespace App\Balance\Application;
 
-use App\Balance\Exception\BalanceFieldsException;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Security\BalanceAccess;
-use App\Finance\Enum\PLCategoryType;
-use App\Finance\Enum\PLDocumentSource;
-use App\Finance\Facade\PLCategoryFacade;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
 /**
- * Правила начислений и месяц их начала. Хранятся вместе с правилами ДДС: общая версия, владелец и аудит.
+ * Месяц начала начислений. Сами правила `accrual:*` сохраняет `CashPostingSettings::save()`: общая версия, владелец и аудит.
  *
  * @phpstan-import-type Settings from CashPostingSettings
  */
 final readonly class AccrualSettings
 {
-    public function __construct(private Connection $db, private BalanceAccess $access, private CashPostingSettings $settings, private PLCategoryFacade $categories)
+    public function __construct(private Connection $db, private BalanceAccess $access, private CashPostingSettings $settings)
     {
-    }
-
-    /**
-     * Пачка сохраняется целиком или не сохраняется; пустое значение убирает правило.
-     *
-     * @param array<string, string> $changes ключ `accrual:source:*` или `accrual:category:*` => счёт расчётов
-     */
-    public function save(string $companyId, string $actor, int $revision, array $changes): int
-    {
-        return $this->change($companyId, $actor, $revision, function (array $settings) use ($companyId, $changes): array {
-            $accounts = $this->settings->choices($companyId)['counter'];
-            $errors = [];
-            foreach ($changes as $key => $account) {
-                if (!$this->known($companyId, $key)) {
-                    $errors[$key] = 'Статья ОПиУ недоступна.';
-                } elseif ('' === $account) {
-                    unset($settings['rules'][$key]);
-                } elseif (!isset($accounts[$account])) {
-                    $errors[$key] = 'Счёт расчётов недоступен.';
-                } else {
-                    $settings['rules'][$key] = $account;
-                }
-            }
-            if ([] !== $errors) {
-                throw new BalanceFieldsException($errors, reset($errors));
-            }
-            $this->db->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
-
-            return $settings;
-        });
     }
 
     /** @param string|null $month первый день месяца начала (Y-m-d); null — остановить, проведённое остаётся */
@@ -119,15 +85,5 @@ final readonly class AccrualSettings
 
             return $after['revision'];
         });
-    }
-
-    private function known(string $companyId, string $key): bool
-    {
-        if (str_starts_with($key, 'accrual:source:')) {
-            return PLDocumentSource::tryFrom(substr($key, 15))?->isMarketplace() ?? false;
-        }
-        $id = str_starts_with($key, 'accrual:category:') ? substr($key, 17) : '';
-
-        return Uuid::isValid($id) && PLCategoryType::LEAF_INPUT === $this->categories->findByIdAndCompany($id, $companyId)?->type;
     }
 }

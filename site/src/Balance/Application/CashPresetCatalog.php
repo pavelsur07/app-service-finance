@@ -7,11 +7,15 @@ namespace App\Balance\Application;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Cash\Facade\CashFacade;
+use App\Company\Enum\BusinessProfile;
 use App\Company\Facade\CompanyFacade;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Enum\PLDocumentSource;
+use App\Finance\Facade\PLCategoryFacade;
 
 final readonly class CashPresetCatalog
 {
-    public function __construct(private CompanyFacade $companies, private CashFacade $cash, private CashPreset $preset, private CashPostingSettings $settings, private LedgerQuery $query)
+    public function __construct(private CompanyFacade $companies, private CashFacade $cash, private CashPreset $preset, private CashPostingSettings $settings, private LedgerQuery $query, private PLCategoryFacade $categories)
     {
     }
 
@@ -57,12 +61,56 @@ final readonly class CashPresetCatalog
                     }
                 }
                 $rows[$key] = ['name' => $category['name'], 'options' => $options, 'create' => false, 'hint' => !$known && null !== $category['hint']];
-                if (!isset($rules[$key]) && 'FIN_IN_OWNER_CONTRIBUTION' === $category['code'] && isset($options[0])) {
-                    $suggestions[$key] = $options[0];
+                // Рекомендуем только первый счёт шаблона: замена другим разведёт оплату и начисление. Поступления
+                // маркетплейса не предлагаем: выплата площадки ушла бы в авансы покупателей.
+                $recommended = $known ? ($counters[$template[$code][0] ?? ''] ?? null) : null;
+                if (!isset($rules[$key]) && null !== $recommended && $recommended === ($options[0] ?? null)
+                    && !(BusinessProfile::MARKETPLACE === $profile && 'OP_IN_CUSTOMERS' === $code)) {
+                    $suggestions[$key] = $recommended;
                 }
             }
         }
 
         return ['profile' => $profile->label(), 'version' => CashPreset::VERSION, 'rows' => $rows, 'suggestions' => $suggestions];
+    }
+
+    /**
+     * Строки начислений ОПиУ: площадки и статьи, которым шаблон назначает счёт расчётов.
+     *
+     * @return array{rows:array<string,array{name:string,options:list<string>,hint:bool,create:bool}>,suggestions:array<string,string>}
+     */
+    public function accruals(string $companyId): array
+    {
+        $template = $this->preset->read($this->companies->getBusinessProfile($companyId));
+        $counters = array_column($this->settings->choices($companyId)['counter'], 'id', 'code');
+        $rules = $this->settings->read($companyId)['rules'];
+        $targets = [];
+        foreach ($template['sources'] as $source => $code) {
+            $targets['accrual:source:'.$source] = [PLDocumentSource::from($source)->getDisplayName(), $code];
+        }
+        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
+            $code = $template['accruals'][$category->code ?? ''] ?? null;
+            if (null !== $code && PLCategoryType::LEAF_INPUT === $category->type) {
+                $targets['accrual:category:'.$category->id] = [$category->name, $code];
+            }
+        }
+        $rows = $suggestions = [];
+        foreach ($targets as $key => [$name, $code]) {
+            $account = $counters[$code] ?? null;
+            $rows[$key] = ['name' => $name, 'options' => null === $account ? [] : [$account], 'hint' => false, 'create' => false];
+            if (null !== $account && !isset($rules[$key])) {
+                $suggestions[$key] = $account;
+            }
+        }
+
+        return compact('rows', 'suggestions');
+    }
+
+    /** @return list<string> коды счетов расчётов, которые обязаны пережить минус */
+    public function settlementCodes(string $companyId): array
+    {
+        $template = $this->preset->read($this->companies->getBusinessProfile($companyId));
+
+        return array_values(array_unique(array_diff(array_filter([...array_values($template['accruals']), ...array_values($template['sources'])]), ['ACC_FIXED_ASSETS'])));
     }
 }

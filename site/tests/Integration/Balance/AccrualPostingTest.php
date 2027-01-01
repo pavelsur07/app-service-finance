@@ -7,13 +7,18 @@ namespace App\Tests\Integration\Balance;
 use App\Balance\Application\AccrualReconciliation;
 use App\Balance\Application\AccrualSettings;
 use App\Balance\Application\BalanceLedgerService;
+use App\Balance\Application\BalanceStructureService;
 use App\Balance\Application\CashPostingSettings;
+use App\Balance\Application\CashPresetAction;
+use App\Balance\Application\CashPresetCatalog;
 use App\Balance\Application\ProcessAccrualAction;
+use App\Balance\Domain\Policy\BalanceStructurePolicy;
 use App\Balance\EventListener\DispatchAccrualPostings;
 use App\Balance\Exception\BalanceFieldsException;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Facade\BalanceFacade;
 use App\Balance\Message\PostAccrualMessage;
+use App\Balance\Repository\BalanceCategoryRepositoryInterface;
 use App\Balance\Security\BalanceAccess;
 use App\Cash\Facade\CashFacade;
 use App\Company\Entity\Company;
@@ -76,8 +81,10 @@ final class AccrualPostingTest extends IntegrationTestCase
         $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
         $opening = $this->ledger->saveDraft($this->id, $this->actor, 'opening', 'opening', '2024-01-01', 'Остатки', []);
         $this->ledger->post($this->id, $this->actor, $opening, 1, true);
-        $this->cashSettings = new CashPostingSettings($this->connection, $this->access, $c->get(BalanceFacade::class), $c->get(CashFacade::class), $c->get(\App\Balance\Application\BalanceStructureService::class), $c->get(CounterpartyFacade::class));
-        $this->settings = new AccrualSettings($this->connection, $this->access, $this->cashSettings, $c->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $categories = $c->get(BalanceCategoryRepositoryInterface::class);
+        $structure = new BalanceStructureService($this->connection, $this->em, $categories, new BalanceStructurePolicy($categories), $this->access);
+        $this->cashSettings = new CashPostingSettings($this->connection, $this->access, $c->get(BalanceFacade::class), $c->get(CashFacade::class), $structure, $c->get(CounterpartyFacade::class), $c->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $this->settings = new AccrualSettings($this->connection, $this->access, $this->cashSettings);
         $this->process = $c->get(ProcessAccrualAction::class);
         $salary = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'OVERHEAD_ADMIN_PAYROLL']);
         self::assertInstanceOf(PLCategory::class, $salary);
@@ -147,7 +154,7 @@ final class AccrualPostingTest extends IntegrationTestCase
         $document = $this->salary('100.00', '2024-01-31');
         $this->handle($document);
         self::assertStringContainsString('Выберите счёт расчётов', (string) $this->failure($document));
-        $this->settings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
         $this->handle($document);
 
         self::assertNull($this->failure($document));
@@ -266,7 +273,7 @@ final class AccrualPostingTest extends IntegrationTestCase
     public function testRecreatedMarketplaceDocumentLeavesOnePosting(): void
     {
         $revision = $this->enable();
-        $this->settings->save($this->id, $this->actor, $revision, ['accrual:source:marketplace_wb' => $this->accounts['ACC_AP_OTHER']]);
+        $this->cashSettings->save($this->id, $this->actor, $revision, ['accrual:source:marketplace_wb' => $this->accounts['ACC_AP_OTHER']]);
         $first = $this->marketplace('100.00');
         $this->handle($first);
         $firstId = (string) $first->getId();
@@ -306,10 +313,10 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame(0, $this->operations());
 
         try {
-            $this->settings->save($this->id, $this->actor, $revision, ['accrual:category:'.$category->getId() => $this->accounts['ACC_PAYROLL']]);
+            $this->cashSettings->save($this->id, $this->actor, $revision, ['accrual:category:'.$category->getId() => $this->accounts['ACC_PAYROLL']]);
             self::fail('Принята статья чужой компании.');
         } catch (BalanceFieldsException $e) {
-            self::assertSame('Статья ОПиУ недоступна.', $e->getMessage());
+            self::assertSame('Проверьте доступность статьи и счета в этой компании.', $e->getMessage());
         }
         self::assertSame($revision, $this->cashSettings->read($this->id)['revision']);
     }
@@ -332,7 +339,7 @@ final class AccrualPostingTest extends IntegrationTestCase
         } catch (BalanceLedgerException $e) {
             self::assertSame(409, $e->statusCode);
         }
-        $next = $this->settings->save($this->id, $this->actor, $next, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+        $next = $this->cashSettings->save($this->id, $this->actor, $next, [$this->key() => $this->accounts['ACC_PAYROLL']]);
         $this->handle($this->salary('100.00', '2024-01-31'));
         $this->expectExceptionMessage('уже проведены');
         $this->settings->start($this->id, $this->actor, $next, '2024-02-01');
@@ -426,6 +433,33 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame([(string) $kept->getId(), (string) $gone->getId()], array_keys($report['issues']));
     }
 
+    public function testPresetAppliesPaymentAndAccrualRulesTogether(): void
+    {
+        $this->connection->update('balance_accounts', ['allow_negative' => 0], ['company_id' => $this->id, 'code' => 'ACC_PAYROLL']);
+        $c = self::getContainer();
+        $query = $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class);
+        $catalog = $c->get(CashPresetCatalog::class);
+        $action = new CashPresetAction($catalog, $this->cashSettings, $c->get(CashFacade::class), $query);
+        $changes = $catalog->accruals($this->id)['suggestions'];
+        self::assertSame($this->accounts['ACC_PAYROLL'], $changes[$this->key()]);
+        self::assertSame($this->accounts['ACC_AR_WB'], $changes['accrual:source:marketplace_wb']);
+        $preview = $action->preview($this->id, $changes);
+        self::assertSame([$this->accounts['ACC_PAYROLL'] => 'Зарплата к выплате'], $preview['negative']);
+        try {
+            $action->apply($this->id, $this->actor, 0, $changes, $preview['digest'], [$this->accounts['ACC_MAIN_BANK']]);
+            self::fail('Минус разрешён счёту вне предпросмотра.');
+        } catch (BalanceLedgerException $e) {
+            self::assertStringContainsString('только счетам расчётов', $e->getMessage());
+        }
+        $action->apply($this->id, $this->actor, 0, $changes, $preview['digest'], [$this->accounts['ACC_PAYROLL']]);
+        self::assertEquals($changes, $this->cashSettings->read($this->id)['rules']);
+        self::assertTrue((bool) $this->connection->fetchOne("SELECT allow_negative FROM balance_accounts WHERE company_id=? AND code='ACC_PAYROLL'", [$this->id]));
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND object_id=? AND action='update' AND author_id=?", [$this->id, $this->accounts['ACC_PAYROLL'], $this->actor]));
+        self::assertSame([], $catalog->accruals($this->id)['suggestions']);
+        $action->undo($this->id, $this->actor, 1);
+        self::assertSame([], $this->cashSettings->read($this->id)['rules']);
+    }
+
     private function closeJanuary(): void
     {
         $this->connection->insert('balance_periods', ['id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'company_id' => $this->id, 'month' => '2024-01-01', 'is_closed' => 1, 'changed_by' => $this->actor, 'reason' => 'Проверка', 'changed_at' => '2024-02-01']);
@@ -448,7 +482,7 @@ final class AccrualPostingTest extends IntegrationTestCase
     private function enable(string $month = '2024-01-01'): int
     {
         $revision = $this->cashSettings->save($this->id, $this->actor, 0, [], true);
-        $revision = $this->settings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+        $revision = $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
 
         return $this->settings->start($this->id, $this->actor, $revision, $month);
     }

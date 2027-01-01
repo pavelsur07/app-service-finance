@@ -920,7 +920,11 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 порядок блокировок — права → книга → источник; создаёт, заменяет или сторнирует документ через `replaceCashPosting(origin: 'accrual')`.
 Смена проводки оплаты снова ставит в очередь начисления с её `payment_id`.
 
-`AccrualSettings` хранит правила `accrual:*` и `accrualFrom` в `BalanceBook.cashSettings`: общие с ДДС версия, владелец и аудит.
+Правила `accrual:*` сохраняет `CashPostingSettings::save()`, месяц начала (`accrualFrom`) — `AccrualSettings::start()`: общие с ДДС
+версия, владелец и аудит в `BalanceBook.cashSettings`. Остановленные начисления возобновляются с прежнего месяца (`accrualStart`).
+Шаблон профиля (`config/balance/cash_posting_templates`) сводит оплату ДДС и начисление ОПиУ одной статьи на один счёт;
+`CashPresetAction` применяет их вместе и по подтверждению разрешает минус счетам расчётов (`BalanceStructureService::allowNegative()`).
+Отмена шаблона убирает правила, но разрешённый минус не снимает.
 `AccrualReconciliation::report()` сверяет каждый документ ОПиУ с проводкой, `transfer()` ставит в очередь до 500 проверенных по
 `digest`. При включённых начислениях неполная сверка запрещает закрытие месяца; себестоимость и ручная прибыль — только показ.
 
