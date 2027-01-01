@@ -1,7 +1,6 @@
-import { unit } from './calendar';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { compact, contains, lowest, money, overdue, sum, title } from './calendar';
+import { compact, contains, lowest, money, overdue, sum, unit } from './calendar';
 import type { Direction, Period, Plan, Series, Timeline, View } from './calendar';
 
 interface Props {

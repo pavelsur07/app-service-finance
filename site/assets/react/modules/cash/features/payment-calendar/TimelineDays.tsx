@@ -1,6 +1,5 @@
-import { shift } from './calendar';
 import { PlanList } from './PlanList';
-import { dateOf, label, money } from './calendar';
+import { dateOf, label, money, shift } from './calendar';
 import type { Panel, Plan, Timeline, View } from './calendar';
 import type { DragBindings } from './usePlanDrag';
 

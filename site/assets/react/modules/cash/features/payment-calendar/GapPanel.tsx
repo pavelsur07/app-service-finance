@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { gapCandidates, label, lowest, money, overdue, shift, status, title } from './calendar';
+import { gapCandidates, label, lowest, money, overdue, shift, title } from './calendar';
 import type { Plan } from './calendar';
 import { batch } from './changes';
 import { Consequence } from './Consequence';

@@ -37,8 +37,11 @@ testIsland(api, async ({ page, open }) => {
   await page.waitForSelector('.vf-cal-panel', { hidden: true });
   await page.click('.vf-cal-hint input');
   assert.equal((await page.$$('.vf-cal-chip')).length, 2);
+  await page.waitForSelector('.vf-cal-row--acc', { visible: true });
   await page.click('.vf-cal-toggle');
   await page.waitForSelector('.vf-cal-row--acc', { hidden: true });
+  await page.click('.vf-cal-toggle');
+  await page.waitForSelector('.vf-cal-row--acc', { visible: true });
   await page.setViewport({ width: 390, height: 844 });
   await page.waitForSelector('.vf-cal-days .vf-cal-li', { visible: true });
   assert.equal((await page.$$('.vf-cal-days section')).length, 56);

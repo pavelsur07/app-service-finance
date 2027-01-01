@@ -1,10 +1,9 @@
 import type { GridActions } from './drag.types';
 import { usePlanDrag } from './usePlanDrag';
 import { MoveOverlay } from './MoveOverlay';
-import { groups, unit } from './calendar';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { columns, compact, contains, dateOf, label, mark, money, overdue, state, sum, title, visible } from './calendar';
+import { columns, compact, contains, dateOf, groups, label, mark, money, overdue, state, sum, title, unit, visible } from './calendar';
 import type { Direction, Panel, Period, Plan, Preset, Timeline, View } from './calendar';
 import { BalanceRows } from './BalanceRows';
 import { TimelineDays } from './TimelineDays';

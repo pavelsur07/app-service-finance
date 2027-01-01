@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { label, money, status, statusNames, sum, title } from './calendar';
+import { label, money, statusNames, sum } from './calendar';
 import type { CalendarProps, Panel, Timeline } from './calendar';
 import { batch } from './changes';
 import type { Command } from './changes';

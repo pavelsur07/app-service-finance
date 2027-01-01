@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { label, money, overdue, shift, state, status, sum, title } from './calendar';
+import { label, money, overdue, shift, state, status, title } from './calendar';
 import type { Panel } from './calendar';
 import { batch } from './changes';
 import { Consequence } from './Consequence';
