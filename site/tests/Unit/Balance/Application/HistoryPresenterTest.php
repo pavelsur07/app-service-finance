@@ -37,6 +37,6 @@ final class HistoryPresenterTest extends TestCase
         }
         $lines = [['accountId' => 'a', 'direction' => 'increase', 'amount' => '1200']];
         $event = $presenter->event('update_draft', [], compact('lines'), [], 'RUB');
-        self::assertSame([['label' => 'Удалённый счёт', 'before' => '+12,00 ₽', 'after' => '—']],$event['changes']);
+        self::assertSame([['label' => 'Удалённый счёт', 'before' => '+12,00 ₽', 'after' => '—']], $event['changes']);
     }
 }
