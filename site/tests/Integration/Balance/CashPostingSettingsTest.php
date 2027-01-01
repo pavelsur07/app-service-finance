@@ -421,7 +421,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
             self::assertSame(409, $e->statusCode);
         }
         $access = $this->access($this->company->getUser() ?? throw new \LogicException());
-        $checks = new \App\Balance\Application\PeriodChecks($this->connection, $query, $history);
+        $checks = new \App\Balance\Application\PeriodChecks($this->connection, $query, $history, self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class));
         $preview = $checks->inspect($this->id, '2024-01-01', '2024-01-01');
         self::assertFalse($preview['checks']['cash']);
         self::assertNull($preview['cash']);

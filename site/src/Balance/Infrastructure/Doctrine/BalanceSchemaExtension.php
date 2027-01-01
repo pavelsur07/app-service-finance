@@ -31,6 +31,19 @@ final readonly class BalanceSchemaExtension implements SchemaExtension
         $sources->addIndex(['due'], 'idx_balance_cash_due', [], ['where' => '(due IS NOT NULL)']);
         $sources->addForeignKeyConstraint('balance_operations', ['company_id', 'document_id'], ['company_id', 'id'], ['onDelete' => 'RESTRICT'], 'fk_cash_balance_post');
 
+        $accruals = $schema->createTable('balance_accrual_sources');
+        foreach (['company_id' => true, 'source_id' => true, 'document_id' => false, 'payment_id' => false] as $column => $required) {
+            $accruals->addColumn($column, Types::GUID, ['notnull' => $required]);
+        }
+        $accruals->addColumn('fingerprint', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $accruals->addColumn('failure', Types::TEXT, ['notnull' => false]);
+        $accruals->addColumn('due', Types::DATETIME_IMMUTABLE, ['notnull' => false]);
+        $accruals->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'source_id')->create());
+        $accruals->addUniqueIndex(['company_id', 'document_id'], 'uniq_balance_accrual_post');
+        $accruals->addIndex(['due'], 'idx_balance_accrual_due', [], ['where' => '(due IS NOT NULL)']);
+        $accruals->addIndex(['company_id', 'payment_id'], 'idx_balance_accrual_payment', [], ['where' => '(payment_id IS NOT NULL)']);
+        $accruals->addForeignKeyConstraint('balance_operations', ['company_id', 'document_id'], ['company_id', 'id'], ['onDelete' => 'RESTRICT'], 'fk_balance_accrual_post');
+
         // Маппинг делает из BalanceCategory::$parent простой ключ по parent_id; в БД ключ составной,
         // по компании (нельзя сослаться на статью чужой компании). Заменяем ключ ORM ключом из миграции.
         $articles = $schema->getTable('balance_articles');

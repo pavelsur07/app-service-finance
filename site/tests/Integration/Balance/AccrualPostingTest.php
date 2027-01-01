@@ -1,0 +1,434 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Balance;
+
+use App\Balance\Application\AccrualReconciliation;
+use App\Balance\Application\AccrualSettings;
+use App\Balance\Application\BalanceLedgerService;
+use App\Balance\Application\CashPostingSettings;
+use App\Balance\Application\ProcessAccrualAction;
+use App\Balance\EventListener\DispatchAccrualPostings;
+use App\Balance\Exception\BalanceFieldsException;
+use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Facade\BalanceFacade;
+use App\Balance\Message\PostAccrualMessage;
+use App\Balance\Security\BalanceAccess;
+use App\Cash\Facade\CashFacade;
+use App\Company\Entity\Company;
+use App\Company\Entity\ProjectDirection;
+use App\Company\Facade\CompanyFacade;
+use App\Company\Facade\CounterpartyFacade;
+use App\Finance\Application\Action\EnsureDefaultPLTreeAction;
+use App\Finance\Entity\Document;
+use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentStatus;
+use App\Finance\Enum\PLDocumentSource;
+use App\Finance\Facade\FinanceFacade;
+use App\Shared\Service\ActiveCompanyService;
+use App\Tests\Integration\Finance\DocumentListFixturesTrait;
+use App\Tests\Support\Kernel\IntegrationTestCase;
+use Psr\Log\NullLogger;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Worker;
+
+/** Документ ОПиУ → отметка очереди → проводка Баланса: повтор, замена, сторно, закрытый месяц. */
+final class AccrualPostingTest extends IntegrationTestCase
+{
+    use DocumentListFixturesTrait;
+
+    private Company $company;
+    private ProjectDirection $project;
+    private string $id;
+    private string $actor;
+    private BalanceAccess $access;
+    private BalanceLedgerService $ledger;
+    private CashPostingSettings $cashSettings;
+    private AccrualSettings $settings;
+    private ProcessAccrualAction $process;
+    /** @var array<string, string> */
+    private array $accounts;
+    private PLCategory $salary;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->company = $this->persistCompany(91);
+        $this->project = $this->persistProject($this->company, 'Основной');
+        $this->id = (string) $this->company->getId();
+        $user = $this->company->getUser() ?? throw new \LogicException();
+        $this->actor = (string) $user->getId();
+        $c = self::getContainer();
+        $c->get(EnsureDefaultPLTreeAction::class)($this->id);
+        $security = $this->createStub(Security::class);
+        $security->method('getUser')->willReturn($user);
+        $active = $this->createStub(ActiveCompanyService::class);
+        $active->method('getActiveCompany')->willReturn($this->company);
+        $this->access = new BalanceAccess($security, $c->get(CompanyFacade::class), $this->connection, $active);
+        $this->ledger = new BalanceLedgerService($this->connection, $this->access);
+        $this->ledger->configureBook($this->id, 'RUB', '2024-01-01', $this->actor);
+        $c->get(BalanceFacade::class)->ensureStandardChart($this->id);
+        $this->accounts = $this->connection->fetchAllKeyValue('SELECT code,id FROM balance_accounts WHERE company_id=?', [$this->id]);
+        $opening = $this->ledger->saveDraft($this->id, $this->actor, 'opening', 'opening', '2024-01-01', 'Остатки', []);
+        $this->ledger->post($this->id, $this->actor, $opening, 1, true);
+        $this->cashSettings = new CashPostingSettings($this->connection, $this->access, $c->get(BalanceFacade::class), $c->get(CashFacade::class), $c->get(\App\Balance\Application\BalanceStructureService::class), $c->get(CounterpartyFacade::class));
+        $this->settings = new AccrualSettings($this->connection, $this->access, $this->cashSettings, $c->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $this->process = $c->get(ProcessAccrualAction::class);
+        $salary = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'OVERHEAD_ADMIN_PAYROLL']);
+        self::assertInstanceOf(PLCategory::class, $salary);
+        $this->salary = $salary;
+    }
+
+    public function testExpenseIsPostedInItsMonthOnceAndFollowsTheDocument(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        $this->handle($document);
+
+        self::assertSame(['payroll' => '10000', 'profit' => '-10000'], $this->balances());
+        self::assertSame('2024-01-31', $this->connection->fetchOne("SELECT operation_date FROM balance_operations WHERE company_id=? AND request_key LIKE 'accrual:%'", [$this->id]));
+        self::assertSame(1, $this->operations());
+
+        $line = $document->getOperations()->first();
+        self::assertInstanceOf(\App\Finance\Entity\DocumentOperation::class, $line);
+        $line->setAmount('70.00');
+        $this->em->flush();
+        $this->handle($document);
+        self::assertSame(['payroll' => '7000', 'profit' => '-7000'], $this->balances());
+        self::assertSame(3, $this->operations());
+
+        $this->connection->update('documents', ['deleted_at' => '2024-02-01'], ['id' => $document->getId()]);
+        $this->handle($document);
+        self::assertSame(['payroll' => '0', 'profit' => '0'], $this->balances());
+    }
+
+    public function testPhysicalRemovalReversesThePosting(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $id = (string) $document->getId();
+        $this->handle($document);
+        $this->em->remove($document);
+        $this->em->flush();
+        ($this->process)($this->id, $id);
+
+        self::assertSame(['payroll' => '0', 'profit' => '0'], $this->balances());
+    }
+
+    public function testRollbackLeavesNoQueueMark(): void
+    {
+        $this->enable();
+        $this->connection->beginTransaction();
+        $this->salary('100.00', '2024-01-31');
+        $this->connection->rollBack();
+
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_accrual_sources WHERE company_id=?', [$this->id]));
+    }
+
+    public function testDocumentsBeforeTheStartMonthAreNotQueued(): void
+    {
+        $this->enable('2024-02-01');
+        $this->salary('100.00', '2024-01-31');
+        $this->salary('100.00', '2024-02-01');
+
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_accrual_sources WHERE company_id=?', [$this->id]));
+    }
+
+    public function testMissingRuleWaitsAndIsPostedAfterTheRuleAppears(): void
+    {
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [], true);
+        $revision = $this->settings->start($this->id, $this->actor, $revision, '2024-01-01');
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        self::assertStringContainsString('Выберите счёт расчётов', (string) $this->failure($document));
+        $this->settings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+        $this->handle($document);
+
+        self::assertNull($this->failure($document));
+        self::assertSame('10000', $this->balances()['payroll']);
+    }
+
+    public function testClosedMonthIsNotChangedAndBlocksNothingElse(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        $this->connection->insert('balance_periods', ['id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'company_id' => $this->id, 'month' => '2024-01-01', 'is_closed' => 1, 'changed_by' => $this->actor, 'reason' => 'Проверка', 'changed_at' => '2024-02-01']);
+        $this->connection->update('documents', ['deleted_at' => '2024-02-01'], ['id' => $document->getId()]);
+        $this->handle($document);
+
+        self::assertStringContainsString('Период закрыт', (string) $this->failure($document));
+        self::assertSame('10000', $this->balances()['payroll']);
+    }
+
+    public function testHistoryIsTransferredByCheckedDigest(): void
+    {
+        $old = $this->salary('100.00', '2024-01-31');
+        $this->enable();
+        $reconciliation = new AccrualReconciliation($this->connection, $this->access, $this->cashSettings, self::getContainer()->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), self::getContainer()->get(FinanceFacade::class), self::getContainer()->get(\App\Balance\Application\AccrualCalculator::class));
+        $report = $reconciliation->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame([(string) $old->getId()], $report['ready']);
+        self::assertFalse($report['matched']);
+        $this->salary('5.00', '2024-01-30');
+        try {
+            $reconciliation->transfer($this->id, $this->actor, '2024-01-31', $report['digest']);
+            self::fail('Устаревшая проверка принята.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        $report = $reconciliation->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame(1, $reconciliation->transfer($this->id, $this->actor, '2024-01-31', $report['digest']));
+        foreach ($this->connection->fetchFirstColumn('SELECT source_id FROM balance_accrual_sources WHERE company_id=?', [$this->id]) as $id) {
+            ($this->process)($this->id, $id);
+        }
+        $report = $reconciliation->report($this->id, '2024-01-31');
+
+        self::assertTrue($report['matched'] ?? false);
+        self::assertSame('10500', $this->balances()['payroll']);
+    }
+
+    public function testAccrualFollowsTheAccountOfItsPayment(): void
+    {
+        $revision = $this->enable();
+        $document = $this->persistDocument('PAID', project: $this->project, operations: [[$this->salary, '1000.00']], currency: 'RUB', date: '2024-01-31', paidOn: '2024-02-10');
+        $payment = $document->getCashTransaction() ?? throw new \LogicException();
+        $this->handle($document);
+        self::assertSame('Сначала назначьте счёт связанной оплате.', $this->failure($document));
+
+        $source = self::getContainer()->get(CashFacade::class)->balanceSourcesByIds($this->id, '2024-01-01', '2024-12-31', [(string) $payment->getId()])[0];
+        $this->cashSettings->save($this->id, $this->actor, $revision, [CashPostingSettings::keys($source)[0][0] => $this->accounts['ACC_AP_OTHER']], null, $source['id']);
+        $this->handle($document);
+
+        self::assertNull($this->failure($document));
+        self::assertSame('100000', $this->balance('ACC_AP_OTHER'));
+        self::assertSame('0', $this->balance('ACC_PAYROLL'));
+    }
+
+    public function testManualReversalIsRefused(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        $posted = (string) $this->connection->fetchOne('SELECT document_id FROM balance_accrual_sources WHERE company_id=?', [$this->id]);
+        $this->expectExceptionMessage('Измените исходный документ ОПиУ');
+        $this->ledger->reverse($this->id, $this->actor, $posted, '2024-02-01', 'Ошибка', 'manual');
+    }
+
+    public function testLostRightsStopAccruals(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $stranger = $this->persistCompany(92)->getUser()?->getId();
+        $this->connection->executeStatement("UPDATE balance_books SET cash_settings=jsonb_set(cash_settings,'{owner}',to_jsonb(?::text)) WHERE company_id=?", [$stranger, $this->id]);
+        $this->handle($document);
+
+        self::assertNull($this->cashSettings->read($this->id)['owner']);
+        self::assertSame(0, $this->operations());
+    }
+
+    public function testAccrualMovesWhenThePaymentAccountChanges(): void
+    {
+        $revision = $this->enable();
+        $document = $this->persistDocument('PAID', project: $this->project, operations: [[$this->salary, '1000.00']], currency: 'RUB', date: '2024-01-31', paidOn: '2024-02-10');
+        $payment = (string) $document->getCashTransaction()?->getId();
+        $cash = self::getContainer()->get(CashFacade::class);
+        $source = $cash->balanceSourcesByIds($this->id, '2024-01-01', '2024-12-31', [$payment])[0];
+        $key = CashPostingSettings::keys($source)[0][0];
+        $revision = $this->cashSettings->save($this->id, $this->actor, $revision, [$key => $this->accounts['ACC_PAYROLL']], null, $payment);
+        $money = (string) array_key_first($this->cashSettings->choices($this->id)['money']);
+        // Оплата и начисление переезжают по очереди: между ними счёт расчётов уходит в минус.
+        foreach ([$money, $this->accounts['ACC_AP_OTHER']] as $account) {
+            $this->connection->update('balance_accounts', ['allow_negative' => 1], ['company_id' => $this->id, 'id' => $account]);
+        }
+        $revision = $this->cashSettings->save($this->id, $this->actor, $revision, ['money:'.$document->getCashTransaction()?->getMoneyAccount()->getId() => $money]);
+        $this->handle($document);
+        self::assertSame('100000', $this->balance('ACC_PAYROLL'));
+
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$key => $this->accounts['ACC_AP_OTHER']], null, $payment);
+        $this->connection->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND source_id=?', [$this->id, $payment]);
+        self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class)($this->id, $payment);
+        self::assertNotNull($this->due($document), (string) $this->connection->fetchOne('SELECT failure FROM balance_cash_sources WHERE source_id=?', [$payment]));
+        $this->handle($document);
+
+        // Оплата закрыла начисление на новом счёте, на прежнем не осталось ничего.
+        self::assertSame(['payroll' => '0', 'profit' => '-100000'], $this->balances());
+        self::assertSame('0', $this->balance('ACC_AP_OTHER'));
+    }
+
+    public function testRecreatedMarketplaceDocumentLeavesOnePosting(): void
+    {
+        $revision = $this->enable();
+        $this->settings->save($this->id, $this->actor, $revision, ['accrual:source:marketplace_wb' => $this->accounts['ACC_AP_OTHER']]);
+        $first = $this->marketplace('100.00');
+        $this->handle($first);
+        $firstId = (string) $first->getId();
+        $this->em->remove($first);
+        $this->em->flush();
+        $second = $this->marketplace('130.00');
+        ($this->process)($this->id, $firstId);
+        $this->handle($second);
+
+        self::assertSame('13000', $this->balance('ACC_AP_OTHER'));
+        self::assertSame('0', $this->balance('ACC_PAYROLL'));
+    }
+
+    public function testDraftIsPostedOnlyAfterActivation(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $document->setStatus(DocumentStatus::DRAFT);
+        $this->em->flush();
+        $this->handle($document);
+        self::assertSame(0, $this->operations());
+        $document->setStatus(DocumentStatus::ACTIVE);
+        $this->em->flush();
+        $this->handle($document);
+
+        self::assertSame('10000', $this->balances()['payroll']);
+    }
+
+    public function testForeignCompanyIsNeitherReadNorConfigured(): void
+    {
+        $revision = $this->enable();
+        $foreign = $this->persistCompany(93);
+        $category = $this->persistCategory($foreign, 'Чужая', \App\Finance\Enum\PLFlow::EXPENSE);
+        $document = $this->persistDocument('FOREIGN', company: $foreign, operations: [[$category, '50.00']], date: '2024-01-31');
+        $this->connection->insert('balance_accrual_sources', ['company_id' => $this->id, 'source_id' => $document->getId(), 'due' => '2024-01-31']);
+        $this->handle($document);
+        self::assertSame(0, $this->operations());
+
+        try {
+            $this->settings->save($this->id, $this->actor, $revision, ['accrual:category:'.$category->getId() => $this->accounts['ACC_PAYROLL']]);
+            self::fail('Принята статья чужой компании.');
+        } catch (BalanceFieldsException $e) {
+            self::assertSame('Статья ОПиУ недоступна.', $e->getMessage());
+        }
+        self::assertSame($revision, $this->cashSettings->read($this->id)['revision']);
+    }
+
+    public function testStartMonthAndRevisionAreValidated(): void
+    {
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [], true);
+        foreach (['2023-12-01' => 'раньше учёта', '2024-01-15' => 'Выберите месяц', '2999-01-01' => 'не позже текущего'] as $month => $message) {
+            try {
+                $this->settings->start($this->id, $this->actor, $revision, $month);
+                self::fail('Принят месяц '.$month);
+            } catch (BalanceLedgerException $e) {
+                self::assertStringContainsString($message, $e->getMessage());
+            }
+        }
+        $next = $this->settings->start($this->id, $this->actor, $revision, '2024-01-01');
+        try {
+            $this->settings->start($this->id, $this->actor, $revision, '2024-02-01');
+            self::fail('Принята устаревшая версия.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        $next = $this->settings->save($this->id, $this->actor, $next, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+        $this->handle($this->salary('100.00', '2024-01-31'));
+        $this->expectExceptionMessage('уже проведены');
+        $this->settings->start($this->id, $this->actor, $next, '2024-02-01');
+    }
+
+    public function testUnpostedAccrualBlocksClosingTheMonth(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
+        $before = $checks->inspect($this->id, '2024-01-01', '2024-01-01', true);
+        self::assertFalse($before['checks']['accruals']);
+        self::assertSame('Сначала проведите начисления ОПиУ за месяц.', $before['error']);
+        $this->handle($document);
+        $after = $checks->inspect($this->id, '2024-01-01', '2024-01-01', true);
+
+        self::assertTrue($after['checks']['accruals']);
+        self::assertNull($after['error']);
+        self::assertSame(['total' => 1, 'missing' => 0, 'cost' => '0.00', 'manualProfit' => 0], $after['accruals']);
+    }
+
+    public function testDispatcherLeasesDueSourcesOnce(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->connection->update('balance_accrual_sources', ['due' => '2024-01-31'], ['company_id' => $this->id]);
+        $sent = [];
+        $bus = $this->createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$sent): Envelope {
+            $sent[] = $message;
+
+            return new Envelope($message);
+        });
+        $worker = new Worker(['async_pipeline' => new InMemoryTransport()], $bus);
+        foreach ([1, 2] as $ignored) {
+            (new DispatchAccrualPostings($this->connection, $bus, new NullLogger()))(new WorkerRunningEvent($worker, true));
+        }
+
+        self::assertEquals([new PostAccrualMessage($this->id, (string) $document->getId())], $sent);
+    }
+
+    private function marketplace(string $cost): Document
+    {
+        $document = $this->persistDocument('WB', project: $this->project, operations: [[$this->salary, $cost]], date: '2024-01-31');
+        $document->setSource(PLDocumentSource::MARKETPLACE_WB);
+        $this->em->flush();
+
+        return $document;
+    }
+
+    private function due(Document $document): ?string
+    {
+        return $this->connection->fetchOne('SELECT due FROM balance_accrual_sources WHERE company_id=? AND source_id=?', [$this->id, $document->getId()]) ?: null;
+    }
+
+    private function enable(string $month = '2024-01-01'): int
+    {
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [], true);
+        $revision = $this->settings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_PAYROLL']]);
+
+        return $this->settings->start($this->id, $this->actor, $revision, $month);
+    }
+
+    private function key(): string
+    {
+        return 'accrual:category:'.$this->salary->getId();
+    }
+
+    private function salary(string $amount, string $date): Document
+    {
+        return $this->persistDocument('SALARY', project: $this->project, operations: [[$this->salary, $amount]], date: $date);
+    }
+
+    private function handle(Document $document): void
+    {
+        ($this->process)($this->id, (string) $document->getId());
+    }
+
+    private function failure(Document $document): ?string
+    {
+        return $this->connection->fetchOne('SELECT failure FROM balance_accrual_sources WHERE company_id=? AND source_id=?', [$this->id, $document->getId()]) ?: null;
+    }
+
+    private function operations(): int
+    {
+        return (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND request_key LIKE 'accrual:%'", [$this->id]);
+    }
+
+    /** @return array{payroll:string,profit:string} */
+    private function balances(): array
+    {
+        return ['payroll' => $this->balance('ACC_PAYROLL'), 'profit' => $this->balance('ACC_RETAINED')];
+    }
+
+    private function balance(string $code): string
+    {
+        return (string) $this->connection->fetchOne('SELECT balance FROM balance_account_states WHERE company_id=? AND account_id=?', [$this->id, $this->accounts[$code]]);
+    }
+}

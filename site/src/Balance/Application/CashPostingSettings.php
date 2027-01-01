@@ -20,7 +20,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * @phpstan-import-type BalanceSource from CashFacade
  *
- * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>}
+ * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>,accrualFrom?:?string}
  * @phpstan-type Choices array{money:array<string,BalancePostingAccount>,counter:array<string,BalancePostingAccount>}
  */
 final readonly class CashPostingSettings
@@ -263,6 +263,7 @@ final readonly class CashPostingSettings
             ++$settings['revision'];
             if ([] !== $changes && null === $batch) {
                 $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
+                $this->db->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
             }
             $this->db->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
             $this->db->insert('balance_audit_events', [
@@ -273,6 +274,22 @@ final readonly class CashPostingSettings
 
             return $settings['revision'];
         });
+    }
+
+    /** Право владельца отозвано: автоматическое проведение ДДС и начислений останавливается. */
+    public function revoke(string $companyId, string $owner): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            WITH stopped AS (
+                UPDATE balance_books SET cash_settings=jsonb_set(cash_settings - 'owner','{revision}',to_jsonb((cash_settings->>'revision')::int+1)) || '{"owner":null}'::jsonb
+                WHERE company_id=? AND cash_settings->>'owner'=?
+                RETURNING id,company_id,cash_settings
+            )
+            INSERT INTO balance_audit_events(id,company_id,object_type,object_id,action,author_id,changes,created_at)
+            SELECT gen_random_uuid(),company_id,'book',id,'cash_settings',NULL,
+                jsonb_build_object('revision',cash_settings->'revision','previous_owner',?::text,'reason','access_revoked'),CURRENT_TIMESTAMP
+            FROM stopped
+            SQL, [$companyId, $owner, $owner]);
     }
 
     public static function today(): string

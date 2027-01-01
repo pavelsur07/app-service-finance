@@ -19,9 +19,9 @@ use App\Finance\Enum\PLDocumentSource;
 final class AccrualPosting
 {
     /**
-     * @param array<string, string>                $rules
+     * @param array<string, string> $rules
      * @param array<string, BalancePostingAccount> $accounts доступные счета расчётов по id
-     * @param list<string>|null                    $payment  счета расчётов связанной оплаты; null — оплаты в книге нет, [] — счёт ей не назначен
+     * @param list<string>|null $payment счета расчётов связанной оплаты; null — оплаты в книге нет, [] — счёт ей не назначен
      *
      * @return list<array{accountId:string,direction:string,amount:string}> пусто — на прибыль документ не влияет
      */
@@ -91,7 +91,7 @@ final class AccrualPosting
 
     /**
      * @param array<string, string> $rules
-     * @param list<string>|null     $payment
+     * @param list<string>|null $payment
      */
     private static function account(AccrualDocument $document, AccrualLine $line, array $rules, ?array $payment): string
     {

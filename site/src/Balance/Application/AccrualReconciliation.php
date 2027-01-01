@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Balance\Application;
+
+use App\Balance\Domain\Policy\AccrualPosting;
+use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Infrastructure\Query\LedgerQuery;
+use App\Balance\Security\BalanceAccess;
+use App\Finance\Facade\FinanceFacade;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Ramsey\Uuid\Uuid;
+
+/**
+ * Полнота начислений: каждый документ ОПиУ с месяца начала проведён в Балансе с теми же строками.
+ *
+ * @phpstan-type AccrualReport array{from:string,date:string,total:int,missing:int,matched:bool,ready:list<string>,issues:array<string,string>,cost:string,manualProfit:int,digest:string}
+ */
+final readonly class AccrualReconciliation
+{
+    /** Столько документов ставится в очередь за раз. */
+    public const int BATCH = 500;
+
+    public function __construct(private Connection $db, private BalanceAccess $access, private CashPostingSettings $settings, private LedgerQuery $query, private FinanceFacade $finance, private AccrualCalculator $calculator)
+    {
+    }
+
+    /** @phpstan-impure
+     * @return AccrualReport|null null — начисления не включены или начинаются позже даты
+     */
+    public function report(string $companyId, string $date): ?array
+    {
+        $book = $this->query->book($companyId);
+        $settings = $this->settings->read($companyId);
+        $from = $settings['accrualFrom'] ?? null;
+        if (!$book || null === $from || $from > $date) {
+            return null;
+        }
+        $choices = $this->settings->choices($companyId);
+        $closed = $this->query->closedThrough($companyId);
+        $hash = hash_init('sha256');
+        hash_update($hash, json_encode([$companyId, $from, $date, $settings['revision'], $closed], \JSON_THROW_ON_ERROR));
+        // Удалённый или перенесённый документ в выборку ОПиУ не попадёт, а проводка ещё стоит.
+        $unresolved = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
+            SELECT s.source_id,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
+            JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
+            WHERE s.company_id=? AND o.operation_date<=? AND (s.failure IS NOT NULL OR s.due IS NOT NULL) ORDER BY s.source_id
+            SQL, [$companyId, $date]);
+        $total = $missing = 0;
+        $cost = '0.00';
+        $ready = $issues = [];
+        $last = null;
+        do {
+            $documents = $this->finance->accrualDocuments($companyId, $from, $date, after: $last, limit: self::BATCH);
+            $last = end($documents) ?: null;
+            $states = $this->states($companyId, array_column($documents, 'id'));
+            foreach ($this->calculator->calculate($companyId, $documents, $book, $settings, $choices) as $id => $lines) {
+                $document = $documents[$total % self::BATCH];
+                ++$total;
+                $state = $states[$id] ?? null;
+                unset($unresolved[$id]);
+                $cost = bcadd($cost, AccrualPosting::excludedCost($document), 2);
+                $issue = match (true) {
+                    $lines instanceof BalanceLedgerException => $lines->getMessage(),
+                    isset($state['due']) => 'Ожидает обработки',
+                    isset($state['failure']) => (string) $state['failure'],
+                    ProcessCashPostingAction::fingerprint($document->date, $lines) === ($state['fingerprint'] ?? null) => null,
+                    isset($state['document_id']) => 'Заменить начисление',
+                    [] === $lines => null,
+                    default => 'Создать начисление',
+                };
+                if (null === $issue) {
+                    continue;
+                }
+                ++$missing;
+                if ($document->date <= $closed || ($state['operation_date'] ?? $document->date) <= $closed) {
+                    $issue = 'Период закрыт. Проверьте дату документа ОПиУ.';
+                } elseif (!$lines instanceof BalanceLedgerException && !isset($state['due']) && count($ready) < self::BATCH) {
+                    $ready[] = $id;
+                }
+                hash_update($hash, json_encode([$id, $document->date, $issue, $lines instanceof BalanceLedgerException ? null : $lines], \JSON_THROW_ON_ERROR));
+                if (count($issues) < 100) {
+                    $issues[$id] = $document->date.' · '.$issue;
+                }
+            }
+        } while (self::BATCH === count($documents));
+        foreach ($unresolved as $id => $state) {
+            ++$missing;
+            hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
+            if (count($issues) < 100) {
+                $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает обработки');
+            }
+            if (null === $state['due'] && $state['operation_date'] > $closed && count($ready) < self::BATCH) {
+                $ready[] = (string) $id;
+            }
+        }
+        // Прибыль, введённая руками за те же месяцы, — вероятный двойной учёт: показываем, решает владелец.
+        $manualProfit = (int) $this->db->fetchOne(<<<'SQL'
+            SELECT COUNT(DISTINCT o.id) FROM balance_operations o
+            JOIN balance_operation_lines l ON l.company_id=o.company_id AND l.operation_id=o.id
+            JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id
+            WHERE o.company_id=? AND o.status='posted' AND o.kind IN ('operation','correction') AND a.code=? AND o.operation_date BETWEEN ? AND ?
+              AND o.request_key NOT LIKE 'accrual:%'
+              AND NOT EXISTS (SELECT 1 FROM balance_operations r WHERE r.company_id=o.company_id AND r.original_operation_id=o.id AND r.status='posted')
+            SQL, [$companyId, AccrualCalculator::PROFIT_ACCOUNT, $from, $date]);
+
+        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => $ready, 'issues' => $issues, 'cost' => $cost, 'manualProfit' => $manualProfit, 'digest' => hash_final($hash)];
+    }
+
+    /** Ставит в очередь проверенные документы; возвращает их число. */
+    public function transfer(string $companyId, string $actor, string $date, string $digest): int
+    {
+        return $this->db->transactional(function () use ($companyId, $actor, $date, $digest): int {
+            $this->access->lockForMutation($companyId, $actor, 'manage');
+            $book = $this->db->fetchAssociative('SELECT id FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
+            if (!$book || $actor !== $this->settings->read($companyId)['owner']) {
+                throw new BalanceLedgerException('Включите проведение от своего имени.');
+            }
+            $report = $this->report($companyId, min($date, CashPostingSettings::today())) ?? throw new BalanceLedgerException('Сначала включите начисления.');
+            if (!hash_equals($report['digest'], $digest)) {
+                throw new BalanceLedgerException('Данные изменились. Повторите проверку.', 409);
+            }
+            if ([] === $report['ready']) {
+                return 0;
+            }
+            $this->db->executeStatement(<<<'SQL'
+                INSERT INTO balance_accrual_sources (company_id,source_id,due)
+                SELECT ?,id::uuid,CURRENT_TIMESTAMP FROM jsonb_array_elements_text(?::jsonb) AS src(id)
+                ON CONFLICT(company_id,source_id) DO UPDATE SET due=CURRENT_TIMESTAMP
+                SQL, [$companyId, json_encode($report['ready'], \JSON_THROW_ON_ERROR)]);
+            $this->db->insert('balance_audit_events', [
+                'id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'object_type' => 'book', 'object_id' => $book['id'],
+                'author_id' => $actor, 'action' => 'accrual_history', 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
+                'changes' => json_encode(['through' => $date, 'count' => count($report['ready']), 'digest' => $digest], \JSON_THROW_ON_ERROR),
+            ]);
+
+            return count($report['ready']);
+        });
+    }
+
+    /**
+     * @param list<string> $ids
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function states(string $companyId, array $ids): array
+    {
+        /** @var array<string, array<string, mixed>> $rows */
+        $rows = [] === $ids ? [] : $this->db->fetchAllAssociativeIndexed(<<<'SQL'
+            SELECT s.source_id,s.document_id,s.fingerprint,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
+            LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
+            WHERE s.company_id=? AND s.source_id IN (?)
+            SQL, [$companyId, $ids], [ParameterType::STRING, ArrayParameterType::STRING]);
+
+        return $rows;
+    }
+}

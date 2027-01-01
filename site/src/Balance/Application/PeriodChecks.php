@@ -10,7 +10,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class PeriodChecks
 {
-    public function __construct(private Connection $db, private LedgerQuery $query, private CashReconciliation $reconciliation)
+    public function __construct(private Connection $db, private LedgerQuery $query, private CashReconciliation $reconciliation, private AccrualReconciliation $accruals)
     {
     }
 
@@ -36,7 +36,7 @@ final readonly class PeriodChecks
         return (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date>=? AND operation_date<?", [$companyId, $month, LedgerQuery::date($month)->modify('+1 month')->format('Y-m-d')]);
     }
 
-    /** @return array{month:string,through:string,checks:array<string,bool>,drafts:int,error:?string,cash:?array{total:int,missing:int}} */
+    /** @return array{month:string,through:string,checks:array<string,bool>,drafts:int,error:?string,cash:?array{total:int,missing:int},accruals:?array{total:int,missing:int,cost:string,manualProfit:int}} */
     public function inspect(string $companyId, string $month, ?string $eligible, bool $manage = false): array
     {
         if ($month !== $eligible) {
@@ -49,7 +49,7 @@ WITH movements AS (
  FROM balance_operations o JOIN balance_operation_lines l ON l.company_id=o.company_id AND l.operation_id=o.id
  WHERE o.company_id=:company AND o.status='posted' GROUP BY l.account_id,o.id
 ), running AS (
- SELECT account_id, COALESCE(request_key LIKE 'cash:%:reverse' AND LEAD(request_key) OVER w = left(request_key, -8) || ':post' AND LEAD(request_hash) OVER w = request_hash AND LEAD(posting_sequence) OVER w = posting_sequence + 1, FALSE) AS paired,
+ SELECT account_id, COALESCE(request_key ~ '^(cash|accrual):.*:reverse$' AND LEAD(request_key) OVER w = left(request_key, -8) || ':post' AND LEAD(request_hash) OVER w = request_hash AND LEAD(posting_sequence) OVER w = posting_sequence + 1, FALSE) AS paired,
  SUM(delta) OVER(PARTITION BY account_id ORDER BY CASE WHEN kind='opening' THEN 0 ELSE 1 END,operation_date,posting_sequence ROWS UNBOUNDED PRECEDING) AS amount FROM movements
  WINDOW w AS (PARTITION BY account_id,operation_date ORDER BY posting_sequence)
 ), totals AS (SELECT account_id,SUM(delta) AS amount FROM movements GROUP BY account_id)
@@ -67,7 +67,7 @@ SQL, ['company' => $companyId]);
             !$equal => 'Актив и пассив не равны.',
             default => null,
         };
-        $cash = null;
+        $cash = $accruals = null;
         if (null !== $this->db->fetchOne("SELECT cash_settings->>'owner' FROM balance_books WHERE company_id=?", [$companyId])) {
             $report = $this->reconciliation->report($companyId, $through);
             $checks['cash'] = $report['matched'];
@@ -77,9 +77,19 @@ SQL, ['company' => $companyId]);
             if ($manage) {
                 $cash = ['total' => $report['total'], 'missing' => $report['missing']];
             }
+            $profit = $this->accruals->report($companyId, $through);
+            if (null !== $profit) {
+                $checks['accruals'] = $profit['matched'];
+                if (!$profit['matched']) {
+                    $error ??= 'Сначала проведите начисления ОПиУ за месяц.';
+                }
+                if ($manage) {
+                    $accruals = array_intersect_key($profit, array_flip(['total', 'missing', 'cost', 'manualProfit']));
+                }
+            }
         }
         $drafts = $this->drafts($companyId, $month);
 
-        return compact('month', 'through', 'checks', 'drafts', 'error', 'cash');
+        return compact('month', 'through', 'checks', 'drafts', 'error', 'cash', 'accruals');
     }
 }

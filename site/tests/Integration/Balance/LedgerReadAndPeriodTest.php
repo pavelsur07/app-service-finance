@@ -79,7 +79,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
             $first->insert('balance_books', $book);
             $second->executeStatement("SET lock_timeout='100ms'");
             $close = function (Connection $db): void {
-                $checks = new \App\Balance\Application\PeriodChecks($db, new LedgerQuery($db), self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
+                $checks = new \App\Balance\Application\PeriodChecks($db, new LedgerQuery($db), self::getContainer()->get(\App\Balance\Application\CashReconciliation::class), self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class));
                 $this->connection->transactional(fn () => (new BalancePeriodAction($db, $this->access, $checks))($this->company, $this->actor, '2026-01-01', true, ''));
             };
             $first->beginTransaction();
@@ -188,7 +188,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
 
     public function testCloseReopenAndSkippedMonthRejected(): void
     {
-        $action = new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
+        $action = new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class), self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class)));
         self::assertSame(['drafts' => 0], $action($this->company, $this->actor, '2026-01-01', true, ''));
         self::assertTrue($this->query->periods($this->company)[0]['is_closed']);
         $action($this->company, $this->actor, '2026-01-01', false, 'Исправление');
@@ -208,7 +208,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertTrue($result['checks']['equal']);
         self::assertNotNull($result['error']);
         $this->expectExceptionMessage($result['error']);
-        (new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class))))($this->company, $this->actor, '2026-01-01', true, 'Проверка');
+        (new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class), self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class))))($this->company, $this->actor, '2026-01-01', true, 'Проверка');
     }
 
     public function testSpoofedActorCannotUseOwnerPermissions(): void
@@ -253,7 +253,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertFalse($this->query->grants($this->company)[0]['can_post']);
 
         $grant($this->company, $this->actor, (string) $member->getId(), true, false, true, false);
-        $period = new BalancePeriodAction($this->connection, $access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
+        $period = new BalancePeriodAction($this->connection, $access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class), self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class)));
         $period($this->company, (string) $member->getId(), '2026-01-01', true, 'Закрытие');
         self::assertFalse($access->permissions($this->company)['reopen_periods']);
         try {
@@ -401,7 +401,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     {
         $db = $this->createMock(Connection::class);
         $db->expects(self::never())->method('transactional');
-        $action = new BalancePeriodAction($db, $this->access, new \App\Balance\Application\PeriodChecks($db, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
+        $action = new BalancePeriodAction($db, $this->access, new \App\Balance\Application\PeriodChecks($db, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class), self::getContainer()->get(\App\Balance\Application\AccrualReconciliation::class)));
         $this->expectException(AccessDeniedException::class);
         $action($this->company, Uuid::uuid7()->toString(), '2026-01-01', true, 'Закрытие');
     }

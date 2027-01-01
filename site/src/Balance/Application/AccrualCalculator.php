@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Balance\Application;
+
+use App\Balance\Domain\Policy\AccrualPosting;
+use App\Balance\Domain\Policy\CashPostingRules;
+use App\Balance\Exception\BalanceLedgerException;
+use App\Balance\Facade\BalanceFacade;
+use App\Cash\Facade\CashFacade;
+use App\Finance\Application\DTO\AccrualDocument;
+
+/**
+ * Проводки документов ОПиУ по настройкам книги. Без записи.
+ *
+ * @phpstan-import-type Settings from CashPostingSettings
+ * @phpstan-import-type Choices from CashPostingSettings
+ */
+final readonly class AccrualCalculator
+{
+    public const string PROFIT_ACCOUNT = 'ACC_RETAINED';
+
+    public function __construct(private CashFacade $cash, private BalanceFacade $balance)
+    {
+    }
+
+    /**
+     * @param list<AccrualDocument> $documents
+     * @param array<string, mixed> $book
+     * @param Settings $settings
+     * @param Choices $choices
+     *
+     * @return array<string, list<array{accountId:string,direction:string,amount:string}>|BalanceLedgerException> id документа => строки или причина разбора
+     */
+    public function calculate(string $companyId, array $documents, array $book, array $settings, array $choices): array
+    {
+        $profit = null;
+        foreach ($this->balance->getPostingAccounts($companyId) as $account) {
+            if (self::PROFIT_ACCOUNT === $account->code && !$account->isAsset) {
+                $profit = $account;
+            }
+        }
+        $payments = $this->payments($companyId, $documents, $book, $settings['rules'], $choices);
+        $result = [];
+        foreach ($documents as $document) {
+            try {
+                if ('RUB' !== $book['currency']) {
+                    throw new BalanceLedgerException('Начисления ОПиУ доступны только для книги в рублях.');
+                }
+                if (null === $profit) {
+                    throw new BalanceLedgerException('Недоступен счёт прибыли с кодом ACC_RETAINED.');
+                }
+                $result[$document->id] = AccrualPosting::calculate($document, $settings['rules'], $choices['counter'], $profit, $payments[$document->cashTransactionId ?? ''] ?? null);
+            } catch (BalanceLedgerException $e) {
+                $result[$document->id] = $e;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Счета расчётов связанных оплат. Оплаты вне книги (до начала учёта, другая валюта) в ответе нет.
+     *
+     * @param list<AccrualDocument> $documents
+     * @param array<string, mixed> $book
+     * @param array<string, string> $rules
+     * @param Choices $choices
+     *
+     * @return array<string, list<string>>
+     */
+    private function payments(string $companyId, array $documents, array $book, array $rules, array $choices): array
+    {
+        $ids = array_values(array_unique(array_filter(array_column($documents, 'cashTransactionId'))));
+        if ([] === $ids) {
+            return [];
+        }
+        $result = [];
+        foreach ($this->cash->balanceSourcesByIds($companyId, (string) $book['start_date'], '9999-12-31', $ids) as $source) {
+            if (!CashPostingSettings::needsCounter($source, (string) $book['currency'])) {
+                continue;
+            }
+            $accounts = [];
+            foreach (CashPostingSettings::keys($source) as $keys) {
+                $key = CashPostingRules::match($keys, $rules);
+                if (null === $key || !isset($choices['counter'][$rules[$key]])) {
+                    $accounts = [];
+                    break;
+                }
+                $accounts[$rules[$key]] = true;
+            }
+            $result[$source['id']] = array_map(strval(...), array_keys($accounts));
+        }
+
+        return $result;
+    }
+}

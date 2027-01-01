@@ -16,7 +16,7 @@ final readonly class HistoryPresenter
         'post' => 'Проведение', 'target_prepared' => 'Расчёт корректировки', 'closed' => 'Закрытие периода', 'reopened' => 'Открытие периода',
         'grant_changed' => 'Изменение прав', 'states_rebuilt' => 'Восстановление остатков', 'document_referenced' => 'Первое использование в документе',
         'seed' => 'Создание базовой структуры', 'system_seed' => 'Создание базовой структуры', 'chart_sync' => 'Добавление стандартных счетов',
-        'cash_settings' => 'Изменены настройки проводок ДДС', 'cash_history' => 'Подключение истории ДДС',
+        'cash_settings' => 'Изменены настройки проводок ДДС', 'cash_history' => 'Подключение истории ДДС', 'accrual_history' => 'Передача прошлых документов ОПиУ',
     ];
     private const FIELDS = [
         'name' => 'Название', 'code' => 'Код', 'type' => 'Сторона', 'kind' => 'Вид', 'parentId' => 'Родитель', 'parent_id' => 'Родитель', 'article_id' => 'Статья',
@@ -24,7 +24,7 @@ final readonly class HistoryPresenter
         'prepare' => 'Подготовка', 'post' => 'Проведение', 'manage_periods' => 'Закрытие месяцев', 'reopen_periods' => 'Открытие месяцев',
         'date' => 'Дата', 'operation_date' => 'Дата', 'reason' => 'Основание', 'currency' => 'Валюта', 'startDate' => 'Дата начала', 'target' => 'Правильный остаток', 'delta' => 'Разница',
         'accountId' => 'Счёт', 'documentId' => 'Документ', 'through' => 'По дату', 'accounts' => 'Счетов', 'drafts' => 'Черновиков', 'month' => 'Месяц',
-        'completed' => 'Месяц завершён', 'equal' => 'Баланс сходится', 'states' => 'Остатки совпадают', 'cash' => 'Проводки ДДС',
+        'completed' => 'Месяц завершён', 'equal' => 'Баланс сходится', 'states' => 'Остатки совпадают', 'cash' => 'Проводки ДДС', 'accruals' => 'Начисления ОПиУ',
     ];
 
     public function __construct(private LoggerInterface $logger)
@@ -112,7 +112,7 @@ final readonly class HistoryPresenter
             'documentId' => $names['operation'][$value] ?? 'Удалённый документ',
             'type' => 'asset' === $value ? 'Актив' : 'Пассив',
             'kind' => 'group' === $value ? 'Группа' : 'Статья',
-            'visible','is_visible','allow_negative','prepare','post','manage_periods','reopen_periods','completed','equal','states','cash' => $value ? 'Да' : 'Нет',
+            'visible','is_visible','allow_negative','prepare','post','manage_periods','reopen_periods','completed','equal','states','cash','accruals' => $value ? 'Да' : 'Нет',
             'date','startDate','operation_date','through','month' => implode('.', array_reverse(explode('-', $value))),
             'target','delta' => $this->money((string) $value, $currency),
             default => (string) $value,

@@ -113,6 +113,9 @@ final readonly class BalanceLedgerService
             if (str_starts_with((string) $original['request_key'], 'cash:')) {
                 throw new BalanceLedgerException('Измените исходную операцию ДДС вместо ручного сторно.');
             }
+            if (str_starts_with((string) $original['request_key'], 'accrual:')) {
+                throw new BalanceLedgerException('Измените исходный документ ОПиУ вместо ручного сторно.');
+            }
             if ('posted' !== $original['status'] || 'opening' === $original['kind']) {
                 throw new BalanceLedgerException('Сторно возможно только для проведенной операции, кроме начальных остатков.');
             }
@@ -141,7 +144,7 @@ final readonly class BalanceLedgerService
      *
      * @param list<array{accountId: string, direction: string, amount: string}> $lines
      */
-    public function replaceCashPosting(string $companyId, string $actorId, ?string $previousId, string $date, string $reason, string $requestKey, array $lines): ?string
+    public function replaceCashPosting(string $companyId, string $actorId, ?string $previousId, string $date, string $reason, string $requestKey, array $lines, string $origin = 'cash'): ?string
     {
         if (!$this->connection->isTransactionActive()) {
             throw new \LogicException('Проводка ДДС требует транзакции источника.');
@@ -150,13 +153,13 @@ final readonly class BalanceLedgerService
             throw new BalanceLedgerException('Некорректный ключ проводки ДДС.');
         }
 
-        return $this->connection->transactional(function () use ($companyId, $actorId, $previousId, $date, $reason, $requestKey, $lines): ?string {
+        return $this->connection->transactional(function () use ($companyId, $actorId, $previousId, $date, $reason, $requestKey, $lines, $origin): ?string {
             $this->lockCashOwner($companyId, $actorId);
             $book = $this->bookForUpdate($companyId);
             $this->lockCashOwner($companyId, $actorId);
 
-            $postKey = 'cash:'.$requestKey.':post';
-            $reverseKey = 'cash:'.$requestKey.':reverse';
+            $postKey = $origin.':'.$requestKey.':post';
+            $reverseKey = $origin.':'.$requestKey.':reverse';
             $hash = hash('sha256', json_encode([$previousId, $date, $reason, $lines], \JSON_THROW_ON_ERROR));
             $existing = $this->connection->fetchAllAssociativeIndexed('SELECT request_key, id, status, request_hash FROM balance_operations WHERE company_id = ? AND request_key IN (?, ?)', [$companyId, $postKey, $reverseKey]);
             if ([] !== $existing) {
@@ -171,8 +174,8 @@ final readonly class BalanceLedgerService
             $from = $date;
             if (null !== $previousId) {
                 $original = $this->operation($companyId, $previousId);
-                if ('posted' !== $original['status'] || 'operation' !== $original['kind'] || !str_starts_with((string) $original['request_key'], 'cash:')) {
-                    throw new BalanceLedgerException('Не найдена проведённая операция ДДС.');
+                if ('posted' !== $original['status'] || 'operation' !== $original['kind'] || !str_starts_with((string) $original['request_key'], $origin.':')) {
+                    throw new BalanceLedgerException('Не найдена проведённая операция источника.');
                 }
                 if ($this->connection->fetchOne('SELECT 1 FROM balance_operations WHERE company_id = ? AND original_operation_id = ?', [$companyId, $previousId])) {
                     throw new BalanceLedgerException('Проводка ДДС уже сторнирована.', 409);
@@ -280,7 +283,7 @@ WITH RECURSIVE ancestry AS (
     JOIN memberships m ON m.account_id = l.account_id WHERE o.company_id = :company AND o.status = 'posted'
     GROUP BY m.target, m.allow_negative, o.id
 ), running AS (
-    SELECT allow_negative OR COALESCE(request_key LIKE 'cash:%:reverse' AND LEAD(request_key) OVER w = left(request_key, -8) || ':post' AND LEAD(request_hash) OVER w = request_hash AND LEAD(posting_sequence) OVER w = posting_sequence + 1, FALSE) AS allow_negative,
+    SELECT allow_negative OR COALESCE(request_key ~ '^(cash|accrual):.*:reverse$' AND LEAD(request_key) OVER w = left(request_key, -8) || ':post' AND LEAD(request_hash) OVER w = request_hash AND LEAD(posting_sequence) OVER w = posting_sequence + 1, FALSE) AS allow_negative,
         SUM(delta) OVER(PARTITION BY target ORDER BY CASE WHEN kind = 'opening' THEN 0 ELSE 1 END, operation_date, posting_sequence ROWS UNBOUNDED PRECEDING) AS balance FROM changes
     WINDOW w AS (PARTITION BY target, operation_date ORDER BY posting_sequence)
 )
@@ -476,8 +479,8 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
      */
     private function writeDraft(string $companyId, string $actorId, array $book, string $requestKey, string $kind, string $date, string $reason, array $lines, ?string $id = null, ?int $version = null, ?string $originalId = null, ?string $requestHash = null, bool $cash = false): string
     {
-        if (!$cash && str_starts_with($requestKey, 'cash:')) {
-            throw new BalanceLedgerException('Ключ зарезервирован для операций ДДС.');
+        if (!$cash && (str_starts_with($requestKey, 'cash:') || str_starts_with($requestKey, 'accrual:'))) {
+            throw new BalanceLedgerException('Ключ зарезервирован для автоматических проводок.');
         }
         LedgerAmount::date($date);
         if (null === $book['currency'] || null === $book['start_date']) {
@@ -724,7 +727,7 @@ SQL, ['company' => $companyId, 'operation' => $operationId, 'date' => $date, 'ma
         // New documents have the latest posting sequence, so existing documents
         // on the same date precede this insertion. Walk only strictly later dates
         // backwards from the updated current state to the insertion boundary.
-        $rows = $this->connection->fetchAllAssociative("SELECT l.direction, l.amount, o.request_key LIKE 'cash:%:post' AND LAG(o.request_key) OVER w = left(o.request_key, -5) || ':reverse' AND LAG(o.request_hash) OVER w = o.request_hash AND LAG(o.posting_sequence) OVER w = o.posting_sequence - 1 AS paired FROM balance_operations o JOIN LATERAL (SELECT direction, amount FROM balance_operation_lines WHERE operation_id = o.id AND company_id = o.company_id AND account_id = :account OFFSET 0) l ON TRUE WHERE o.company_id = :company AND o.status = 'posted' AND o.operation_date > :date WINDOW w AS (PARTITION BY o.operation_date ORDER BY o.posting_sequence) ORDER BY o.operation_date DESC, o.posting_sequence DESC", ['company' => $companyId, 'account' => $accountId, 'date' => $date]);
+        $rows = $this->connection->fetchAllAssociative("SELECT l.direction, l.amount, o.request_key ~ '^(cash|accrual):.*:post$' AND LAG(o.request_key) OVER w = left(o.request_key, -5) || ':reverse' AND LAG(o.request_hash) OVER w = o.request_hash AND LAG(o.posting_sequence) OVER w = o.posting_sequence - 1 AS paired FROM balance_operations o JOIN LATERAL (SELECT direction, amount FROM balance_operation_lines WHERE operation_id = o.id AND company_id = o.company_id AND account_id = :account OFFSET 0) l ON TRUE WHERE o.company_id = :company AND o.status = 'posted' AND o.operation_date > :date WINDOW w AS (PARTITION BY o.operation_date ORDER BY o.posting_sequence) ORDER BY o.operation_date DESC, o.posting_sequence DESC", ['company' => $companyId, 'account' => $accountId, 'date' => $date]);
         $historical = $balance;
         foreach ($rows as $row) {
             $historical = 'increase' === $row['direction'] ? bcsub($historical, (string) $row['amount'], 0) : bcadd($historical, (string) $row['amount'], 0);
