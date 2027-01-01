@@ -453,7 +453,7 @@ final class AccrualPostingTest extends IntegrationTestCase
 
         $report = $this->reconciliation()->report($this->id, '2024-01-31');
         self::assertNotNull($report);
-        self::assertSame([true, 0, [], 2, '-100.00'], [$report['matched'], $report['missing'], $report['ready'], $report['manual'], $report['manualSum']]);
+        self::assertSame([true, 0, [], 2, '-100.00', 1], [$report['matched'], $report['missing'], $report['ready'], $report['manual'], $report['manualSum'], $report['manualPartial']]);
         self::assertEqualsCanonicalizing([(string) $deal->getId(), (string) $foreign->getId()], array_keys($report['manualIssues']));
         self::assertStringContainsString('нет курса', $report['manualIssues'][(string) $foreign->getId()]);
         $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
@@ -470,16 +470,42 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame(0, $this->reconciliation()->report($this->id, '2024-02-29')['manual'] ?? null, 'Закрытый месяц больше не предупреждает.');
     }
 
-    public function testPostedDocumentThatBecameManualStillBlocks(): void
+    public function testPostedDocumentThatBecameManualIsReversedByTransfer(): void
     {
         $this->enable();
         $document = $this->salary('100.00', '2024-01-31');
         $this->handle($document);
-        $document->setSource(PLDocumentSource::DEALS);
+        $this->salary->setWeightInParent('0.5000');
         $this->em->flush();
-        $this->handle($document);
-
         $report = $this->reconciliation()->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame([false, 1, 0, [(string) $document->getId()]], [$report['matched'], $report['missing'], $report['manual'], $report['ready']]);
+
+        $this->reconciliation()->transfer($this->id, $this->actor, '2024-01-31', $report['digest']);
+        $this->handle($document);
+        self::assertSame(['payroll' => '0', 'profit' => '0'], $this->balances());
+        self::assertStringContainsString('не полной суммой', (string) $this->failure($document));
+        $report = $this->reconciliation()->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame([true, 1, '0.00', 1], [$report['matched'], $report['manual'], $report['manualSum'], $report['manualPartial']]);
+
+        $manage = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class)->inspect($this->id, '2024-01-01', '2024-01-01', true);
+        self::assertSame(['0', 1], [$manage['accruals']['manualAmount'] ?? null, $manage['accruals']['manualPartial'] ?? null]);
+        $close = new \App\Balance\Application\BalancePeriodAction($this->connection, $this->access, self::getContainer()->get(\App\Balance\Application\PeriodChecks::class));
+        $close($this->id, $this->actor, '2024-01-01', true, 'Готово');
+        self::assertSame('1', $this->connection->fetchOne("SELECT changes->>'manual' FROM balance_audit_events WHERE company_id=? AND object_type='period' AND action='closed'", [$this->id]));
+    }
+
+    public function testCyclicProfitFormulaBlocksClosing(): void
+    {
+        $this->enable();
+        $profit = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'NET_PROFIT']);
+        self::assertInstanceOf(PLCategory::class, $profit);
+        $profit->setFormula('EBITDA + NET_PROFIT');
+        $this->em->flush();
+        $this->handle($this->salary('100.00', '2024-01-31'));
+        $report = $this->reconciliation()->report($this->id, '2024-01-31');
+
         self::assertNotNull($report);
         self::assertSame([false, 1, 0], [$report['matched'], $report['missing'], $report['manual']]);
     }
@@ -613,7 +639,7 @@ final class AccrualPostingTest extends IntegrationTestCase
 
         self::assertTrue($after['checks']['accruals']);
         self::assertNull($after['error']);
-        self::assertSame(['total' => 1, 'missing' => 0, 'cost' => '0.00', 'manualProfit' => 0, 'manualAmount' => '0'], $after['accruals']);
+        self::assertSame(['total' => 1, 'missing' => 0, 'cost' => '0.00', 'manualProfit' => 0, 'manualPartial' => 0, 'manualAmount' => '0'], $after['accruals']);
     }
 
     public function testDispatcherLeasesDueSourcesOnce(): void

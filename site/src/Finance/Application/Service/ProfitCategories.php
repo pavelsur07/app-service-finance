@@ -34,8 +34,6 @@ final class ProfitCategories
     private array $byCode = [];
     /** @var array<string, list<PLCategory>> */
     private array $children = [];
-    /** @var list<string> */
-    private array $inputs = [];
     /** @var array<string, Parts> */
     private array $done = [];
     /** @var array<string, true> статьи, которые сейчас разбираются */
@@ -46,9 +44,6 @@ final class ProfitCategories
     private function __construct(array $tree)
     {
         foreach ($tree as $category) {
-            if (PLCategoryType::LEAF_INPUT === $category->getType()) {
-                $this->inputs[] = (string) $category->getId();
-            }
             if (null !== $category->getCode()) {
                 $this->byCode[strtoupper($category->getCode())] = $category;
             }
@@ -61,7 +56,7 @@ final class ProfitCategories
     /**
      * @param list<PLCategory> $tree
      *
-     * @return array<string, bool>|null id статьи ввода => входит ли ровно своей суммой; null — в дереве нет «Чистой прибыли»
+     * @return array<string, bool>|null id статьи ввода => входит ли ровно своей суммой; null — в дереве нет «Чистой прибыли» или формулы замкнуты по кругу
      */
     public static function of(array $tree): ?array
     {
@@ -74,8 +69,8 @@ final class ProfitCategories
         $parts = $self->category($self->byCode[self::PROFIT]) + (null === $distribution ? [] : $self->category($distribution));
 
         if ($self->cyclic) {
-            // Отчёт по такому дереву не строится: ни одной статье верить нельзя.
-            return array_fill_keys($self->inputs, false);
+            // Отчёт по такому дереву не строится: сначала исправляют формулы.
+            return null;
         }
 
         return array_map(

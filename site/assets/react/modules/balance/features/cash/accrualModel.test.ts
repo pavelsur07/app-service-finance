@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { presetGroups, startMonths, transferStatus, visibleAccruals } from './accrualModel';
+import { manualEffect, presetGroups, startMonths, transferStatus, visibleAccruals } from './accrualModel';
 import type { AccrualRule, CashAccount } from './cash.types';
 
 const rule = (key: string, name: string, accountId: string | null = null): AccrualRule => ({ key, kind: 'category', name, accountId, suggested: null });
@@ -27,6 +27,12 @@ describe('начисления', () => {
         expect(transferStatus({ total: 0, missing: 0, matched: true, manual: 0 })).toBe('Документов ОПиУ за период нет');
         expect(transferStatus({ total: 2, missing: 0, matched: true, manual: 0 })).toBe('Все документы ОПиУ начислены: 2');
         expect(transferStatus({ total: 2, missing: 0, matched: true, manual: 1 })).toBe('Сервис начислил всё, что может. Провести вручную: 1 из 2');
+    });
+
+    it('не выдаёт неполную сумму ручных документов за полную', () => {
+        expect(manualEffect('−100 ₽', 2, 0)).toBe(' Влияние на прибыль: −100 ₽.');
+        expect(manualEffect('−100 ₽', 2, 1)).toBe(' Влияние на прибыль: −100 ₽. Сумма известна не полностью, документов: 1.');
+        expect(manualEffect('0 ₽', 1, 1)).toBe(' Сумма известна не полностью, документов: 1.');
     });
 
     it('ставит оплату и начисление одного счёта рядом', () => {

@@ -46,14 +46,15 @@ final readonly class ProcessAccrualAction
                 }
                 try {
                     $lines = [];
-                    if (null !== $document) {
+                    $manual = $document?->manual;
+                    if (null !== $document && null === $manual) {
                         $lines = $this->calculator->calculate($companyId, [$document], $book, $settings, $this->settings->choices($companyId))[$document->id];
                         if ($lines instanceof BalanceLedgerException) {
                             throw $lines;
                         }
                     }
-                    $fingerprint = null === $document ? null : ProcessCashPostingAction::fingerprint($document->date, $lines);
-                    $result = ['due' => $future, 'failure' => null === $future ? null : 'Ожидает даты документа.'];
+                    $fingerprint = null === $document || null !== $manual ? null : ProcessCashPostingAction::fingerprint($document->date, $lines);
+                    $result = ['due' => $future, 'failure' => null === $future ? $manual : 'Ожидает даты документа.'];
                     if ($state['fingerprint'] !== $fingerprint) {
                         $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $document->date ?? $today, sprintf('Документ ОПиУ, правила №%d', $settings['revision']), $sourceId.':'.Uuid::uuid7()->toString(), $lines, 'accrual');
                         $result['fingerprint'] = $fingerprint;

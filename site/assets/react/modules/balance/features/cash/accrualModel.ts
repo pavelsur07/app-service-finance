@@ -22,6 +22,13 @@ export function startMonths({ bookStart, start }: Pick<AccrualView, 'bookStart' 
     return { min: bookStart.slice(0, 7), max: today.slice(0, 7), value: (start ?? today).slice(0, 7) };
 }
 
+/** Влияние ручных документов на прибыль; неполная сумма не выдаётся за полную. */
+export function manualEffect(amount: string, count: number, partial: number): string {
+    const effect = partial < count ? ` Влияние на прибыль: ${amount}.` : '';
+
+    return partial > 0 ? `${effect} Сумма известна не полностью, документов: ${number(partial)}.` : effect;
+}
+
 /** Итог сверки. В `missing` входят и проводки удалённых документов: их может быть больше, чем документов. */
 export function transferStatus({ total, missing, matched, manual }: Pick<AccrualTransfer, 'total' | 'missing' | 'matched' | 'manual'>): string {
     if (!matched) {

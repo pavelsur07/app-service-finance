@@ -13,6 +13,7 @@ final readonly class AccrualDocument
      * @param string|null $issue что исправить в документе; строк тогда нет
      * @param list<AccrualLine> $lines
      * @param string|null $manual почему документ не проводится автоматически; строки показывают его сумму
+     * @param bool $partial сумма ручного документа известна не полностью
      */
     public function __construct(
         public string $id,
@@ -22,6 +23,7 @@ final readonly class AccrualDocument
         public ?string $issue,
         public array $lines,
         public ?string $manual = null,
+        public bool $partial = false,
     ) {
     }
 }

@@ -17,7 +17,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * Полнота начислений: каждый документ ОПиУ с месяца начала проведён в Балансе с теми же строками.
  *
- * @phpstan-type AccrualReport array{from:string,date:string,total:int,missing:int,matched:bool,ready:list<string>,issues:array<string,string>,cost:string,manualProfit:int,manual:int,manualSum:string,manualIssues:array<string,string>,digest:string}
+ * @phpstan-type AccrualReport array{from:string,date:string,total:int,missing:int,matched:bool,ready:list<string>,issues:array<string,string>,cost:string,manualProfit:int,manual:int,manualSum:string,manualPartial:int,manualIssues:array<string,string>,digest:string}
  */
 final readonly class AccrualReconciliation
 {
@@ -46,7 +46,7 @@ final readonly class AccrualReconciliation
         $total = $missing = 0;
         $cost = '0.00';
         $ready = $retry = $issues = $counted = $byHand = $manualIssues = [];
-        $manual = 0;
+        $manual = $manualPartial = 0;
         $manualSum = '0.00';
         $last = null;
         do {
@@ -65,14 +65,15 @@ final readonly class AccrualReconciliation
                     continue;
                 }
                 // Сервис такой документ не проведёт: предупреждаем, но месяц закрыть не мешаем.
-                // Прежняя проводка требует отмены и остаётся расхождением.
+                // Прежняя проводка — расхождение: её отменяет передача на проведение.
                 if (null !== $document->manual && !isset($state['document_id']) && !isset($state['due'])) {
                     $byHand[$id] = true;
                     if ($document->date > $closed) {
                         ++$manual;
+                        $manualPartial += (int) $document->partial;
                         $effect = AccrualPosting::effect($document);
                         $manualSum = bcadd($manualSum, $effect, 2);
-                        hash_update($hash, json_encode([$id, $document->date, $document->manual, $effect], \JSON_THROW_ON_ERROR));
+                        hash_update($hash, json_encode([$id, $document->date, $document->manual, $effect, $document->partial], \JSON_THROW_ON_ERROR));
                         if (count($manualIssues) < 100) {
                             $manualIssues[$id] = $document->date.' · '.$document->manual;
                         }
@@ -80,6 +81,7 @@ final readonly class AccrualReconciliation
                     continue;
                 }
                 $issue = match (true) {
+                    null !== $document->manual && !isset($state['due']) => 'Отменить прежнее начисление: документ проводят вручную',
                     $lines instanceof BalanceLedgerException => $lines->getMessage(),
                     isset($state['due']) => 'Ожидает обработки',
                     isset($state['failure']) => (string) $state['failure'],
@@ -95,7 +97,7 @@ final readonly class AccrualReconciliation
                 $counted[$id] = true;
                 if ($document->date <= $closed || ($state['operation_date'] ?? $document->date) <= $closed) {
                     $issue = 'Период закрыт. Проверьте дату документа ОПиУ.';
-                } elseif (!$lines instanceof BalanceLedgerException && !isset($state['due']) && count(isset($state['failure']) ? $retry : $ready) < self::BATCH) {
+                } elseif ((!$lines instanceof BalanceLedgerException || null !== $document->manual) && !isset($state['due']) && count(isset($state['failure']) ? $retry : $ready) < self::BATCH) {
                     // Повторы отказов — в конце порции: иначе они заслонят необработанную историю.
                     isset($state['failure']) ? $retry[] = $id : $ready[] = $id;
                 }
@@ -139,7 +141,7 @@ final readonly class AccrualReconciliation
             SQL, [$companyId, AccrualCalculator::PROFIT_ACCOUNT, $from, $date]);
         hash_update($hash, json_encode($profitOperations, \JSON_THROW_ON_ERROR));
 
-        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => array_slice([...$ready, ...$retry], 0, self::BATCH), 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($profitOperations), 'manual' => $manual, 'manualSum' => $manualSum, 'manualIssues' => $manualIssues, 'digest' => hash_final($hash)];
+        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => array_slice([...$ready, ...$retry], 0, self::BATCH), 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($profitOperations), 'manual' => $manual, 'manualSum' => $manualSum, 'manualPartial' => $manualPartial, 'manualIssues' => $manualIssues, 'digest' => hash_final($hash)];
     }
 
     /** Ставит в очередь проверенные документы; возвращает их число. */

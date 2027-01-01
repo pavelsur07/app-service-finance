@@ -8,7 +8,7 @@ use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 
 /** Сверка документов ОПиУ с проводками: расчёт без записи. */
-#[OA\Schema(required: ['from', 'date', 'digest', 'matched', 'total', 'missing', 'ready', 'cost', 'manualProfit', 'manual', 'manualAmount', 'manualIssues', 'issues'])]
+#[OA\Schema(required: ['from', 'date', 'digest', 'matched', 'total', 'missing', 'ready', 'cost', 'manualProfit', 'manual', 'manualAmount', 'manualPartial', 'manualIssues', 'issues'])]
 final readonly class BalanceAccrualTransfer
 {
     /**
@@ -18,6 +18,7 @@ final readonly class BalanceAccrualTransfer
      * @param int $manualProfit ручных документов на счёте прибыли: возможен двойной учёт
      * @param int $manual документов открытых месяцев, которые проводят вручную: месяц закрыть не мешают
      * @param string $manualAmount их влияние на прибыль в минимальных единицах валюты
+     * @param int $manualPartial у скольких из них влияние известно не полностью
      * @param list<BalanceCashIssue> $manualIssues до 100 таких документов
      * @param list<BalanceCashIssue> $issues до 100 документов с причиной
      */
@@ -35,6 +36,7 @@ final readonly class BalanceAccrualTransfer
         public int $manualProfit,
         public int $manual,
         public string $manualAmount,
+        public int $manualPartial,
         #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashIssue::class)))]
         public array $manualIssues,
         #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashIssue::class)))]

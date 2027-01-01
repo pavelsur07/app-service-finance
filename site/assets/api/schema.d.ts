@@ -7061,6 +7061,7 @@ export interface components {
             manualProfit: number;
             manual: number;
             manualAmount: string;
+            manualPartial: number;
             manualIssues: components["schemas"]["BalanceCashIssue"][];
             issues: components["schemas"]["BalanceCashIssue"][];
         };

@@ -9,7 +9,7 @@ import { DatePill } from '../common/DatePill';
 import type { CashApi } from './cash.api';
 import { accrualTransferUrl, isConflict, PAGES } from './cash.api';
 import type { AccrualTransfer, Money } from './cash.types';
-import { transferStatus } from './accrualModel';
+import { manualEffect, transferStatus } from './accrualModel';
 import { amountText, number } from './reviewModel';
 
 export interface AccrualTransferSectionProps {
@@ -85,7 +85,7 @@ export function AccrualTransferSection({ api, date, today, start, revision, mine
                         {report.manualProfit > 0 && <div className="vf-bk-warn">С начала начислений прибыль меняли вручную, документов: {number(report.manualProfit)}. Проверьте, что доходы и расходы не учтены дважды.</div>}
                         {report.manual > 0 && (
                             <div className="vf-bk-warn">
-                                Документов, которые сервис не проводит: {number(report.manual)}, влияние на прибыль {amountText(report.manualAmount, money)}. Проведите их в Балансе вручную. Месяц можно закрыть и без них, но прибыль тогда будет неполной.
+                                Документов, которые сервис не проводит: {number(report.manual)}.{manualEffect(amountText(report.manualAmount, money), report.manual, report.manualPartial)} Проведите их в Балансе вручную. Месяц можно закрыть и без них, но прибыль тогда будет неполной.
                                 <details className="vf-bk-issues"><summary>{report.manualIssues.length < report.manual ? `Первые ${number(report.manualIssues.length)}` : 'Показать документы'}</summary>
                                     <ul>{report.manualIssues.map((issue) => <li key={issue.id}><a href={PAGES.profitDocument(issue.id)}>{formatDateRu(issue.text.slice(0, 10))}{issue.text.slice(10)}</a></li>)}</ul>
                                 </details>
@@ -99,7 +99,7 @@ export function AccrualTransferSection({ api, date, today, start, revision, mine
                         {asking && (
                             <ConfirmDialog
                                 title="Передать на проведение?"
-                                text={`Сервис начислит документов ОПиУ: ${number(report.ready)}.${report.manualProfit > 0 ? ' За этот период прибыль уже меняли вручную: проверьте, что она не учтётся дважды.' : ''}`}
+                                text={`Сервис проведёт или отменит начисления, документов ОПиУ: ${number(report.ready)}.${report.manualProfit > 0 ? ' За этот период прибыль уже меняли вручную: проверьте, что она не учтётся дважды.' : ''}`}
                                 confirmLabel="Передать"
                                 busyLabel="Передаю…"
                                 confirmClass="btn-primary"

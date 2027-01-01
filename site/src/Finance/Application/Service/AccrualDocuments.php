@@ -66,21 +66,23 @@ final readonly class AccrualDocuments
     {
         $lines = [];
         $issue = match (true) {
-            null === $profit => 'В дереве ОПиУ нет статьи с кодом NET_PROFIT: состав прибыли не определён.',
+            null === $profit => 'Состав прибыли не определён: в дереве ОПиУ нет статьи с кодом NET_PROFIT или формулы ссылаются друг на друга по кругу.',
             default => null,
         };
         $priced = !DocumentRubRates::isForeign($document) || null !== $rates->rateFor($document);
         $manual = match (true) {
             PLDocumentSource::DEALS === $document->getSource() => 'Реализация по сделке проводится вручную.',
-            !$priced => 'Документ по валютной оплате: проведите его вручную. На дату оплаты нет курса, в сумму он не вошёл.',
+            !$priced => 'Документ по валютной оплате: проведите его вручную. На дату оплаты нет курса.',
             DocumentRubRates::isForeign($document) => 'Документ по валютной оплате: проведите его вручную.',
             default => null,
         };
         // Такой документ сервис не проведёт и после исправления строк: неполные пропускаем.
         $skipIncomplete = null !== $manual;
+        $partial = !$priced;
         foreach (null === $issue && $priced ? $document->getOperations() : [] as $operation) {
             $category = $operation->getPlCategory();
             if ($skipIncomplete && (null === $category || null === ($operation->getProjectDirection() ?? $document->getProjectDirection()))) {
+                $partial = true;
                 continue;
             }
             if (null === $category) {
@@ -99,6 +101,9 @@ final readonly class AccrualDocuments
             $whole = $profit[(string) $category->getId()] ?? null;
             if (false === $whole && !self::isCostOfGoods($category)) {
                 $manual ??= sprintf('Статья «%s» входит в прибыль не полной суммой: проверьте формулы и веса ОПиУ или проведите документ вручную.', $category->getName());
+                // Вклад такой строки в прибыль неизвестен: полная сумма ввела бы в заблуждение.
+                $partial = true;
+                continue;
             }
             $lines[] = new AccrualLine(
                 (string) $category->getId(),
@@ -110,6 +115,11 @@ final readonly class AccrualDocuments
             );
         }
 
+        if (!$partial && [] === array_filter($lines, static fn (AccrualLine $line): bool => $line->inProfit && !$line->costOfGoods)) {
+            // На прибыль не влияет: проводить нечего и вручную.
+            $manual = null;
+        }
+
         return new AccrualDocument(
             (string) $document->getId(),
             $document->getDate()->format('Y-m-d'),
@@ -118,6 +128,7 @@ final readonly class AccrualDocuments
             $issue,
             null === $issue ? $lines : [],
             null === $issue ? $manual : null,
+            null === $issue && $partial,
         );
     }
 

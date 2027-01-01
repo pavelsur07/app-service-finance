@@ -118,6 +118,33 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         self::assertStringContainsString('валютной оплате: проведите его вручную', (string) $this->documents()[1]->manual);
     }
 
+    public function testDealAmountSkipsIncompleteLinesAndCostAloneIsNotManual(): void
+    {
+        $this->tree(BusinessProfile::MARKETPLACE);
+        $deal = $this->persistDocument('DEAL', project: $this->project, operations: [[$this->category('REV_NOT_SPP'), '900.00'], [null, '5.00']], date: '2026-10-01');
+        $cost = $this->persistDocument('COST', project: $this->project, operations: [[$this->category('COGS_PRODUCT_REV'), '400.00']], date: '2026-10-02');
+        $deal->setSource(\App\Finance\Enum\PLDocumentSource::DEALS);
+        $cost->setSource(\App\Finance\Enum\PLDocumentSource::DEALS);
+        $this->em->flush();
+        [$first, $second] = $this->documents();
+
+        self::assertSame(['Реализация по сделке проводится вручную.', true, ['900.00'], null], [$first->manual, $first->partial, array_column($first->lines, 'effect'), $first->issue]);
+        self::assertSame([null, false, null], [$second->manual, $second->partial, $second->issue]);
+    }
+
+    public function testForeignAmountIsShownInRublesWhenTheRateIsKnown(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $this->connection->insert('fx_rate', ['currency' => 'USD', 'rate_date' => '2026-10-02', 'rate' => '80.000000']);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $this->persistDocument('PAID', project: $this->project, operations: [[$rent, '10.00']], currency: 'USD', date: '2026-10-02');
+        $this->persistDocument('REFUND', project: $this->project, operations: [[$rent, '4.00']], currency: 'USD', date: '2026-10-03', paidOn: '2026-10-02', direction: CashDirection::INFLOW);
+        [$paid, $refund] = $this->documents();
+
+        self::assertSame(['-800.00', false], [$paid->lines[0]->effect, $paid->partial]);
+        self::assertSame(['320.00', false], [$refund->lines[0]->effect, $refund->partial]);
+    }
+
     public function testPagesContinueAfterTheLastDocument(): void
     {
         $this->tree(BusinessProfile::UNIVERSAL);
@@ -151,7 +178,8 @@ final class AccrualDocumentsTest extends IntegrationTestCase
             self::assertTrue($document->lines[0]->inProfit);
         } else {
             self::assertStringContainsString('входит в прибыль не полной суммой', (string) $document->manual);
-            self::assertSame('-100.00', $document->lines[0]->effect);
+            self::assertTrue($document->partial);
+            self::assertSame([], $document->lines);
         }
     }
 
@@ -169,7 +197,6 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         yield 'со знаком минус' => ['BELOW_EBITDA_TOTAL - EBITDA', false];
         yield 'ставка налога' => ['EBITDA - EBITDA * TAX_RATE / 100', false];
         yield 'условие' => ['IF(EBITDA > 0, EBITDA, 0)', false];
-        yield 'формула по кругу' => ['EBITDA + NET_PROFIT', false];
         yield 'вес в родителе' => ['EBITDA', false, '0.5000'];
     }
 

@@ -50,7 +50,7 @@ final readonly class AccrualView
                 match (true) {
                     'RUB' !== $book['currency'] => 'Начисления доступны только для книги в рублях.',
                     !$book['initialized'] => 'Сначала проведите начальные остатки.',
-                    [] === $categories => 'В дереве ОПиУ нет статьи с кодом NET_PROFIT: состав прибыли не определён.',
+                    [] === $categories => 'Состав прибыли не определён: в дереве ОПиУ нет статьи с кодом NET_PROFIT или формулы ссылаются друг на друга по кругу.',
                     null === $settings['owner'] => 'Сначала включите автоматическое проведение ДДС.',
                     $actor !== $settings['owner'] => 'Автоматическое проведение включил другой пользователь.',
                     default => null,
@@ -80,6 +80,7 @@ final readonly class AccrualView
                 $report['manualProfit'],
                 $report['manual'],
                 LedgerAmount::signedMinor($report['manualSum'], 'RUB'),
+                $report['manualPartial'],
                 BalanceCashIssue::listOf($report['manualIssues']),
                 BalanceCashIssue::listOf($report['issues']),
             );
