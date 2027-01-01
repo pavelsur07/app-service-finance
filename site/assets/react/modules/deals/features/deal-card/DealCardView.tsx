@@ -8,7 +8,7 @@ import { STATUS_CLASS } from '../common/status';
 import { optionLabel } from '../deals-list/filters';
 import { abilities, formatQty, reducesAmount } from './card';
 import type { Tab } from './card';
-import { CHARGE_TYPES, DEALS_INDEX } from './dealCard.api';
+import { CHARGE_TYPES, DEALS_INDEX, dealHref, editHref } from '../common/dealRoutes.api';
 import type { DealCard, DealCardPageProps, Dialog } from './dealCard.types';
 
 export interface DealCardViewProps {
@@ -60,8 +60,8 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                 {can.open && (
                     <div className="btn-list d-print-none">
                         <button type="button" className="btn btn-ghost-danger" onClick={() => onOpen({ kind: 'cancel' })}>Отменить сделку</button>
-                        {card.status === 'confirmed' && page.canFinanceRead && <a className="btn" href={'/deals/'+card.id+'?section=contract'}>Условия договора</a>}
-                        {can.edit && <a className="btn" href={'/deals/'+card.id+'/edit'}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</a>}
+                        {card.status === 'confirmed' && page.canFinanceRead && <a className="btn" href={dealHref(card.id) + '?section=contract'}>Условия договора</a>}
+                        {can.edit && <a className="btn" href={editHref(card.id)}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</a>}
                         {can.edit && <button type="button" className="btn btn-primary" onClick={() => onOpen({ kind: 'confirm' })}>Подтвердить</button>}
                     </div>
                 )}

@@ -1,12 +1,9 @@
+import { cardUrl, CHARGE_TYPES } from '../common/dealRoutes.api';
 import { apiFetch } from '@/api/client';
 import type { Breakdown } from './financial';
 import type { DealCard } from './dealCard.types';
 
-export const DEALS_INDEX = '/deals';
-export const CHARGE_TYPES = '/deals/charge-types';
-export const NEW_CHARGE_TYPE = '/deals/charge-types/new';
-
-export const cardUrl = (dealId: string): string => `/api/deals/${encodeURIComponent(dealId)}`;
+export const NEW_CHARGE_TYPE = CHARGE_TYPES + '/new';
 
 export type Body = Record<string, string | number | boolean | Record<string, string> | null>;
 
@@ -31,3 +28,11 @@ export function dealApi(dealId: string, csrfToken: string) {
 }
 
 export type DealApi = ReturnType<typeof dealApi>;
+
+export function financialUrl(id: string, day: string): string {
+    return cardUrl(id) + '/financials' + (day ? '?asOf=' + encodeURIComponent(day) : '');
+}
+
+export function costSourcesUrl(id: string, query: string, page: number): string {
+    return cardUrl(id) + '/cost-sources?' + new URLSearchParams({ q: query, page: String(page) });
+}

@@ -1,9 +1,10 @@
+import { cardUrl, DEALS_INDEX } from '../common/dealRoutes.api';
 import { FinancialPanel } from './FinancialPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { mayHaveChanged, readTab, toSearch } from './card';
-import { cardUrl, dealApi, DEALS_INDEX } from './dealCard.api';
+import { dealApi } from './dealCard.api';
 import type { DealCard, DealCardPageProps, Dialog } from './dealCard.types';
 import { DealCardView } from './DealCardView';
 import { DealDialogs } from './DealDialogs';

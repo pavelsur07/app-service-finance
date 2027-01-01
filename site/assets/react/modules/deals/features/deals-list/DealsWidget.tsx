@@ -1,3 +1,5 @@
+import { NEW_DEAL } from '../common/dealRoutes.api';
+import { listUrl } from './deals.api';
 import { useRef, useState } from 'react';
 import { FinancialRegistry } from './FinancialRegistry';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -12,7 +14,7 @@ import type { Filters } from './filters';
 function List({ canWrite, statuses, channels, types }: DealsPageProps): JSX.Element {
     const url = useUrlState(readState, toSearch);
     const { state, navigate, hrefFor } = url;
-    const list = useResource<DealPage>(`/api/deals${toSearch(state)}`);
+    const list = useResource<DealPage>(listUrl(state));
     const { data, loading, error, invalid, denied, reload } = list;
     const rootRef = useRef<HTMLDivElement>(null);
 
@@ -68,7 +70,7 @@ export function DealsWidget(props: DealsPageProps): JSX.Element {
                         </button>
                     )}
                     {props.canWrite && (
-                        <a className="btn btn-primary" href="/deals/new">
+                        <a className="btn btn-primary" href={NEW_DEAL}>
                             <i className="ti ti-plus me-1" />
                             Создать сделку
                         </a>
