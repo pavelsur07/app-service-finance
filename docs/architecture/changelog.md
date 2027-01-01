@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.489 | 2027-01-01 | Frontend — ADR: клиентские экраны переводятся с Twig на React в `site/`, `apps/account` — позже. Контракты не менялись. |
 | 2.488 | 2026-12-31 | Balance — «Движения» и карточка счёта и статьи на React, чтение `GET /api/balance/movements` и `/api/balance/{accounts,articles}/{id}/card`. «Сравнение» удалено, `/balance/compare` перенаправляет на «Движения». Удалены `LedgerQuery::accountCard()`, `articleCard()`, `compare()`; `statement()` прежний. |
 | 2.487 | 2026-12-31 | Balance — «Проводки ДДС» на React и JSON API `/api/balance/cash*`: разбор группами, пачка правил, сверка. `POST /balance/cash` и шаблоны `_cash_*` удалены. Cash — `CashFacade::balanceSourcesAfter()` и `balanceSourcesByIds()`. Расчёт проводок прежний. |
 | 2.486 | 2026-12-31 | Balance — пять групп меню, локальные вкладки отчётов, структуры и настроек. |

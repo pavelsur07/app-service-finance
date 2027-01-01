@@ -99,7 +99,7 @@
 | Action | `final`, `__invoke`, без `Request`/`Response`; граница транзакции — `flush()` / `wrapInTransaction()` здесь (а также в MessageHandler и консольной Command, см. «Транзакции») | §3 |
 | Facade | единственная точка входа между модулями; чужие `Service/`, `Repository/`, `Infrastructure/`, `Application/` не импортировать, кроме `Application/DTO` — это типы контракта Facade; проверяется `site/tests/Architecture/ModuleBoundaryRules.php`; новый Facade или метод → `ARCHITECTURE.md`. Новый Facade — интерфейс `{Name}FacadeInterface` + `final` реализация, потребители зависят от интерфейса (образец — `MarketplaceAnalyticsFacadeInterface`). Новый метод Facade возвращает DTO, Enum или скаляры, не Entity; существующие методы с Entity не переделывать без задачи | §7 |
 | Message / Handler | `readonly class` со scalar ID; routing в `config/packages/messenger.yaml`; ровно один транспорт — таблица в `site/src/CLAUDE.md`; Handler без `Request`/`Session`/`Security` | §10 |
-| Формы | `ChoiceType` с данными из Facade, не `EntityType` с чужой Entity | §8 |
+| Формы | новый клиентский экран — React и JSON API, не Symfony Form (`CLAUDE.frontend.md`, «Переход с Twig на React»); в существующих формах — `ChoiceType` с данными из Facade, не `EntityType` с чужой Entity | §8, §25 |
 
 Воркеры и текущий routing — `ARCHITECTURE.md`, «Messenger: транспорты и
 воркеры». Изменение `messenger.yaml` — HIGH-LOCAL: проверить routing,
