@@ -31,13 +31,14 @@ final class CreateDocumentFromTransactionAction
     ) {
     }
 
-    public function __invoke(CashTransaction $tx, bool $confirmed): CreateDocumentResult
+    /** @param string|null $expenseMonth месяц расхода (Y-m); null — месяц оплаты */
+    public function __invoke(CashTransaction $tx, bool $confirmed, ?string $expenseMonth = null): CreateDocumentResult
     {
         $companyId = (string) $tx->getCompany()->getId();
         $transactionId = (string) $tx->getId();
 
         try {
-            $result = $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $confirmed): CreateDocumentResult {
+            $result = $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $confirmed, $expenseMonth): CreateDocumentResult {
                 // Остаток считается по документам транзакции. Вызывающий уже загрузил транзакцию и,
                 // возможно, её документы до блокировки — сбрасываем identity map и читаем заново
                 // под FOR UPDATE, иначе ожидавший запрос проверит остаток по устаревшей коллекции.
@@ -54,7 +55,10 @@ final class CreateDocumentFromTransactionAction
                 $this->refunds->assertStandalone($tx);
                 $this->transactionService->assertNotLockedForCompany($tx->getCompany(), $tx->getOccurredAt());
 
-                return $this->create($tx, $confirmed);
+                $date = self::documentDate($tx->getOccurredAt(), $expenseMonth);
+                $this->transactionService->assertNotLockedForCompany($tx->getCompany(), $date);
+
+                return $this->create($tx, $confirmed, $date);
             });
         } catch (\DomainException $exception) {
             throw new \App\Cash\Exception\CashDocumentOperationException($exception->getMessage(), $exception);
@@ -67,7 +71,14 @@ final class CreateDocumentFromTransactionAction
         return $result;
     }
 
-    private function create(CashTransaction $tx, bool $confirmed): CreateDocumentResult
+    private static function documentDate(\DateTimeImmutable $paidAt, ?string $expenseMonth): \DateTimeImmutable
+    {
+        return null === $expenseMonth || $paidAt->format('Y-m') === $expenseMonth
+            ? $paidAt
+            : new \DateTimeImmutable('last day of '.$expenseMonth);
+    }
+
+    private function create(CashTransaction $tx, bool $confirmed, \DateTimeImmutable $date): CreateDocumentResult
     {
         // Операцию могли удалить, пока было открыто подтверждение: проверка — после чтения под FOR UPDATE.
         if ($tx->isDeleted()) {
@@ -100,7 +111,7 @@ final class CreateDocumentFromTransactionAction
         if ($hasPLCategory) {
             $command = new CreateDocumentCommand(
                 cashTransactionId: $tx->getId(),
-                occurredAt: $tx->getOccurredAt(),
+                occurredAt: $date,
                 amount: $amount,
                 counterpartyId: $tx->getCounterparty()?->getId(),
                 projectDirectionId: $tx->getProjectDirection()?->getId(),
@@ -140,7 +151,7 @@ final class CreateDocumentFromTransactionAction
 
         $command = new CreateDocumentCommand(
             cashTransactionId: $tx->getId(),
-            occurredAt: $tx->getOccurredAt(),
+            occurredAt: $date,
             amount: $amount,
             counterpartyId: $tx->getCounterparty()?->getId(),
             projectDirectionId: $tx->getProjectDirection()?->getId(),

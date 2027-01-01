@@ -182,12 +182,40 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         self::assertSame($allowed ? 1 : 0, $this->documentCount($tx));
     }
 
-    private function createFrom(KernelBrowser $client, CashTransaction $tx, bool $confirmed): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('expenseMonths')]
+    public function testExpenseMonthSetsDocumentDate(?string $month, int $status, ?string $date): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$tx] = $this->persistTransaction($company);
+        $company->setFinanceLockBefore(new \DateTimeImmutable('2026-06-01'));
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->createFrom($client, $tx, false, $month);
+
+        self::assertResponseStatusCodeSame($status);
+        $saved = $this->em()->getConnection()->fetchOne('SELECT date::date FROM documents WHERE cash_transaction_id = ?', [$tx->getId()]);
+        self::assertSame($date, $saved ?: null);
+    }
+
+    /** @return iterable<string, array{?string, int, ?string}> */
+    public static function expenseMonths(): iterable
+    {
+        yield 'не указан — день оплаты' => [null, 200, '2026-07-18'];
+        yield 'месяц оплаты — день оплаты' => ['2026-07', 200, '2026-07-18'];
+        yield 'прошлый месяц — последний день' => ['2026-06', 200, '2026-06-30'];
+        yield 'будущий месяц — последний день' => ['2026-09', 200, '2026-09-30'];
+        yield 'закрытый период' => ['2026-05', 422, null];
+        yield 'не месяц' => ['2026-13', 422, null];
+    }
+
+    private function createFrom(KernelBrowser $client, CashTransaction $tx, bool $confirmed, ?string $expenseMonth = null): void
     {
         $client->request('POST', '/api/cash/transactions/'.$tx->getId().'/create-from', [], [], [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api'),
-        ], json_encode(['confirmed' => $confirmed], \JSON_THROW_ON_ERROR));
+        ], json_encode(['confirmed' => $confirmed] + (null === $expenseMonth ? [] : ['expenseMonth' => $expenseMonth]), \JSON_THROW_ON_ERROR));
     }
 
     /** @return iterable<array{bool}> */
