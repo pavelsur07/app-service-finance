@@ -8,14 +8,15 @@ Symfony + Twig + React + Vite. Workflow — `AGENTS.md`. Правила ниже
 ```bash
 npm run lint             # eslint: границы модулей, any, «!», @ts-ignore, прямой fetch, правила хуков
 npm run typecheck        # tsc --noEmit; vite build типы не проверяет
-npm run test:unit        # vitest, чистые функции без DOM: assets/**/*.test.ts
+npm run test:unit        # vitest, в том числе статическая разметка без DOM: assets/**/*.test.ts
 npm run build
 npm run api:types:check  # если менялся контракт API
 make site-cs-twig        # если менялись шаблоны
 ```
 
 Плюс ручной smoke затронутой страницы. Node — в контейнере `site-frontend`. Чистую
-функцию с ветвлениями покрывать тестом рядом с ней. Тестов компонентов нет; новая
+функцию с ветвлениями покрывать тестом рядом с ней. Разметку можно проверять через
+`renderToStaticMarkup`. Новая
 библиотека (TanStack Query, Zod, jsdom и т.п.) — отдельное одобрение (`AGENTS.md` §3.3).
 
 ## Структура
@@ -25,6 +26,9 @@ make site-cs-twig        # если менялись шаблоны
 - Перед новым компонентом искать готовое в `shared/`: `ui/` (модалка, меню, пагинация,
   сортировка, скелетон, `useDialog`), `filters/`, `period/`, `format/`, `lib/`
   (`useUrlState`, `cn`). Широкая таблица — `assets/sticky_table.js`.
+- Для обычных шапок `vf-ops-head`, пустых списков, загрузки и ошибок полей используй
+  `PageHeader`, `EmptyState`, `LoadingState` и `FieldError` из `shared/ui`. Статические копии
+  разметки проверяет ESLint. Примеры — [общие компоненты](docs/workflow/react-shared-ui.md).
 - `_legacy/` — карантин: правка означает перенос экрана в `modules/` с удалением
   старого файла в том же PR. Две реализации не держать.
 

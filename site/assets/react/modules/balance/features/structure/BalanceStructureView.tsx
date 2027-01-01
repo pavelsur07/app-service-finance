@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { CategoryNameCell } from '@/react/shared/category-tree/CategoryNameCell';
 import { CategoryTreeCard } from '@/react/shared/category-tree/CategoryTreeCard';
 import type { CategoryTreeView } from '@/react/shared/category-tree/useCategoryTree';
@@ -20,7 +21,7 @@ export function BalanceStructureView({ moveUrl, total, tree, selected, onSelect 
     return (
         <>
             {total === 0 ? (
-                <div className="vf-ops-empty">Структура ещё не создана.</div>
+                <EmptyState>Структура ещё не создана.</EmptyState>
             ) : (
                 <CategoryTreeCard
                     embedded

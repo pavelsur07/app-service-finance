@@ -1,3 +1,4 @@
+import { EmptyState, LoadingState } from '@/react/shared/ui/EmptyState';
 import { useRef } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import { pluralRu } from '@/react/shared/format/plural';
@@ -97,14 +98,15 @@ export function PlanView(props: PlanViewProps): JSX.Element {
                     </div>
                 )}
 
-                {plan === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+                {plan === null && props.error === null && <LoadingState />}
 
                 {plan !== null && plan.total_rows === 0 && !props.loading && (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">{chips.length > 0 ? 'Листинги не найдены' : 'Пока нет листингов Ozon и Wildberries'}</div>
-                        <div className="vf-ops-empty__hint">{chips.length > 0 ? 'Измените фильтры или сбросьте их.' : 'Они появятся после загрузки данных маркетплейса.'}</div>
+                    <EmptyState
+                        title={chips.length > 0 ? 'Листинги не найдены' : 'Пока нет листингов Ozon и Wildberries'}
+                        hint={chips.length > 0 ? 'Измените фильтры или сбросьте их.' : 'Они появятся после загрузки данных маркетплейса.'}
+                    >
                         {chips.length > 0 && <a href={hrefWith(clearAll)} className="btn btn-sm" onClick={navClick(() => change(clearAll))}>Сбросить фильтры</a>}
-                    </div>
+                    </EmptyState>
                 )}
 
                 {plan !== null && plan.total_rows > 0 && (

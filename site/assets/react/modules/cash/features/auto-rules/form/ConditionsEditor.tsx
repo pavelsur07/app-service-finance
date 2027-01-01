@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import type { RuleForm } from '../common/autoRules.api';
 import { availableFields, CARD_OPERATIONS, conditionErrorKey, operatorsOf, valueControl } from './conditions';
@@ -92,7 +93,7 @@ function ConditionRow({ form, version, condition: c, number, counterpartyLabels,
             <div className={className}>
                 <label className="form-label d-md-none" htmlFor={conditionControlId(c.key, name)}>{label(name)}</label>
                 {body}
-                {error !== undefined && <div className="invalid-feedback d-block" id={`${conditionControlId(c.key, name)}-error`}>{error}</div>}
+                {error !== undefined && <FieldError id={`${conditionControlId(c.key, name)}-error`}>{error}</FieldError>}
             </div>
         );
     };
@@ -166,7 +167,7 @@ function ConditionRow({ form, version, condition: c, number, counterpartyLabels,
                     </button>
                 </div>
             </div>
-            {rest.map((message) => <div key={message} className="invalid-feedback d-block">{message}</div>)}
+            {rest.map((message) => <FieldError key={message}>{message}</FieldError>)}
         </div>
     );
 }

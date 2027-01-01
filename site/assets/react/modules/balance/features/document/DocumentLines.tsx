@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { cn } from '@/react/shared/lib/cn';
 import { formatShort, parseMinor } from '../common/money';
 import { AccountPicker } from '../common/AccountPicker';
@@ -76,7 +77,7 @@ export function DocumentLines({ form, rules, accounts, errors, lockedAccountId, 
                                         )}
                                         {account !== null && <div className="vf-bd-sub"><span className="vf-bd-side">{sideName(account.side)}</span> · {account.article} · {account.code}</div>}
                                         {account?.archived === true && <div className="vf-bd-warn">Счёт в архиве: с ним документ не провести.</div>}
-                                        {error?.account !== undefined && <div id={`line-${line.key}-account`} className="invalid-feedback d-block">{error.account}</div>}
+                                        {error?.account !== undefined && <FieldError id={`line-${line.key}-account`}>{error.account}</FieldError>}
                                     </td>
                                     <td className="vf-bd-c-dir">
                                         <div className="vf-seg vf-bd-dir" role="group" aria-label={`Изменение, ${label}`}>
@@ -103,7 +104,7 @@ export function DocumentLines({ form, rules, accounts, errors, lockedAccountId, 
                                                 }
                                             }}
                                         />
-                                        {error?.sum !== undefined && <div id={`line-${line.key}-sum`} className="invalid-feedback d-block">{error.sum}</div>}
+                                        {error?.sum !== undefined && <FieldError id={`line-${line.key}-sum`}>{error.sum}</FieldError>}
                                     </td>
                                     <td className="vf-bd-c-bal">
                                         {account !== null && (

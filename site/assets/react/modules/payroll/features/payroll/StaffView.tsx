@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import styles from './Payroll.module.css';
 import { useState } from 'react';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
@@ -23,11 +24,9 @@ export function StaffView({ employees, choices, month, edit, create }: StaffProp
     const visible = filterStaff(employees, query, state);
     const reset = (): void => { search(''); navigate(''); };
 
-    if (!employees.length) return <div className="vf-ops-empty">
-        <div className="vf-ops-empty__title">Пока нет сотрудников</div>
-        <div className="vf-ops-empty__hint">Укажите фикс и доли проектов. Они попадут в ведомость при заполнении.</div>
+    if (!employees.length) return <EmptyState title="Пока нет сотрудников" hint="Укажите фикс и доли проектов. Они попадут в ведомость при заполнении.">
         <button className="btn btn-primary" onClick={create}>Добавить сотрудника</button>
-    </div>;
+    </EmptyState>;
 
     return <>
         <div className="vf-ops-filterbar d-print-none">
@@ -41,10 +40,7 @@ export function StaffView({ employees, choices, month, edit, create }: StaffProp
             </div>
         </div>
         <div className="vf-ops-bar" role="status">Сотрудники · {visible.length} из {employees.length}</div>
-        {!visible.length ? <div className="vf-ops-empty">
-            <div className="vf-ops-empty__title">Сотрудники не найдены</div>
-            <div className="vf-ops-empty__hint">Измените запрос или выберите другой статус.</div>
-        </div> : <div className={'table-responsive ' + styles.tableArea}>
+        {!visible.length ? <EmptyState title="Сотрудники не найдены" hint="Измените запрос или выберите другой статус." /> : <div className={'table-responsive ' + styles.tableArea}>
             <table aria-label="Сотрудники" className={'table card-table table-vcenter vf-ops-table ' + styles.rows}>
                 <thead className="sticky-top"><tr><th>Сотрудник</th><th>Статья ОПиУ</th><th>Проекты</th>
                     <th className="text-end">Фикс, ₽</th><th>Статус</th><th className="w-1"><span className="visually-hidden">Действия</span></th></tr></thead>

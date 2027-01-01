@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import type { ReactNode } from 'react';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
@@ -31,27 +32,21 @@ export function DocumentsView(props: DocumentsViewProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">1С:Предприятие</li>
-                            <li className="breadcrumb-item active" aria-current="page">Документы 1С</li>
-                        </ol>
-                    </nav>
-                    <h1>Документы 1С · {name}</h1>
-                    <p className="vf-ops-head__lead">
-                        Выгрузка запускается в 1С. Последняя загрузка: {props.lastSuccessAt ?? 'ещё не было'}.
-                        {period !== null && ` Последний пакет за ${periodText(period)}.`}
-                    </p>
-                </div>
+            <PageHeader
+                breadcrumbs={['1С:Предприятие', 'Документы 1С']}
+                title={<>Документы 1С · {name}</>}
+                lead={<>
+                    Выгрузка запускается в 1С. Последняя загрузка: {props.lastSuccessAt ?? 'ещё не было'}.
+                    {period !== null && ` Последний пакет за ${periodText(period)}.`}
+                </>}
+            >
                 <div className="btn-list d-print-none">
                     <a href={settingsHref(connectionId)} className="btn">
                         <i className="ti ti-settings me-1" aria-hidden="true" />
                         Настройки и журнал
                     </a>
                 </div>
-            </div>
+            </PageHeader>
 
             <div className="card cashflow-ops vf-ops mb-4">
                 <div className="card-header">

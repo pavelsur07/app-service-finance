@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { cn } from '@/react/shared/lib/cn';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { AccountPicker } from '../common/AccountPicker';
@@ -75,7 +76,7 @@ export function RuleRow({ rule, rules, edits, error, disabled, onEdit, onExcepti
                         onSelect={onEdit}
                     />
                 )}
-                {error !== undefined && <div id={`rule-${rule.key}`} className="invalid-feedback d-block" role="alert">{error}</div>}
+                {error !== undefined && <FieldError id={`rule-${rule.key}`} role="alert">{error}</FieldError>}
                 {rule.hint && value === null && <span className="vf-bk-hint">Совпадение по названию, проверьте смысл</span>}
             </td>
             <td className="vf-bk-r-src"><span className={`badge vf-status ${tone}`}>{text}</span></td>

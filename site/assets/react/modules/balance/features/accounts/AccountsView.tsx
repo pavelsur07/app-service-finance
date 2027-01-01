@@ -1,3 +1,4 @@
+import { EmptyState, EmptyHint } from '@/react/shared/ui/EmptyState';
 import '@/styles/components/segment-tabs.css';
 import '@/styles/components/balance-totals.css';
 import './accounts.css';
@@ -25,10 +26,9 @@ export interface AccountsViewProps extends Omit<AccountsTableProps, 'list'> {
 export function AccountsView({ list, url, onUrl, counts, found, totals, allOpen, onToggleAll, ...table }: AccountsViewProps): JSX.Element {
     if (list.accounts.length === 0) {
         return (
-            <div className="vf-ops-empty">
-                <div className="vf-ops-empty__title">Счетов пока нет</div>
-                {list.permissions.manage && <div className="vf-ops-empty__hint">Сначала нужна конечная статья баланса, затем в ней создают счёт.</div>}
-            </div>
+            <EmptyState title="Счетов пока нет">
+                {list.permissions.manage && <EmptyHint>Сначала нужна конечная статья баланса, затем в ней создают счёт.</EmptyHint>}
+            </EmptyState>
         );
     }
     const query = url.query.trim();

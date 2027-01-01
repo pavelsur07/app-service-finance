@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -306,7 +307,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                             aria-describedby="budget-fill-amount-error budget-fill-amount-hint"
                             onChange={(event) => setAmount(event.target.value)}
                         />
-                        <div className="invalid-feedback d-block" id="budget-fill-amount-error" role="alert">{fieldErrors.amount}</div>
+                        <FieldError id="budget-fill-amount-error" role="alert">{fieldErrors.amount}</FieldError>
                         <div className={styles.fillHint} id="budget-fill-amount-hint">Делится поровну на 12 месяцев, остаток копеек — в декабрь. Расход вводите положительным.</div>
                     </div>
                 )}
@@ -331,7 +332,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                                 aria-describedby="budget-fill-percent-error"
                                 onChange={(event) => setPercent(event.target.value)}
                             />
-                            <div className="invalid-feedback d-block" id="budget-fill-percent-error" role="alert">{fieldErrors.percent}</div>
+                            <FieldError id="budget-fill-percent-error" role="alert">{fieldErrors.percent}</FieldError>
                         </div>
                         <div>
                             <label className="form-label" htmlFor="budget-fill-base">От какой статьи</label>
@@ -344,7 +345,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                             >
                                 {bases.map((row) => <option key={row.id} value={row.id}>{' '.repeat((row.level - 1) * 2)}{row.name}</option>)}
                             </select>
-                            <div className="invalid-feedback d-block" id="budget-fill-base-error" role="alert">{fieldErrors.baseId}</div>
+                            <FieldError id="budget-fill-base-error" role="alert">{fieldErrors.baseId}</FieldError>
                         </div>
                     </div>
                 )}

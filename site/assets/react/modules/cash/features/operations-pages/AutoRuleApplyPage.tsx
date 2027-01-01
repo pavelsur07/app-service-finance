@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { useEffect, useState } from 'react';
 import { navClick } from '@/react/shared/lib/navClick';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -116,10 +117,7 @@ export function AutoRuleApplyPage({ accounts, rules, defaultPeriod, csrfToken, c
                         onConfirmed={recent.reload}
                     />
                 ) : !canWrite ? (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Пересчёт недоступен</div>
-                        <div className="vf-ops-empty__hint">Нужно право изменения в разделе «Финансы». Итоги прошлых запусков — ниже.</div>
-                    </div>
+                    <EmptyState title="Пересчёт недоступен" hint="Нужно право изменения в разделе «Финансы». Итоги прошлых запусков — ниже." />
                 ) : state.edit !== undefined ? (
                     <EditPanel key={state.edit} runId={state.edit} {...form} />
                 ) : (

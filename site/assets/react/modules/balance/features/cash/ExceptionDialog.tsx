@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { CounterpartyField } from '@/react/shared/filters/PickerFields';
@@ -59,7 +60,7 @@ export function ExceptionDialog({ rule, taken, accounts, onSave, onReload, onClo
             <div className="mb-3">
                 <label className="form-label" htmlFor="cash-exception-party">Контрагент<Required /></label>
                 <CounterpartyField wide value={party?.id ?? ''} valueLabel={party?.label} placeholder="Выберите контрагента" onChange={setParty} buttonProps={{ id: 'cash-exception-party', 'aria-invalid': exists, 'aria-describedby': exists ? 'cash-exception-exists' : undefined }} />
-                {exists && <div id="cash-exception-exists" className="invalid-feedback d-block" role="alert">Исключение для этого контрагента уже есть: измените его в таблице.</div>}
+                {exists && <FieldError id="cash-exception-exists" role="alert">Исключение для этого контрагента уже есть: измените его в таблице.</FieldError>}
             </div>
             <div className="form-label">Счёт баланса<Required /></div>
             <AccountPicker accounts={accounts} account={accounts.find(({ id }) => id === accountId) ?? null} recommended={rule.options} label="исключение" onSelect={setAccountId} />

@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { formatDecimal } from '@/react/shared/format/amount';
 import { navClick } from '@/react/shared/lib/navClick';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
@@ -42,7 +43,7 @@ export function InvoiceCardView({ data, loading, error, onRetry, backHref, onBac
                         <span className="vf-ops-total">Оплачено <Money value={invoice.paid_amount} currency={invoice.currency} /></span>
                     </div>
                     {data.items.length === 0 ? (
-                        <div className="vf-ops-empty"><div className="vf-ops-empty__title">В документе нет позиций</div></div>
+                        <EmptyState title="В документе нет позиций" />
                     ) : (
                         <div className="table-responsive">
                             <table className="table card-table table-vcenter vf-ops-table">

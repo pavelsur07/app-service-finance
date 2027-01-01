@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useId } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { amountUnused, MAPPING_FIELDS, MAPPING_LABELS } from './import';
@@ -43,7 +44,7 @@ export function MappingFields({ mapping, columns, errors, disabled, onChange }: 
                                     {[...new Set(columns)].map((column) => <option key={column} value={column}>{column}</option>)}
                                 </select>
                             )}
-                        {error !== undefined && <div className="invalid-feedback d-block" id={`${attrs.id}-note`}>{error}</div>}
+                        {error !== undefined && <FieldError id={`${attrs.id}-note`}>{error}</FieldError>}
                         {error === undefined && unused && <div className="form-hint" id={`${attrs.id}-note`}>Не используется: выбран приход или расход.</div>}
                     </div>
                 );

@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { useRef } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -109,7 +110,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                 </div>
             )}
 
-            {report === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+            {report === null && props.error === null && <LoadingState />}
 
             {report !== null && !report.has_data && (
                 <div className="alert alert-info mb-3" role="status">

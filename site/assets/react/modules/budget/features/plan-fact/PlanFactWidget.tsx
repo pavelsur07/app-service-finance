@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { useMemo, useState } from 'react';
 import { BudgetTabs } from '../../shared/BudgetTabs';
 import { yearUrl } from '../../shared/budget-routes';
@@ -56,13 +57,11 @@ export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
             {data.version === null || data.view === null ? (
                 <div className="card vf-card">
                     <div className="vf-card-bar"><PlanFactToolbar data={data} /></div>
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">На {data.year} год вариантов нет</div>
-                        <div className="vf-ops-empty__hint">Создайте вариант бюджета.</div>
+                    <EmptyState title={<>На {data.year} год вариантов нет</>} hint="Создайте вариант бюджета.">
                         <a className="btn btn-primary" href={yearUrl(data.year)}>
                             Варианты
                         </a>
-                    </div>
+                    </EmptyState>
                 </div>
             ) : (
                 <>
@@ -100,9 +99,7 @@ export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
                         )}
                         <div ref={setViewport} data-report-scroll role="region" aria-label="Таблица план–факт" tabIndex={0}>
                             {rows.length === 0 ? (
-                                <div className="vf-ops-empty">
-                                    <div className="vf-ops-empty__title">Нет статей для сравнения</div>
-                                </div>
+                                <EmptyState title="Нет статей для сравнения" />
                             ) : (
                                 <PlanFactTable data={data} rows={rows} brief={summary && narrow && hasTotal} onToggle={toggle} />
                             )}

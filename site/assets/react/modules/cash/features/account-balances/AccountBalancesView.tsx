@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState, LoadingState } from '@/react/shared/ui/EmptyState';
 import { Amount } from '@/react/shared/ui/Amount';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { pluralRu } from '@/react/shared/format/plural';
@@ -23,17 +25,11 @@ export function AccountBalancesView(props: AccountBalancesViewProps): JSX.Elemen
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item active" aria-current="page">Остатки и счета</li>
-                        </ol>
-                    </nav>
-                    <h1>Остатки и счета</h1>
-                    <p className="vf-ops-head__lead">Сколько денег было на счетах в начале и в конце периода и что изменилось между ними.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Деньги', 'Остатки и счета']}
+                title="Остатки и счета"
+                lead="Сколько денег было на счетах в начале и в конце периода и что изменилось между ними."
+            >
                 {props.canWrite && (
                     <div className="btn-list d-print-none">
                         <button type="button" className="btn" disabled={data === null} onClick={() => props.onRecalc(false)}>
@@ -42,7 +38,7 @@ export function AccountBalancesView(props: AccountBalancesViewProps): JSX.Elemen
                         </button>
                     </div>
                 )}
-            </div>
+            </PageHeader>
 
             {notice !== null && (
                 <div className="alert alert-success alert-dismissible mb-3" role="status">
@@ -76,13 +72,10 @@ export function AccountBalancesView(props: AccountBalancesViewProps): JSX.Elemen
                     </div>
                 )}
 
-                {data === null && error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+                {data === null && error === null && <LoadingState />}
 
                 {data !== null && count === 0 && (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Нет активных счетов</div>
-                        <div className="vf-ops-empty__hint">Добавьте счёт или кассу, чтобы видеть остатки.</div>
-                    </div>
+                    <EmptyState title="Нет активных счетов" hint="Добавьте счёт или кассу, чтобы видеть остатки." />
                 )}
 
                 {data !== null && count > 0 && (

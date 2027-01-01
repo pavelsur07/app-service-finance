@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { formatChange, formatMinor } from '../common/money';
@@ -73,10 +74,7 @@ export function CardAccounts({ card }: { card: Card }): JSX.Element {
     const turnover = (minor: bigint): string => (minor === 0n ? '—' : formatChange(minor, digits));
     if (card.accounts.length === 0) {
         return (
-            <div className="vf-ops-empty">
-                <div className="vf-ops-empty__title">Счетов нет</div>
-                <div className="vf-ops-empty__hint">В этой статье пока нет счетов учёта.</div>
-            </div>
+            <EmptyState title="Счетов нет" hint="В этой статье пока нет счетов учёта." />
         );
     }
 

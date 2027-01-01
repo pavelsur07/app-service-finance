@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -59,5 +60,5 @@ export function LoadState({ loading, empty, error, onRetry }: LoadStateProps): J
         );
     }
 
-    return empty ? <div className="vf-ops-empty" role="status">Загрузка…</div> : null;
+    return empty ? <LoadingState /> : null;
 }

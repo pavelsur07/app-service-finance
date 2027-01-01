@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import type { ReactNode, Ref } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -42,21 +44,15 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Сделки</li>
-                            <li className="breadcrumb-item"><a href={DEALS_INDEX}>Реестр сделок</a></li>
-                            <li className="breadcrumb-item active" aria-current="page">{card.number}</li>
-                        </ol>
-                    </nav>
-                    <h1>
-                        Сделка {card.number}{' '}
-                        <span className={`badge vf-status align-middle ${STATUS_CLASS[card.status]}`}>{optionLabel(page.statuses, card.status)}</span>
-                    </h1>
-                    {card.title !== null && <p className="vf-ops-head__lead text-break">{card.title}</p>}
-                </div>
+            <PageHeader
+                breadcrumbs={['Сделки', <a href={DEALS_INDEX}>Реестр сделок</a>, card.number]}
+                title={<>
+                    Сделка {card.number}{' '}
+                    <span className={`badge vf-status align-middle ${STATUS_CLASS[card.status]}`}>{optionLabel(page.statuses, card.status)}</span>
+                </>}
+                lead={card.title}
+                breakLead
+            >
                 {can.open && (
                     <div className="btn-list d-print-none">
                         <button type="button" className="btn btn-ghost-danger" onClick={() => onOpen({ kind: 'cancel' })}>Отменить сделку</button>
@@ -65,7 +61,7 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                         {can.edit && <button type="button" className="btn btn-primary" onClick={() => onOpen({ kind: 'confirm' })}>Подтвердить</button>}
                     </div>
                 )}
-            </div>
+            </PageHeader>
 
             {props.notice !== null && (
                 <div className="alert alert-success alert-dismissible mb-3" role="status">
@@ -138,7 +134,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }): JSX.
 
 function Table({ empty, count, head, children }: { empty: string; count: number; head: ReactNode; children: ReactNode }): JSX.Element {
     if (count === 0) {
-        return <div className="vf-ops-empty"><div className="vf-ops-empty__title">{empty}</div></div>;
+        return <EmptyState title={empty} />;
     }
 
     return (

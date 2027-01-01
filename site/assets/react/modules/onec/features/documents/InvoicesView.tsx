@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import type { AppliedFilter } from '@/react/shared/filters/AppliedFilters';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
@@ -80,16 +81,14 @@ export function InvoicesView({ state, hrefFor, onChange, onOpen, data, loading, 
             <LoadState loading={loading} empty={data === null} error={error} onRetry={onRetry} />
 
             {data !== null && total === 0 && !loading && (applied.length > 0 ? (
-                <div className="vf-ops-empty">
-                    <div className="vf-ops-empty__title">Счета не найдены</div>
-                    <div className="vf-ops-empty__hint">Измените фильтры или сбросьте их.</div>
+                <EmptyState title="Счета не найдены" hint="Измените фильтры или сбросьте их.">
                     <a href={hrefFor(FIRST_PAGE)} className="btn btn-sm" onClick={navClick(() => onChange(FIRST_PAGE))}>Сбросить фильтры</a>
-                </div>
+                </EmptyState>
             ) : (
-                <div className="vf-ops-empty">
-                    <div className="vf-ops-empty__title">Счетов пока нет</div>
-                    <div className="vf-ops-empty__hint">Отметьте организации для загрузки в настройках подключения и запустите выгрузку в 1С.</div>
-                </div>
+                <EmptyState
+                    title="Счетов пока нет"
+                    hint="Отметьте организации для загрузки в настройках подключения и запустите выгрузку в 1С."
+                />
             ))}
 
             {items.length > 0 && (

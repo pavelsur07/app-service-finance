@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -96,7 +97,7 @@ function Filters({ params, onApply }: { params: LogParams; onApply: (params: Log
                 <button type="submit" className="btn btn-primary">Показать</button>
                 {(params.date_from || params.date_to || params.source) && <button type="button" className="btn" onClick={() => onApply({})}>Сбросить</button>}
             </div>
-            {reversed && <div className="invalid-feedback d-block" id={`${id}-error`}>Начало периода не может быть позже окончания.</div>}
+            {reversed && <FieldError id={`${id}-error`}>Начало периода не может быть позже окончания.</FieldError>}
         </form>
     );
 }

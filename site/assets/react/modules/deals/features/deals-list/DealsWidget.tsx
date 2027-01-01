@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { NEW_DEAL } from '../common/dealRoutes.api';
 import { listUrl } from './deals.api';
 import { useRef, useState } from 'react';
@@ -54,15 +55,11 @@ export function DealsWidget(props: DealsPageProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Сделки</li>
-                        <li className="breadcrumb-item active">Реестр сделок</li>
-                    </ol>
-                    <h1>Сделки</h1>
-                    <p className="vf-ops-head__lead">Продажи и услуги с прямыми расходами и маржой по каждой сделке.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Сделки', 'Реестр сделок']}
+                title="Сделки"
+                lead="Продажи и услуги с прямыми расходами и маржой по каждой сделке."
+            >
                 <div className="btn-list">
                     {props.canFinanceRead && (
                         <button className="btn" type="button" onClick={() => toggle(!report)}>
@@ -76,7 +73,7 @@ export function DealsWidget(props: DealsPageProps): JSX.Element {
                         </a>
                     )}
                 </div>
-            </div>
+            </PageHeader>
             {props.canFinanceRead && report ? <FinancialRegistry /> : <List {...props} />}
         </>
     );

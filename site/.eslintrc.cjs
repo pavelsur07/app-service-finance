@@ -13,6 +13,30 @@ const moduleZones = fs.readdirSync(modulesDir, { withFileTypes: true })
     message: 'Модуль не импортирует другой модуль. Общее вынесите в shared/.',
   }));
 
+// ESLint заменяет весь список селекторов при переопределении правила в overrides.
+const restrictedSyntax = [
+  { selector: 'TSAnyKeyword', message: 'any запрещён: опишите тип или возьмите unknown и сузьте его.' },
+  { selector: 'TSNonNullExpression', message: 'Non-null «!» запрещён: сузьте тип проверкой.' },
+  {
+    selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
+    message: 'Запросы — через apiFetch из @/api/client.',
+  },
+];
+
+// Только статические className в JSX. Условия и вычисляемые классы проверяются на ревью.
+function sharedMarkup(pattern, component) {
+  const attr = "JSXAttribute[name.name='className']";
+  const literal = `Literal[value=${pattern}]`;
+  return {
+    selector: [
+      `${attr} > ${literal}`,
+      `${attr} > JSXExpressionContainer > ${literal}`,
+      `${attr} > JSXExpressionContainer > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=${pattern}]`,
+    ].join(', '),
+    message: `Используйте ${component} из @/react/shared/ui.`,
+  };
+}
+
 module.exports = {
   root: true,
   parser: '@typescript-eslint/parser',
@@ -90,16 +114,20 @@ module.exports = {
       excludedFiles: ['assets/react/_legacy/**'],
       // Селекторы вместо @typescript-eslint/eslint-plugin: он не установлен, парсера достаточно.
       rules: {
-        'no-restricted-syntax': ['error',
-          { selector: 'TSAnyKeyword', message: 'any запрещён: опишите тип или возьмите unknown и сузьте его.' },
-          { selector: 'TSNonNullExpression', message: 'Non-null «!» запрещён: сузьте тип проверкой.' },
-          {
-            selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
-            message: 'Запросы — через apiFetch из @/api/client.',
-          },
-        ],
+        'no-restricted-syntax': ['error', ...restrictedSyntax],
         'no-restricted-globals': ['error', { name: 'fetch', message: 'Запросы — через apiFetch из @/api/client.' }],
         'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck', '@ts-expect-error'], location: 'anywhere' }],
+      },
+    },
+    {
+      files: ['assets/react/modules/**/*.{tsx,jsx}'],
+      rules: {
+        'no-restricted-syntax': ['error', ...restrictedSyntax,
+          sharedMarkup(/^(?![\s\S]*(?:^|\s)budget-head(?:\s|$))[\s\S]*(?:^|\s)vf-ops-head(?:\s|$)/, 'PageHeader'),
+          sharedMarkup(/(?:^|\s)vf-ops-empty(?:__title)?(?:\s|$)/, 'EmptyState или LoadingState'),
+          sharedMarkup(/(?:^|\s)vf-ops-empty__hint(?:\s|$)/, 'EmptyState с hint или EmptyHint'),
+          sharedMarkup(/^(?=[\s\S]*(?:^|\s)invalid-feedback(?:\s|$))(?=[\s\S]*(?:^|\s)d-block(?:\s|$))/, 'FieldError'),
+        ],
       },
     },
   ],

@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
@@ -29,7 +30,7 @@ export function HeaderFields({ options, centers, state, errors, counterpartyLabe
         <div className="mb-3">
             <label className={required ? 'form-label required' : 'form-label'} htmlFor={headerFieldId(name)}>{HEADER_LABELS[name]}</label>
             {control}
-            {errors[name] !== undefined && <div className="invalid-feedback d-block" id={errorId(headerFieldId(name))}>{errors[name]}</div>}
+            {errors[name] !== undefined && <FieldError id={errorId(headerFieldId(name))}>{errors[name]}</FieldError>}
         </div>
     );
 

@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { CHARGE_TYPES } from '../common/dealRoutes.api';
 import { FormFooter } from '../common/FormFooter';
 import { kinds, type CostSettings } from '../common/kinds';
@@ -43,18 +45,10 @@ export function ChargeTypeFormView({
     const missing = id && !categories?.some((c) => c.id === id);
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Сделки</li>
-                        <li className="breadcrumb-item">
-                            <a href={back}>Типы расходов</a>
-                        </li>
-                        <li className="breadcrumb-item active">{edit ? state.name : 'Новый тип'}</li>
-                    </ol>
-                    <h1>{edit ? 'Изменить тип расходов' : 'Новый тип расходов'}</h1>
-                </div>
-            </div>
+            <PageHeader
+                breadcrumbs={['Сделки', <a href={back}>Типы расходов</a>, edit ? state.name : 'Новый тип']}
+                title={edit ? 'Изменить тип расходов' : 'Новый тип расходов'}
+            />
             <form
                 className="vf-ctf"
                 noValidate
@@ -139,7 +133,7 @@ export function ChargeTypeFormView({
                                     </label>
                                 ))}
                             </div>
-                            {fields.kind && <div className="invalid-feedback d-block">{fields.kind}</div>}
+                            {fields.kind && <FieldError>{fields.kind}</FieldError>}
                         </fieldset>
                         {categories && (
                             <div className="mb-3">

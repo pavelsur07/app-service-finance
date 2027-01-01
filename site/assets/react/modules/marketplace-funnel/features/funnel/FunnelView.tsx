@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState, LoadingState } from '@/react/shared/ui/EmptyState';
 import { useRef } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import { formatDecimal } from '@/react/shared/format/amount';
@@ -34,17 +36,11 @@ export function FunnelView(props: FunnelViewProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Маркетплейсы</li>
-                            <li className="breadcrumb-item active" aria-current="page">Воронка продаж</li>
-                        </ol>
-                    </nav>
-                    <h1>Воронка продаж</h1>
-                    <p className="vf-ops-head__lead">Путь покупателя по каждому товару: показы, переходы в карточку, корзины, заказы и выкупы.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Маркетплейсы', 'Воронка продаж']}
+                title="Воронка продаж"
+                lead="Путь покупателя по каждому товару: показы, переходы в карточку, корзины, заказы и выкупы."
+            >
                 <div className="btn-list d-print-none">
                     {report !== null && report.total_rows > 0 && (
                         <a className="btn" href={props.exportHref}>
@@ -53,7 +49,7 @@ export function FunnelView(props: FunnelViewProps): JSX.Element {
                         </a>
                     )}
                 </div>
-            </div>
+            </PageHeader>
 
             <div className="card cashflow-ops vf-ops mb-4" ref={card}>
                 <FunnelFilterBar
@@ -91,16 +87,15 @@ export function FunnelView(props: FunnelViewProps): JSX.Element {
                     </div>
                 )}
 
-                {report === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+                {report === null && props.error === null && <LoadingState />}
 
                 {report !== null && report.total_rows === 0 && !props.loading && (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">{noDays ? 'Данных воронки за период нет' : 'Нет товаров с данными воронки за период'}</div>
-                        <div className="vf-ops-empty__hint">
-                            {noDays ? 'Маркетплейс ещё не отдал эти дни либо кабинет не подключён.' : chips.length > 0 ? 'Измените фильтры или сбросьте их.' : 'Выберите другой период.'}
-                        </div>
+                    <EmptyState
+                        title={noDays ? 'Данных воронки за период нет' : 'Нет товаров с данными воронки за период'}
+                        hint={noDays ? 'Маркетплейс ещё не отдал эти дни либо кабинет не подключён.' : chips.length > 0 ? 'Измените фильтры или сбросьте их.' : 'Выберите другой период.'}
+                    >
                         {chips.length > 0 && <a href={hrefWith(clearAll)} className="btn btn-sm" onClick={navClick(() => change(clearAll))}>Сбросить фильтры</a>}
-                    </div>
+                    </EmptyState>
                 )}
 
                 {report !== null && report.total_rows > 0 && (

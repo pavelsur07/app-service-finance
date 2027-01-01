@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { cardUrl, DEALS_INDEX } from '../common/dealRoutes.api';
 import { FinancialPanel } from './FinancialPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -54,7 +55,7 @@ export function DealCardWidget(page: DealCardPageProps): JSX.Element {
 
     if (card === null) {
         return error === null ? (
-            <div className="vf-ops-empty" role="status">Загрузка…</div>
+            <LoadingState />
         ) : (
             <div className="alert alert-danger d-flex align-items-center justify-content-between gap-2" role="alert">
                 <span>{notFound ? 'Сделка не найдена.' : error}</span>

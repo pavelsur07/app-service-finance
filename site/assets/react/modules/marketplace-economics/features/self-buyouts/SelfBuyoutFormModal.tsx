@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useCallback, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
@@ -103,7 +104,7 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                             />
                         </div>
                     )}
-                    {errors.listing !== undefined && <div className="invalid-feedback d-block">{errors.listing}</div>}
+                    {errors.listing !== undefined && <FieldError>{errors.listing}</FieldError>}
                 </div>
                 <div className="row">
                     <div className="col-sm-6 mb-3">
