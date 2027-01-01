@@ -1,5 +1,7 @@
-import { marginText, registryUrl } from './filters';
-import type { Group } from './filters';
+import { dealHref } from '../common/dealRoutes.api';
+import { registryUrl } from './deals.api';
+import { marginText } from './filters';
+import type { Group } from './deals.types';
 import { Profitability } from './Profitability';
 import type { ProfitReport } from './Profitability';
 import { reviewNotes } from '../deal-card/financial';
@@ -104,7 +106,7 @@ export function FinancialRegistry(): JSX.Element {
                         <table className="table table-vcenter">
                             <thead><tr><th>Клиент и договор</th><th>Договор с НДС, ₽</th><th>Получено всего, ₽</th><th>Долг / аванс, ₽</th><th>Выручка без НДС, ₽</th><th className="d-none d-md-table-cell">НДС реализации, ₽</th><th>Прибыль, ₽</th></tr></thead>
                             <tbody>{data.items.map(row => <tr key={row.id}>
-                                <td><a href={'/deals/' + row.id}>{row.customer ?? 'Без клиента'} · {row.number}</a><div>{row.contract_number}</div><div className="small">Реализовано {row.completion ?? 0}% · Остаток <Amount value={row.unrealized} /></div>{reviewNotes(row).map(note => <div key={note} className="small text-warning text-wrap">{note}</div>)}</td>
+                                <td><a href={dealHref(row.id)}>{row.customer ?? 'Без клиента'} · {row.number}</a><div>{row.contract_number}</div><div className="small">Реализовано {row.completion ?? 0}% · Остаток <Amount value={row.unrealized} /></div>{reviewNotes(row).map(note => <div key={note} className="small text-warning text-wrap">{note}</div>)}</td>
                                 <td><Amount value={row.gross} /></td>
                                 <td><Amount value={row.received} /><div className="text-secondary">{paidLabel(row.received, row.gross, row.unallocated, row.adjustment, row.refund_due)}</div></td>
                                 <td><Amount value={row.debt} /> / <Amount value={row.advance} /></td>

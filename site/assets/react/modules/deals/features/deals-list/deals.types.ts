@@ -1,5 +1,6 @@
 import type { components } from '@/api/schema';
 
+export type Group = components['schemas']['FinancialsRequest']['groupBy'];
 export type DealPage = components['schemas']['DealListResponse'];
 export type DealRow = components['schemas']['DealRowResponse'];
 

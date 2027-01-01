@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import type { Resource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import type { UrlState } from '@/react/shared/lib/useUrlState';
-import { totalPages } from '@/react/shared/ui/pagination';
+import { usePageCorrection } from '@/react/shared/lib/usePageCorrection';
 import { connectionHref, FIRST_PAGE, invoicesUrl, invoiceUrl, readState, statementsUrl, toSearch } from './address';
 import type { DocumentsState, InvoiceRef } from './address';
 import { DocumentsView } from './DocumentsView';
@@ -54,16 +54,12 @@ export function DocumentsWidget(props: DocumentsPageProps): JSX.Element {
     );
 }
 
-function Invoices({ connectionId, url: { state, navigate, hrefFor }, open }: InvoicesProps): JSX.Element {
+function Invoices({ connectionId, url, open }: InvoicesProps): JSX.Element {
+    const { state, navigate, hrefFor } = url;
     const list = useResource<InvoicePage>(invoicesUrl(connectionId, state));
     const { data, loading } = list;
 
-    // Страница за концом списка — на последнюю непустую, без новой записи в истории.
-    useEffect(() => {
-        if (!loading && data !== null && data.items.length === 0 && data.total > 0 && state.page > totalPages(data.total, data.limit)) {
-            navigate({ ...state, page: totalPages(data.total, data.limit) }, true);
-        }
-    }, [data, loading, state, navigate]);
+    usePageCorrection(url, list);
 
     return (
         <InvoicesView

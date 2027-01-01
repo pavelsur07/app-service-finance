@@ -1,5 +1,4 @@
 import { formatDecimal } from '@/react/shared/format/amount';
-import type { components } from '@/api/schema';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import type { Option } from './deals.types';
 
@@ -82,15 +81,6 @@ export function appliedChips(filters: Filters, statuses: readonly Option[], chan
     return chips;
 }
 
-export type Group = components['schemas']['FinancialsRequest']['groupBy'];
-
-export function registryUrl(filters: string, page: number, group: Group, bucket?: string): string {
-    const params = new URLSearchParams(filters);
-    params.set('page', String(page));
-    if (group) params.set('groupBy', group);
-    if (group && bucket) params.set('bucket', bucket);
-    return '/api/deals/financials?' + params.toString();
-}
 
 export function marginText(value: string | null): string {
     return value == null ? '—' : formatDecimal(value, 2) + '%';

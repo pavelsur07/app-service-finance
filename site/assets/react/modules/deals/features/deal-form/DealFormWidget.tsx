@@ -1,3 +1,4 @@
+import { dealHref, saveUrl } from '../common/dealRoutes.api';
 import { useState } from 'react';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import type { DealCard } from '../deal-card/dealCard.types';
@@ -40,7 +41,7 @@ export function DealFormWidget(props: DealFormProps) {
             return;
         }
         const result = await save.submit(
-            card ? '/api/deals/' + card.id + '/edit' : '/api/deals',
+            saveUrl(card?.id),
             card ? patch : { ...patch.header, terms: patch.terms, requestId },
         );
         if (!result) {
@@ -51,7 +52,7 @@ export function DealFormWidget(props: DealFormProps) {
         setBase(updated);
         set(updated);
         if (!card) {
-            save.redirect('/deals/' + result.id);
+            save.redirect(dealHref(result.id));
             return;
         }
         notice(true);

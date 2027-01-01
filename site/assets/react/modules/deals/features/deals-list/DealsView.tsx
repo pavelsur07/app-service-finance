@@ -1,3 +1,4 @@
+import { CHARGE_TYPES, NEW_DEAL, dealHref, editHref } from '../common/dealRoutes.api';
 import '../common/deals.css';
 import { OptionPill } from '../common/OptionPill';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
@@ -18,8 +19,6 @@ import { STATUS_CLASS } from '../common/status';
 import type { DealPage, Option } from './deals.types';
 import { optionLabel, withFilter } from './filters';
 import type { Filters } from './filters';
-
-const NEW_DEAL = '/deals/new';
 
 export interface DealsViewProps {
     canWrite: boolean;
@@ -86,7 +85,7 @@ export function DealsView(props: DealsViewProps): JSX.Element {
                             Создать сделку
                         </a>
                     )}
-                    <a className="btn" href="/deals/charge-types">
+                    <a className="btn" href={CHARGE_TYPES}>
                         Настроить типы расходов
                     </a>
                 </div>
@@ -209,7 +208,7 @@ export function DealsView(props: DealsViewProps): JSX.Element {
                         </thead>
                         <tbody>
                             {items.map((row) => {
-                                const url = '/deals/' + row.id,
+                                const url = dealHref(row.id),
                                     channel = optionLabel(channels, row.channel),
                                     type = optionLabel(props.types, row.type),
                                     neg = Number(row.margin) < 0 ? ' is-neg' : '';
@@ -273,7 +272,7 @@ export function DealsView(props: DealsViewProps): JSX.Element {
                                                                 Открыть карточку
                                                             </a>
                                                             {row.status === 'draft' && (
-                                                                <a className="dropdown-item" href={url + '/edit'}>
+                                                                <a className="dropdown-item" href={editHref(row.id)}>
                                                                     Изменить
                                                                 </a>
                                                             )}

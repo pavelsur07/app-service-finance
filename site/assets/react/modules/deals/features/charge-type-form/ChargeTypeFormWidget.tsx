@@ -1,3 +1,4 @@
+import { CHARGE_TYPES } from '../common/dealRoutes.api';
 import { useState } from 'react';
 import { useSave } from '../common/useSave';
 import type { ChargeType, CostSettings } from '../common/kinds';
@@ -70,7 +71,7 @@ export function ChargeTypeFormWidget({ item, csrfToken, costSettings, canFinance
         const next = { ...state, name: result.name };
         setBase(next);
         set(next);
-        if (!item) save.redirect('/deals/charge-types?created=1');
+        if (!item) save.redirect(CHARGE_TYPES + '?created=1');
         else notice(true);
     }
     return (

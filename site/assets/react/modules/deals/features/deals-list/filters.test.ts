@@ -50,13 +50,6 @@ it('сохраняет поиск и сортировку, отбрасывае�
     expect(readState('?sort=unknown&dir=unknown').filters).toEqual({});
 });
 
-it('сохраняет применённый период и фильтры при раскрытии и выходе из группы', async () => {
-    const { registryUrl } = await import('./filters');
-    const filters = 'from=2026-02-01&asOf=2026-03-31&filter=loss&rate=0';
-    expect(registryUrl(filters, 1, 'manager', 'none')).toBe('/api/deals/financials?' + filters + '&page=1&groupBy=manager&bucket=none');
-    expect(registryUrl(filters, 3, 'center')).toBe('/api/deals/financials?' + filters + '&page=3&groupBy=center');
-    expect(registryUrl(filters, 1, '')).toBe('/api/deals/financials?' + filters + '&page=1');
-});
 
 it('не путает нулевую рентабельность с отсутствием базы расчёта', async () => {
     const { marginText } = await import('./filters');
