@@ -20,6 +20,7 @@ use App\Balance\Facade\BalanceFacade;
 use App\Balance\Message\PostAccrualMessage;
 use App\Balance\Repository\BalanceCategoryRepositoryInterface;
 use App\Balance\Security\BalanceAccess;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Facade\CashFacade;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
@@ -269,6 +270,59 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertNull($this->failure($document));
         self::assertSame('0', $this->balance('ACC_AP_OTHER'));
         self::assertSame('0', $this->balance('ACC_PAYROLL'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('splitPayments')]
+    public function testSplitPaymentIsClosedByMatchingParts(CashDirection $direction, string $first, string $second, string $sign, bool $matches): void
+    {
+        $revision = $this->enable();
+        $document = $this->persistDocument('SPLIT', project: $this->project, operations: [[$this->salary, '600.00']], currency: 'RUB', date: '2024-01-31', paidOn: '2024-01-10', direction: $direction);
+        $payment = $document->getCashTransaction() ?? throw new \LogicException();
+        $this->connection->executeStatement('UPDATE balance_accounts SET allow_negative=true WHERE company_id=?', [$this->id]);
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_ADVANCES_PAID']]);
+        $money = (string) array_key_first($this->cashSettings->choices($this->id)['money']);
+        $posted = $this->connection->transactional(fn (): ?string => $this->ledger->replaceCashPosting($this->id, $this->actor, null, '2024-01-10', 'Оплата', $payment->getId().':1', [
+            ['accountId' => $money, 'direction' => CashDirection::INFLOW === $direction ? 'increase' : 'decrease', 'amount' => '1000.00'],
+            ['accountId' => $this->accounts['ACC_ADVANCES_PAID'], 'direction' => CashDirection::INFLOW === $direction ? 'decrease' : 'increase', 'amount' => $first],
+            ['accountId' => $this->accounts['ACC_PAYROLL'], 'direction' => CashDirection::INFLOW === $direction ? 'increase' : 'decrease', 'amount' => $second],
+        ]));
+        $this->connection->executeStatement('INSERT INTO balance_cash_sources(company_id,source_id,document_id) VALUES (?,?,?) ON CONFLICT(company_id,source_id) DO UPDATE SET document_id=EXCLUDED.document_id,due=NULL', [$this->id, $payment->getId(), $posted]);
+
+        $accounts = self::getContainer()->get(\App\Balance\Infrastructure\Query\LedgerQuery::class)->paymentAccounts($this->id, [(string) $payment->getId()])[(string) $payment->getId()];
+        self::assertEquals([$this->accounts['ACC_ADVANCES_PAID'] => $sign.$first, $this->accounts['ACC_PAYROLL'] => $sign.$second], $accounts);
+        if (CashDirection::OUTFLOW === $direction) {
+            $this->handle($document);
+            $matches ? self::assertNull($this->failure($document)) : self::assertStringContainsString('совпасть с частями оплаты', (string) $this->failure($document));
+            self::assertSame($matches ? '0' : bcmul($first, '100', 0), $this->balance('ACC_ADVANCES_PAID'));
+        }
+    }
+
+    /** @return iterable<string, array{CashDirection, string, string, string, bool}> */
+    public static function splitPayments(): iterable
+    {
+        yield 'часть совпала' => [CashDirection::OUTFLOW, '600.00', '400.00', '-', true];
+        yield 'часть меньше строки' => [CashDirection::OUTFLOW, '500.00', '500.00', '-', false];
+        yield 'поступление' => [CashDirection::INFLOW, '600.00', '400.00', '', true];
+    }
+
+    public function testPresetAsksToAllowNegativeOnThePairedAccount(): void
+    {
+        $rent = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'OVERHEAD_PROD_RENT']);
+        self::assertInstanceOf(PLCategory::class, $rent);
+        $category = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Аренда')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::OUTFLOW);
+        $category->assignGroupCode('OP_OUT_RENT');
+        $this->em->persist($category);
+        $this->em->flush();
+        $c = self::getContainer();
+        $action = new CashPresetAction($c->get(CashPresetCatalog::class), $this->cashSettings, $c->get(CashFacade::class), $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class));
+        $keys = ['category:out:'.$category->getId(), 'accrual:category:'.$rent->getId()];
+        $account = $this->accounts['ACC_ADVANCES_PAID'];
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [$keys[0] => $account]);
+        self::assertSame([$account], array_keys($action->preview($this->id, [$keys[1] => $account])['denied']));
+
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$keys[0] => '', $keys[1] => $account]);
+        self::assertSame([$account], array_keys($action->preview($this->id, [$keys[0] => $account])['denied']));
     }
 
     public function testDocumentChangedDuringTheReportIsNoticed(): void

@@ -318,7 +318,8 @@ final readonly class CashPostingSettings
     public function retryNegative(string $companyId): void
     {
         foreach (['balance_cash_sources', 'balance_accrual_sources'] as $queue) {
-            $this->db->executeStatement("UPDATE $queue SET due=CURRENT_TIMESTAMP WHERE company_id=? AND due IS NULL AND failure LIKE ?", [$companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
+            // Занятую строку правит другая транзакция: её отметит триггер, а ждать её под блокировкой книги нельзя.
+            $this->db->executeStatement("UPDATE $queue SET due=CURRENT_TIMESTAMP WHERE company_id=? AND source_id IN (SELECT source_id FROM $queue WHERE company_id=? AND due IS NULL AND failure LIKE ? FOR UPDATE SKIP LOCKED)", [$companyId, $companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
         }
     }
 

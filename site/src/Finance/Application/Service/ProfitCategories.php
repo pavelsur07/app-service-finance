@@ -14,6 +14,7 @@ use App\Finance\Formula\Parser;
 use App\Finance\Formula\RefNode;
 use App\Finance\Formula\Tokenizer;
 use App\Finance\Formula\UnaryNode;
+use App\Finance\Report\PlFormulaVariables;
 
 /**
  * Какие статьи ввода доходят до чистой прибыли или её распределения и с каким множителем — по формулам
@@ -33,13 +34,21 @@ final class ProfitCategories
     private array $byCode = [];
     /** @var array<string, list<PLCategory>> */
     private array $children = [];
+    /** @var list<string> */
+    private array $inputs = [];
     /** @var array<string, Parts> */
     private array $done = [];
+    /** @var array<string, true> статьи, которые сейчас разбираются */
+    private array $open = [];
+    private bool $cyclic = false;
 
     /** @param list<PLCategory> $tree */
     private function __construct(array $tree)
     {
         foreach ($tree as $category) {
+            if (PLCategoryType::LEAF_INPUT === $category->getType()) {
+                $this->inputs[] = (string) $category->getId();
+            }
             if (null !== $category->getCode()) {
                 $this->byCode[strtoupper($category->getCode())] = $category;
             }
@@ -64,6 +73,11 @@ final class ProfitCategories
         // Распределение, уже учтённое в прибыли компании, второй раз не складывается.
         $parts = $self->category($self->byCode[self::PROFIT]) + (null === $distribution ? [] : $self->category($distribution));
 
+        if ($self->cyclic) {
+            // Отчёт по такому дереву не строится: ни одной статье верить нельзя.
+            return array_fill_keys($self->inputs, false);
+        }
+
         return array_map(
             static fn (?float $factor): bool => null !== $factor && abs($factor - 1) < 1e-9,
             array_filter($parts, static fn (?float $factor): bool => null === $factor || abs($factor) >= 1e-9),
@@ -77,8 +91,12 @@ final class ProfitCategories
         if (isset($this->done[$id])) {
             return $this->done[$id];
         }
-        // Статья, ссылающаяся на себя по кругу, при повторном входе ничего не добавляет.
-        $this->done[$id] = [];
+        if (isset($this->open[$id])) {
+            $this->cyclic = true;
+
+            return [];
+        }
+        $this->open[$id] = true;
         if (PLCategoryType::LEAF_INPUT === $category->getType()) {
             return $this->done[$id] = [$id => 1.0];
         }
@@ -88,6 +106,8 @@ final class ProfitCategories
                 $parts = self::add($parts, self::scale($this->category($child), (float) $child->getWeightInParent()));
             }
 
+            unset($this->open[$id]);
+
             return $this->done[$id] = $parts;
         }
         try {
@@ -96,6 +116,8 @@ final class ProfitCategories
             // Отчёт тоже считает статью с ошибочной формулой нулём и показывает предупреждение.
         }
 
+        unset($this->open[$id]);
+
         return $this->done[$id] = $parts;
     }
 
@@ -103,6 +125,9 @@ final class ProfitCategories
     private function node(Node $node): array
     {
         if ($node instanceof RefNode) {
+            if (PlFormulaVariables::isVariable($node->code)) {
+                return [];
+            }
             $category = $this->byCode[strtoupper($node->code)] ?? null;
 
             return null === $category ? [] : $this->category($category);

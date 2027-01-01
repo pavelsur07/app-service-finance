@@ -83,10 +83,10 @@ class DocumentRepository extends ServiceEntityRepository
             $filter .= ' AND (d.date::date, d.id) > (:afterDate, :afterId)';
             $parameters += ['afterDate' => $afterDate, 'afterId' => $afterId];
         }
-        $page = null === $limit ? '' : ' LIMIT '.max(1, $limit);
+        $limited = null === $limit ? '' : ' LIMIT '.max(1, $limit);
         // LIMIT по документам: у выборки с присоединёнными строками он отсёк бы часть строк последнего документа.
-        $found = $this->getEntityManager()->getConnection()->fetchFirstColumn(
-            "SELECT d.id FROM documents d WHERE d.company_id = :company AND d.deleted_at IS NULL AND d.status = 'ACTIVE' AND d.date >= :start::date AND d.date < :end::date + 1{$filter} ORDER BY d.date::date, d.id{$page}",
+        $found = $this->getEntityManager()->getConnection()->fetchAllKeyValue(
+            "SELECT d.id, d.date::date AS day FROM documents d WHERE d.company_id = :company AND d.deleted_at IS NULL AND d.status = 'ACTIVE' AND d.date >= :start::date AND d.date < :end::date + 1{$filter} ORDER BY d.date::date, d.id{$limited}",
             $parameters,
             null === $ids ? [] : ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING],
         );
@@ -109,14 +109,19 @@ class DocumentRepository extends ServiceEntityRepository
             ->where('d.company = :company')
             ->andWhere('d.id IN (:ids)')
             ->setParameter('company', $companyId)
-            ->setParameter('ids', $found)
+            ->setParameter('ids', array_keys($found))
             ->getQuery()
             ->getResult();
-        $order = array_flip($found);
+        $order = array_flip(array_keys($found));
         usort($documents, static fn (Document $a, Document $b): int => $order[$a->getId()] <=> $order[$b->getId()]);
 
-        $result = $map($documents);
+        // Дату сменили между запросами: курсор порции не должен перескочить. Такой документ отметит очередь.
+        $page = null === $limit ? $documents : array_values(array_filter($documents, static fn (Document $d): bool => $d->getDate()->format('Y-m-d') === $found[$d->getId()]));
+        $result = $map($page);
         foreach ($documents as $document) {
+            if (isset($held[spl_object_id($document)])) {
+                continue;
+            }
             foreach (array_filter([$document, $document->getCashTransaction(), ...$document->getOperations()]) as $entity) {
                 if (!isset($held[spl_object_id($entity)])) {
                     $em->detach($entity);

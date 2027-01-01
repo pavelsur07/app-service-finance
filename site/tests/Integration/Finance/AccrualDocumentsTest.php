@@ -167,6 +167,7 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         yield 'со знаком минус' => ['BELOW_EBITDA_TOTAL - EBITDA', false];
         yield 'ставка налога' => ['EBITDA - EBITDA * TAX_RATE / 100', false];
         yield 'условие' => ['IF(EBITDA > 0, EBITDA, 0)', false];
+        yield 'формула по кругу' => ['EBITDA + NET_PROFIT', false];
         yield 'вес в родителе' => ['EBITDA', false, '0.5000'];
     }
 
@@ -189,6 +190,20 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         self::assertFalse($uow->tryGetById($other->getId(), $other::class));
         self::assertFalse($uow->tryGetById($payment->getId(), $payment::class));
         self::assertCount(1, $uow->getIdentityMap()[\App\Finance\Entity\DocumentOperation::class] ?? []);
+    }
+
+    public function testReadingKeepsLinesOfAHeldDocument(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $id = $this->persistDocument('HELD', project: $this->project, operations: [[$this->category('OVERHEAD_PROD_RENT'), '100.00']], date: '2026-10-01')->getId();
+        $this->em->clear();
+        $held = $this->em->find(\App\Finance\Entity\Document::class, $id);
+        self::assertNotNull($held);
+        $this->company = $this->em->find(Company::class, $this->company->getId()) ?? $this->company;
+        self::assertCount(1, $this->documents());
+        $this->em->flush();
+
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM document_operations WHERE document_id=?', [$id]));
     }
 
     private function tree(BusinessProfile $profile): void

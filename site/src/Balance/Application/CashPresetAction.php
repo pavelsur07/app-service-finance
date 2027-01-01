@@ -59,9 +59,12 @@ final readonly class CashPresetAction
         }
 
         $settlement = $this->catalog->settlementCodes($companyId);
+        // Оплата и начисление проходят по счёту в разные дни: минус нужен и счёту, выбранному вне шаблона.
+        $accrued = array_filter($rules, static fn (string $key): bool => str_starts_with($key, 'accrual:'), \ARRAY_FILTER_USE_KEY);
         $denied = [];
         foreach ($this->query->accounts($companyId) as $row) {
-            if (in_array($row['id'], $changes, true) && !$row['allow_negative'] && in_array($row['code'], $settlement, true)) {
+            if (in_array($row['id'], $changes, true) && !$row['allow_negative']
+                && (in_array($row['code'], $settlement, true) || ('ACC_FIXED_ASSETS' !== $row['code'] && in_array($row['id'], $accrued, true)))) {
                 $denied[$row['id']] = $row['name'];
             }
         }
