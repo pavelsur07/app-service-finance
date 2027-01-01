@@ -12,7 +12,7 @@ import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { Metrics } from '../deal-card/FinancialPanel';
+import { Metrics } from '../deal-card/FinancialAction';
 import { paidLabel } from '../deal-card/financial';
 import type { Summary } from '../deal-card/financial';
 

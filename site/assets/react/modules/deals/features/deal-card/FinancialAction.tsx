@@ -1,0 +1,112 @@
+import { useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { ApiError } from '@/api/client';
+import { creationKey } from '@/react/shared/lib/creationKey';
+import { Amount } from '@/react/shared/ui/Amount';
+import type { Body } from './dealCard.api';
+import { financialBody } from './financial';
+import type { Breakdown, Choice } from './financial';
+import type { FinancialPanelProps as Props } from './FinancialPanel';
+
+export function Money({ value }: { value?: string | null }): JSX.Element {
+    return value == null ? <>—</> : <Amount value={value} currency="₽" />;
+}
+
+export function Metrics({ entries }: { entries: [string, string | null][] }): JSX.Element {
+    return <dl className="row g-3 mb-3">{entries.map(([label, amount]) => (
+        <div className="col-6 col-md-4 col-xl-3 text-break" key={label}>
+            <dt className="text-secondary fw-normal">{label}</dt>
+            <dd className="fs-3 mb-0"><Money value={amount} /></dd>
+        </div>
+    ))}</dl>;
+}
+
+export function Field({ name, label, value, options, optional, date }: {
+    name: string; label: string; value?: string | null; options?: Choice[]; optional?: boolean; date?: boolean;
+}): JSX.Element {
+    return <label className="col-12 col-md-6 col-lg-4">
+        <span className="form-label">{label}</span>
+        {options ? <select className="form-select" name={name} defaultValue={value ?? ''} required={!optional}>
+            <option value="">{optional ? 'Не выбрано' : 'Выберите'}</option>
+            {options.map(o => <option value={o.id} key={o.id}>{o.name}</option>)}
+        </select> : <input className="form-control" type={date ? 'date' : 'text'} name={name} defaultValue={value ?? ''} required={!optional} />}
+    </label>;
+}
+
+export function Action({ path, label, children, extra, save, preview, disabled, serialize = financialBody }: {
+    serialize?: (values: FormData) => Body;
+    disabled?: boolean;
+    preview?: Props['preview'];
+    path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
+}): JSX.Element {
+    const [key] = useState(creationKey);
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [calculation, setCalculation] = useState<Breakdown | null>(null);
+    const sending = useRef(false);
+    const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
+        e.preventDefault();
+        if (sending.current || disabled) return;
+        const body = serialize(new FormData(e.currentTarget));
+        if (path === '/amendments' && !body.changes && !body.remainingAmounts) {
+            setError('Измените условия или стоимость остатка по позиции.');
+            return;
+        }
+        if (path === '/corrections' && !body.lineAmounts) {
+            setError('Укажите изменение стоимости хотя бы одной позиции.');
+            return;
+        }
+        if (path === '/payments' && !body.saleAmounts && !body.advances) {
+            setError('Выберите назначения платежа.');
+            return;
+        }
+        if (path !== '/terms' && path !== '/charges/deduction' && path !== '/costs/unlink') body.requestId = key;
+        sending.current = true;
+        setBusy(true);
+        setError('');
+        try {
+            if (preview && !calculation) {
+                if (!body.quantities && !body.lineAmounts) {
+                    setError('Укажите количество или сумму хотя бы одной позиции.');
+                    return;
+                }
+                const result = await preview({ ...body, ...extra });
+                const [whole, fraction = ''] = String(body.gross).split('.');
+                if (BigInt(result.gross.replace('.', '')) !== BigInt(whole + fraction.padEnd(2, '0'))) {
+                    setError('По позициям получилось ' + result.gross + ' ₽. Сверьте сумму с документом.');
+                    return;
+                }
+                setCalculation(result);
+                return;
+            }
+            if (calculation) {
+                body.confirmedCost = calculation.manual;
+                body.previewVersion = calculation.version;
+            }
+            await save(path, { ...body, ...extra });
+        } catch (reason) {
+            if (reason instanceof ApiError && reason.status === 422) setCalculation(null);
+            setError(reason instanceof ApiError && reason.status !== 0
+                ? Object.values(reason.fields ?? {}).join(' ') || reason.message
+                : 'Нет ответа. Повторите отправку в этой форме или обновите карточку для проверки.');
+        } finally {
+            sending.current = false;
+            setBusy(false);
+        }
+    };
+    return <form onSubmit={submit} onChange={() => setCalculation(null)} className="mt-3">
+        <fieldset disabled={busy} className="row g-3 align-items-end">{children}
+            {calculation && <div className="col-12 bg-light rounded p-3" role="status">
+                <h3>Проверьте суммы акта</h3>
+                <Metrics entries={[['С НДС', calculation.gross], ['Выручка без НДС', calculation.net], ['Себестоимость', calculation.cost], ['Новые расходы ОПиУ', calculation.manual]]} />
+                <div>Проведение подтверждает указанные суммы. Измените поля для повторного расчёта.</div>
+            </div>}
+            <div className="col-12"><button className="btn btn-primary" type="submit" disabled={disabled}>{busy ? 'Обработка…' : preview && !calculation ? 'Рассчитать акт' : label}</button></div>
+        </fieldset>
+        {error && <div role="alert" className="alert alert-danger mt-2">{error}</div>}
+    </form>;
+}
+
+export function Currency(): JSX.Element {
+    return <label className="col-12"><input type="checkbox" className="form-check-input me-2" name="currency" value="RUB" required />Подтверждаю расчёты в рублях</label>;
+}
