@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
@@ -64,7 +65,7 @@ function OwnDate({ min, max, maxHint, onApply }: Pick<DatePillProps, 'max' | 'ma
                 <input id={id} type="date" className="form-control" min={min || undefined} max={max} value={draft} aria-invalid={error !== null} aria-describedby={error === null ? undefined : `${id}-error`} onChange={(e) => { setDraft(e.target.value); setError(null); }} />
                 <button type="submit" className="btn">Показать</button>
             </div>
-            {error !== null && <div id={`${id}-error`} className="invalid-feedback d-block" role="alert">{error}</div>}
+            {error !== null && <FieldError id={`${id}-error`} role="alert">{error}</FieldError>}
         </form>
     );
 }

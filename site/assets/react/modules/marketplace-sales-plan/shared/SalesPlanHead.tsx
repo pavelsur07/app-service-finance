@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import type { ReactNode } from 'react';
 
 export interface SalesPlanHeadProps {
@@ -9,18 +10,12 @@ export interface SalesPlanHeadProps {
 /** Шапка раздела в каркасе «Операций ДДС». */
 export function SalesPlanHead({ lead, children }: SalesPlanHeadProps): JSX.Element {
     return (
-        <div className="vf-ops-head">
-            <div className="vf-ops-head__title">
-                <nav aria-label="Путь">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Маркетплейсы</li>
-                        <li className="breadcrumb-item active" aria-current="page">План-Факт продаж</li>
-                    </ol>
-                </nav>
-                <h1>План-Факт продаж</h1>
-                <p className="vf-ops-head__lead">{lead}</p>
-            </div>
+        <PageHeader
+            breadcrumbs={['Маркетплейсы', 'План-Факт продаж']}
+            title="План-Факт продаж"
+            lead={lead}
+        >
             <div className="btn-list d-print-none">{children}</div>
-        </div>
+        </PageHeader>
     );
 }

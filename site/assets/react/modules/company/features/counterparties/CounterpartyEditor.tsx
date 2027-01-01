@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
@@ -82,7 +83,7 @@ export function CounterpartyEditor({ card, canWrite, csrfToken }: CounterpartyEd
             <div className="mb-3">
                 <label className={cn('form-label', (name === 'name' || name === 'type') && 'required')} htmlFor={fieldId(name)}>{label}</label>
                 {control({ id: fieldId(name), 'aria-invalid': error !== undefined, 'aria-describedby': described || undefined })}
-                {error !== undefined && <div id={`${fieldId(name)}-error`} className="invalid-feedback d-block">{error}</div>}
+                {error !== undefined && <FieldError id={`${fieldId(name)}-error`}>{error}</FieldError>}
                 {hint !== null && <div id={`${fieldId(name)}-hint`} className="form-hint">{hint}</div>}
             </div>
         );

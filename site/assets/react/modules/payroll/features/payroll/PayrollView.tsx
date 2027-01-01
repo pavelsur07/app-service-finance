@@ -1,3 +1,4 @@
+import { EmptyState, EmptyHint } from '@/react/shared/ui/EmptyState';
 import { Amount } from '@/react/shared/ui/Amount';
 import { PayrollTabs } from './PayrollTabs';
 import { Decimal } from './Allocation';
@@ -73,16 +74,15 @@ export function PayrollView({lines, sheet, choices, historical, history, employe
                     <span className="vf-ops-total">Итого <Amount value={add(fixed, bonus)} currency="₽" /></span>
                 </span>
             </div>
-            {lines.length === 0 ? <div className="vf-ops-empty">
-                <div className="vf-ops-empty__title">{historical ? 'В этой версии нет начислений' : 'Ведомость пока пуста'}</div>
+            {lines.length === 0 ? <EmptyState title={historical ? 'В этой версии нет начислений' : 'Ведомость пока пуста'}>
                 {!locked && (remaining.length ? <>
-                    <div className="vf-ops-empty__hint">Фикс и проекты загрузятся из карточек. Премии можно указать вручную.</div>
+                    <EmptyHint>Фикс и проекты загрузятся из карточек. Премии можно указать вручную.</EmptyHint>
                     {fill}
                 </> : <>
-                    <div className="vf-ops-empty__hint">Сначала добавьте сотрудников и укажите их фикс.</div>
+                    <EmptyHint>Сначала добавьте сотрудников и укажите их фикс.</EmptyHint>
                     <a className="btn btn-primary" href={'/payroll?tab=employees&month=' + month}>Перейти к сотрудникам</a>
                 </>)}
-            </div> : <div className={'table-responsive ' + styles.tableArea}>
+            </EmptyState> : <div className={'table-responsive ' + styles.tableArea}>
                 <table className={table} aria-label="Начисления по сотрудникам">
                     <thead className="sticky-top"><tr><th>Сотрудник</th><th>Распределение</th><th className="text-end">Фикс, ₽</th>
                         <th className="text-end">Премия, ₽</th><th className="text-end">Итого, ₽</th>

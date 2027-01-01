@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { Amount } from '@/react/shared/ui/Amount';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { BudgetTabs } from '../../shared/BudgetTabs';
@@ -103,22 +105,11 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Доходы и расходы</li>
-                            <li className="breadcrumb-item active" aria-current="page">
-                                Бюджет ОПиУ
-                            </li>
-                        </ol>
-                    </nav>
-                    <h1>Бюджет ОПиУ</h1>
-                    <p className="vf-ops-head__lead">
-                        Плановые показатели по статьям ОПиУ на год. Утверждённый вариант — основа для сравнения
-                        план–факт.
-                    </p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Доходы и расходы', 'Бюджет ОПиУ']}
+                title="Бюджет ОПиУ"
+                lead="Плановые показатели по статьям ОПиУ на год. Утверждённый вариант — основа для сравнения план–факт."
+            >
                 <div className="budget-head-actions d-print-none">
                     <div className="budget-year" role="group" aria-label="Год бюджета">
                         {yearStep(prev, true)}
@@ -154,15 +145,11 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
                         )}
                     </div>
                 </div>
-            </div>
+            </PageHeader>
             <div className="card vf-card mb-4">
                 <BudgetTabs year={year} active="versions" count={versions.length} />
                 {empty ? (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">На {year} год вариантов нет</div>
-                        <div className="vf-ops-empty__hint">
-                            Создайте вариант и заполните план по статьям ОПиУ на 12 месяцев.
-                        </div>
+                    <EmptyState title={<>На {year} год вариантов нет</>} hint="Создайте вариант и заполните план по статьям ОПиУ на 12 месяцев.">
                         <div className="btn-list justify-content-center">
                             <button
                                 type="button"
@@ -190,7 +177,7 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
                                   ? `За ${year - 1} год нет факта ОПиУ — заполнять нечем.`
                                   : `План каждого месяца = факт ОПиУ того же месяца ${year - 1} года во всех парах «проект × ЦФО».`}
                         </p>
-                    </div>
+                    </EmptyState>
                 ) : (
                     <>
                         <div className="table-responsive position-relative">

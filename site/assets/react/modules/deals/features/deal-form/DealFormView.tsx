@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { dealHref, DEALS_INDEX } from '../common/dealRoutes.api';
 import { useEffect, useRef } from 'react';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
@@ -64,7 +66,7 @@ export function DealFormView({
     const entries = Object.entries(fields);
     const feedback = (key: string) => {
         const text = fields[key] ?? fields['header.' + key] ?? fields['terms.' + key];
-        return text && <div className="invalid-feedback d-block">{text}</div>;
+        return text && <FieldError>{text}</FieldError>;
     };
     function field(
         key: keyof FormState['header'] | Exclude<keyof FormState['terms'], 'version'>,
@@ -129,23 +131,13 @@ export function DealFormView({
     }
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Сделки</li>
-                        <li className="breadcrumb-item">
-                            <a href={DEALS_INDEX}>Реестр сделок</a>
-                        </li>
-                        <li className="breadcrumb-item active">{card?.number ?? 'Новая сделка'}</li>
-                    </ol>
-                    <h1>{card ? 'Изменить сделку' : 'Новая сделка'}</h1>
-                    <p className="vf-ops-head__lead">
-                        {card
-                            ? 'Шапка, условия и прямые расходы сделки. Сумма считается из позиций — их меняют в карточке.'
-                            : 'Номер присвоится при создании. Позиции и расходы добавите в карточке сделки.'}
-                    </p>
-                </div>
-            </div>
+            <PageHeader
+                breadcrumbs={['Сделки', <a href={DEALS_INDEX}>Реестр сделок</a>, card?.number ?? 'Новая сделка']}
+                title={card ? 'Изменить сделку' : 'Новая сделка'}
+                lead={card
+                    ? 'Шапка, условия и прямые расходы сделки. Сумма считается из позиций — их меняют в карточке.'
+                    : 'Номер присвоится при создании. Позиции и расходы добавите в карточке сделки.'}
+            />
             {saved && (
                 <NoticeBar notice={{ text: 'Изменения сохранены', variant: 'success' }} onClose={() => notice(false)} />
             )}

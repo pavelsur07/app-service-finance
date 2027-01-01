@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { CategoryTreeCard, CategoryTreeStatus } from '@/react/shared/category-tree/CategoryTreeCard';
 import type { CategoryTree } from '@/react/shared/category-tree/useCategoryTree';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
@@ -18,17 +19,11 @@ export function CashflowCategoriesView({ canWrite, tree }: CashflowCategoriesVie
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Справочники</li>
-                            <li className="breadcrumb-item active" aria-current="page">Категории ДДС</li>
-                        </ol>
-                    </nav>
-                    <h1>Категории ДДС</h1>
-                    <p className="vf-ops-head__lead">Статьи отчёта о движении денег: по ним распределяются поступления и выплаты.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Справочники', 'Категории ДДС']}
+                title="Категории ДДС"
+                lead="Статьи отчёта о движении денег: по ним распределяются поступления и выплаты."
+            >
                 <div className="btn-list vf-cat-actions">
                     {canWrite && addButton}
                     <DropdownMenu label="Импорт и выгрузка" buttonClassName="btn dropdown-toggle">
@@ -43,7 +38,7 @@ export function CashflowCategoriesView({ canWrite, tree }: CashflowCategoriesVie
                         )}
                     </DropdownMenu>
                 </div>
-            </div>
+            </PageHeader>
 
             <CategoryTreeStatus tree={tree} />
 

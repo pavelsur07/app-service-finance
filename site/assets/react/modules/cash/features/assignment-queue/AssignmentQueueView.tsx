@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState, EmptyHint } from '@/react/shared/ui/EmptyState';
 import type { ReactNode } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import type { AppliedFiltersProps } from '@/react/shared/filters/AppliedFilters';
@@ -63,19 +65,11 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item"><a href={props.registryHref}>Операции ДДС</a></li>
-                            <li className="breadcrumb-item active" aria-current="page">Разнести</li>
-                        </ol>
-                    </nav>
-                    <h1>Разнести операции</h1>
-                    <p className="vf-ops-head__lead">Выберите похожие операции и назначьте им статью. Остатки на счетах не меняются.</p>
-                </div>
-            </div>
+            <PageHeader
+                breadcrumbs={['Деньги', <a href={props.registryHref}>Операции ДДС</a>, 'Разнести']}
+                title="Разнести операции"
+                lead="Выберите похожие операции и назначьте им статью. Остатки на счетах не меняются."
+            />
 
             <NoticeBar notice={props.notice} onClose={props.onNoticeClose} />
             {!props.foreign && props.last !== null && !props.last.undone && canWrite && (
@@ -137,14 +131,13 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                             </div>
                         )}
                         {data !== null && data.total === 0 && !props.loading && (
-                            <div className="vf-ops-empty">
-                                <div className="vf-ops-empty__title">{emptyTitle}</div>
-                                {nothingFound && data.import !== null && data.import.created > 0 && <div className="vf-ops-empty__hint">У старых загрузок связь с операциями не сохранена — найдите их в списке по счёту и дате.</div>}
-                                {counts !== null && counts.unavailable > 0 && <div className="vf-ops-empty__hint">Недоступны для назначения: {counts.unavailable}</div>}
+                            <EmptyState title={emptyTitle}>
+                                {nothingFound && data.import !== null && data.import.created > 0 && <EmptyHint>У старых загрузок связь с операциями не сохранена — найдите их в списке по счёту и дате.</EmptyHint>}
+                                {counts !== null && counts.unavailable > 0 && <EmptyHint>Недоступны для назначения: {counts.unavailable}</EmptyHint>}
                                 {data.summary.open_count === 0
                                     ? <a href={nothingFound ? props.registryHref.split('?')[0] : props.registryHref} className="btn btn-sm">К операциям ДДС</a>
                                     : <a className="btn btn-sm" {...link({ ...state, tab: 'open', page: 1 })}>Показать все без статьи</a>}
-                            </div>
+                            </EmptyState>
                         )}
                         {data !== null && (
                             <div

@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { useResource } from '@/react/shared/lib/useResource';
 import '../common/extra-screens.css';
 
@@ -31,7 +32,7 @@ export function HistoryWidget({ type, id, page, previous, next }: HistoryPagePro
 
     return <div className="text-break">
         <h2 className="card-header">{object.href ? <a href={object.href}>{object.title}</a> : object.title}</h2>
-        {!items.length && <p className="vf-ops-empty">История пуста.</p>}
+        {!items.length && <EmptyState as="p">История пуста.</EmptyState>}
         {items.map(event => <article className="vf-bx-ev" key={event.id}>
             <time>{event.time}</time>
             <div>

@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/react/shared/ui/Modal';
 import { BUDGET_CREATE } from '../../shared/budget-routes';
@@ -103,9 +104,9 @@ export function NewVersionDialog({ data, initial, onClose }: NewVersionDialogPro
                         }}
                     />
                     <div className="budget-field-foot">
-                        <div className="invalid-feedback d-block" id="budget-new-name-error" role="alert">
+                        <FieldError id="budget-new-name-error" role="alert">
                             {nameError}
-                        </div>
+                        </FieldError>
                         <span className="budget-field-foot__count" id="budget-new-name-count">
                             {name.length}/120
                         </span>
@@ -155,9 +156,9 @@ export function NewVersionDialog({ data, initial, onClose }: NewVersionDialogPro
                         </select>
                         <div className="form-hint">Год копии берётся из источника — {data.year}.</div>
                         {sourceError && (
-                            <div className="invalid-feedback d-block" role="alert">
+                            <FieldError role="alert">
                                 {sourceError}
-                            </div>
+                            </FieldError>
                         )}
                     </div>
                 ) : (

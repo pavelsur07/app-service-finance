@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch, ApiError } from '@/api/client';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -60,19 +61,13 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
     const alert = error && <div role="alert" className="alert alert-danger">{error}</div>;
     const posting = confirm === 'post';
     return <>
-        <div className="vf-ops-head">
-            <div className="vf-ops-head__title">
-                <nav aria-label="Путь">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Доходы и расходы</li>
-                        <li className="breadcrumb-item active" aria-current="page">Заработная плата</li>
-                    </ol>
-                </nav>
-                <h1>Заработная плата</h1>
-                <p className="vf-ops-head__lead">{staffTab
-                    ? 'Задайте фикс, статью ОПиУ и доли проектов для заполнения новых ведомостей.'
-                    : 'Заполните ведомость, укажите премии и проверьте расходы по проектам перед начислением в ОПиУ.'}</p>
-            </div>
+        <PageHeader
+            breadcrumbs={['Доходы и расходы', 'Заработная плата']}
+            title="Заработная плата"
+            lead={staffTab
+                ? 'Задайте фикс, статью ОПиУ и доли проектов для заполнения новых ведомостей.'
+                : 'Заполните ведомость, укажите премии и проверьте расходы по проектам перед начислением в ОПиУ.'}
+        >
             {!staffTab && !dirty && !!sheet.summary.operations?.length && <div className="btn-list d-print-none">
                 <a className="btn" href="#payroll-projects"><i className="ti ti-arrow-down me-1" aria-hidden="true" />
                     {sheet.document ? 'К расходам по проектам' : 'К предпросмотру ОПиУ'}
@@ -83,7 +78,7 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
                     <i className="ti ti-plus me-1" aria-hidden="true" />Добавить сотрудника
                 </button>
             </div>}
-        </div>
+        </PageHeader>
         {!editing && !confirm && alert}
         {staffTab ? <div className="card cashflow-ops vf-ops mb-4">
             <PayrollTabs {...props} />

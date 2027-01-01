@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import '@/styles/components/category-tree.css';
 import '@/styles/components/list-bar.css';
 import '@/styles/components/segment-tabs.css';
@@ -66,16 +67,11 @@ export function JournalView(props: JournalViewProps): JSX.Element {
                     {total > journal.perPage && <div className="card-footer"><Pagination page={journal.page} perPage={journal.perPage} total={total} hrefFor={props.pageHref} onPage={props.onPage} /></div>}
                 </>
             ) : filtered ? (
-                <div className="vf-ops-empty">
-                    <div className="vf-ops-empty__title">Документы не найдены</div>
-                    <div className="vf-ops-empty__hint">Измените запрос или фильтры.</div>
+                <EmptyState title="Документы не найдены" hint="Измените запрос или фильтры.">
                     <button type="button" className="btn" onClick={onReset}>Сбросить фильтры</button>
-                </div>
+                </EmptyState>
             ) : (
-                <div className="vf-ops-empty">
-                    <div className="vf-ops-empty__title">{EMPTY[url.status].title}</div>
-                    <div className="vf-ops-empty__hint">{EMPTY[url.status].hint}</div>
-                </div>
+                <EmptyState title={EMPTY[url.status].title} hint={EMPTY[url.status].hint} />
             )}
         </>
     );

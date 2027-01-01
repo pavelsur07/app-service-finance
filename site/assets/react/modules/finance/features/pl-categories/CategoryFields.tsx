@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
@@ -21,7 +22,7 @@ export function Field({ name, label, error, hint, required = false, children }: 
         <>
             <label className={cn('form-label', required && 'required')} htmlFor={fieldId(name)}>{label}</label>
             {children}
-            {error !== undefined && <div id={`${fieldId(name)}-error`} className="invalid-feedback d-block">{error}</div>}
+            {error !== undefined && <FieldError id={`${fieldId(name)}-error`}>{error}</FieldError>}
             {hint !== undefined && <div className="form-hint">{hint}</div>}
         </>
     );

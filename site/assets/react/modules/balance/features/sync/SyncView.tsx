@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { formatShort } from '../common/money';
 import { tabs,type Tab,type State,type Overview,type Retry } from './sync';
@@ -65,7 +66,7 @@ export function SyncView({data:d,state,navigate,retry,busy}:Props):JSX.Element {
         </div>
         {today && state.tab==='issues' && d.cash.items.some(i=>i.status==='error'||i.status==='setup') &&
             <button className="btn" disabled={busy} onClick={()=>retry('all')}>Повторить обработку</button>}</div>
-        {rows.length ? rows.slice((page-1)*50,page*50) : <p className="vf-ops-empty">Нет записей</p>}
+        {rows.length ? rows.slice((page-1)*50,page*50) : <EmptyState as="p">Нет записей</EmptyState>}
         {rows.length>50 && <div className="btn-list m-3">
             <button className="btn" disabled={page===1} onClick={()=>navigate({...state,page:page-1})}>Назад</button>
             <span>{page} из {Math.ceil(rows.length/50)}</span>

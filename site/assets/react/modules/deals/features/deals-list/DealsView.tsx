@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { CHARGE_TYPES, NEW_DEAL, dealHref, editHref } from '../common/dealRoutes.api';
 import '../common/deals.css';
 import { OptionPill } from '../common/OptionPill';
@@ -180,12 +181,12 @@ export function DealsView(props: DealsViewProps): JSX.Element {
                 </div>
             )}
             {data && !total && !props.loading && (
-                <div className="vf-ops-empty">
+                <EmptyState>
                     <h2>Сделки не найдены</h2>
                     <button className="btn" onClick={props.onResetAll}>
                         Сбросить фильтры
                     </button>
-                </div>
+                </EmptyState>
             )}
             {items.length > 0 && (
                 <div

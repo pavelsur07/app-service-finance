@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -65,7 +66,7 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
             {body}
             {extra}
             {labels[name]?.help && <small className="form-hint" id={`${id}-help`}>{labels[name]?.help}</small>}
-            {errors[name] !== undefined && <div className="invalid-feedback d-block" id={`${id}-error`}>{errors[name]}</div>}
+            {errors[name] !== undefined && <FieldError id={`${id}-error`}>{errors[name]}</FieldError>}
         </div>
     );
     const select = (name: string, id: string, value: string, items: readonly { value: string | number; label: string }[], onChange: (value: string) => void, placeholder?: string): JSX.Element => (
@@ -203,7 +204,7 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
                                     </div>
                                 </div>
                                 <p className="text-muted small">Должны совпасть все обязательные условия и хотя бы одна альтернатива, если она задана. Любое совпавшее исключение пропускает операцию.</p>
-                                {errors.conditions !== undefined && <div className="invalid-feedback d-block mb-2" role="alert">{errors.conditions}</div>}
+                                {errors.conditions !== undefined && <FieldError className="mb-2" role="alert">{errors.conditions}</FieldError>}
                                 <ConditionsEditor
                                     form={form}
                                     counterpartyLabels={props.counterpartyLabels}

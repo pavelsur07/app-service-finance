@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
@@ -32,7 +33,7 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
                 {aside}
             </div>
             {control}
-            {errors[name] !== undefined && <div className="invalid-feedback d-block" id={`${fieldId(name)}-error`}>{errors[name]}</div>}
+            {errors[name] !== undefined && <FieldError id={`${fieldId(name)}-error`}>{errors[name]}</FieldError>}
         </div>
     );
     const account = (name: 'sourceAccount' | 'targetAccount'): JSX.Element => field(name, (
