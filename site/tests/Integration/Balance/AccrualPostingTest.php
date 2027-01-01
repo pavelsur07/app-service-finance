@@ -101,6 +101,7 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame(['payroll' => '10000', 'profit' => '-10000'], $this->balances());
         self::assertSame('2024-01-31', $this->connection->fetchOne("SELECT operation_date FROM balance_operations WHERE company_id=? AND request_key LIKE 'accrual:%'", [$this->id]));
         self::assertSame(1, $this->operations());
+        self::assertStringNotContainsString((string) $document->getId(), (string) $this->connection->fetchOne('SELECT reason FROM balance_operations WHERE company_id=? AND request_key LIKE ?', [$this->id, 'accrual:%']));
 
         $line = $document->getOperations()->first();
         self::assertInstanceOf(\App\Finance\Entity\DocumentOperation::class, $line);
@@ -245,6 +246,83 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertNotNull($this->due($income));
         $this->handle($income);
         self::assertSame('4000', $this->balances()['payroll']);
+    }
+
+    public function testAccrualMeetsThePostedPaymentAfterTheRuleChanged(): void
+    {
+        $revision = $this->enable();
+        $document = $this->persistDocument('PREPAID', project: $this->project, operations: [[$this->salary, '1000.00']], currency: 'RUB', date: '2024-02-28', paidOn: '2024-01-10');
+        $payment = $document->getCashTransaction() ?? throw new \LogicException();
+        $source = self::getContainer()->get(CashFacade::class)->balanceSourcesByIds($this->id, '2024-01-01', '2024-12-31', [(string) $payment->getId()])[0];
+        $key = CashPostingSettings::keys($source)[0][0];
+        $money = (string) array_key_first($this->cashSettings->choices($this->id)['money']);
+        $this->connection->executeStatement('UPDATE balance_accounts SET allow_negative=true WHERE company_id=?', [$this->id]);
+        $revision = $this->cashSettings->save($this->id, $this->actor, $revision, [$key => $this->accounts['ACC_AP_OTHER']], null, $source['id']);
+        $revision = $this->cashSettings->save($this->id, $this->actor, $revision, ['money:'.$payment->getMoneyAccount()->getId() => $money]);
+        $this->connection->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=?', [$this->id]);
+        self::getContainer()->get(\App\Balance\Application\ProcessCashPostingAction::class)($this->id, (string) $payment->getId());
+        self::assertSame('-100000', $this->balance('ACC_AP_OTHER'));
+        $this->closeJanuary();
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$key => $this->accounts['ACC_PAYROLL']], null, $source['id']);
+        $this->handle($document);
+
+        self::assertNull($this->failure($document));
+        self::assertSame('0', $this->balance('ACC_AP_OTHER'));
+        self::assertSame('0', $this->balance('ACC_PAYROLL'));
+    }
+
+    public function testDocumentChangedDuringTheReportIsNoticed(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        $db = $this->createStub(\Doctrine\DBAL\Connection::class);
+        $db->method('fetchFirstColumn')->willReturnCallback($this->connection->fetchFirstColumn(...));
+        $changed = false;
+        // Сверка уже прочитала отметки порции, и в этот момент документ правят.
+        $db->method('fetchAllAssociativeIndexed')->willReturnCallback(function (string $sql, array $params = [], array $types = []) use (&$changed, $document): array {
+            $rows = $this->connection->fetchAllAssociativeIndexed($sql, $params, $types);
+            if (!$changed) {
+                $changed = true;
+                $this->connection->update('document_operations', ['amount' => '70.00'], ['document_id' => $document->getId()]);
+            }
+
+            return $rows;
+        });
+        $report = $this->reconciliation($db)->report($this->id, '2024-01-31');
+
+        self::assertTrue($changed);
+        self::assertNotNull($report);
+        self::assertFalse($report['matched']);
+        self::assertSame([(string) $document->getId() => '2024-01-31 · Ожидает обработки'], $report['issues']);
+    }
+
+    public function testRefusedDocumentsDoNotCrowdOutNewOnes(): void
+    {
+        $this->enable();
+        $refused = $this->salary('100.00', '2024-01-10');
+        $fresh = $this->salary('50.00', '2024-01-20');
+        $this->connection->update('balance_accrual_sources', ['due' => null, 'failure' => 'Отказ'], ['company_id' => $this->id, 'source_id' => $refused->getId()]);
+        $this->connection->delete('balance_accrual_sources', ['company_id' => $this->id, 'source_id' => $fresh->getId()]);
+
+        self::assertSame([(string) $fresh->getId(), (string) $refused->getId()], $this->reconciliation()->report($this->id, '2024-01-31')['ready'] ?? null);
+    }
+
+    public function testSuggestedAccrualAccountFollowsTheSavedPaymentRule(): void
+    {
+        $rent = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'OVERHEAD_PROD_RENT']);
+        self::assertInstanceOf(PLCategory::class, $rent);
+        $key = 'accrual:category:'.$rent->getId();
+        $payment = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
+        $payment->setName('Аренда')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::OUTFLOW);
+        $payment->assignGroupCode('OP_OUT_RENT');
+        $this->em->persist($payment);
+        $this->em->flush();
+        $catalog = self::getContainer()->get(CashPresetCatalog::class);
+        self::assertSame($this->accounts['ACC_SERVICES'], $catalog->accruals($this->id)['suggestions'][$key]);
+
+        $this->cashSettings->save($this->id, $this->actor, 0, ['category:out:'.$payment->getId() => $this->accounts['ACC_AP_SUPPLIERS']]);
+        self::assertSame($this->accounts['ACC_AP_SUPPLIERS'], $catalog->accruals($this->id)['suggestions'][$key]);
     }
 
     public function testHistoryIsTransferredByCheckedDigest(): void
@@ -533,11 +611,11 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame([], $this->cashSettings->read($this->id)['rules']);
     }
 
-    private function reconciliation(): AccrualReconciliation
+    private function reconciliation(?\Doctrine\DBAL\Connection $db = null): AccrualReconciliation
     {
         $c = self::getContainer();
 
-        return new AccrualReconciliation($this->connection, $this->access, $this->cashSettings, $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $c->get(FinanceFacade::class), $c->get(\App\Balance\Application\AccrualCalculator::class));
+        return new AccrualReconciliation($db ?? $this->connection, $this->access, $this->cashSettings, $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $c->get(FinanceFacade::class), $c->get(\App\Balance\Application\AccrualCalculator::class));
     }
 
     private function closeJanuary(): void

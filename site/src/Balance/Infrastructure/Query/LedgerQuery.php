@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Balance\Infrastructure\Query;
 
+use App\Balance\Application\CashPostingSettings;
 use App\Balance\Domain\Policy\LedgerAmount;
 use App\Balance\Exception\BalanceLedgerException;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Ramsey\Uuid\Uuid;
 
 final class LedgerQuery
@@ -28,7 +31,7 @@ final class LedgerQuery
         // Не включать изменчивые данные аренды в контрольную сумму предпросмотра ДДС.
         $timing = $withTiming ? "s.due>clock_timestamp() + interval '2 seconds' AS leased,s.due<CURRENT_TIMESTAMP - interval '5 minutes' AS late," : '';
 
-        return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,'.$timing.'s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+        return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,'.$timing.'s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [ParameterType::STRING, ArrayParameterType::STRING]);
     }
 
     /** @return array{document_id: string|null, number: int|string|null, failure: string|null, due: string|null}|null отметка документа ОПиУ; null — он не начислялся */
@@ -38,6 +41,29 @@ final class LedgerQuery
         $row = $this->db->fetchAssociative('SELECT s.document_id,o.number,s.failure,s.due FROM balance_accrual_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id=?', [$companyId, $sourceId]);
 
         return false === $row ? null : $row;
+    }
+
+    /**
+     * Счета расчётов действующих проводок ДДС: без денежных счетов.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, list<string>> id операции ДДС => счета
+     */
+    public function paymentAccounts(string $companyId, array $ids): array
+    {
+        $result = [];
+        foreach ($this->db->fetchAllAssociative(<<<'SQL'
+            SELECT DISTINCT s.source_id,l.account_id FROM balance_cash_sources s
+            JOIN balance_operation_lines l ON l.company_id=s.company_id AND l.operation_id=s.document_id
+            JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id
+            JOIN balance_articles c ON c.company_id=a.company_id AND c.id=a.article_id
+            WHERE s.company_id=? AND s.source_id IN (?) AND c.code NOT IN (?) ORDER BY s.source_id,l.account_id
+            SQL, [$companyId, $ids, CashPostingSettings::MONEY_ARTICLES], [ParameterType::STRING, ArrayParameterType::STRING, ArrayParameterType::STRING]) as $row) {
+            $result[(string) $row['source_id']][] = (string) $row['account_id'];
+        }
+
+        return $result;
     }
 
     /** @return list<string> операции ДДС, которые не провелись и не ждут повтора */

@@ -45,7 +45,7 @@ final readonly class AccrualReconciliation
         hash_update($hash, json_encode([$companyId, $from, $date, $settings['revision'], $closed], \JSON_THROW_ON_ERROR));
         $total = $missing = 0;
         $cost = '0.00';
-        $ready = $issues = [];
+        $ready = $retry = $issues = $counted = [];
         $last = null;
         do {
             $documents = $this->finance->accrualDocuments($companyId, $from, $date, after: $last, limit: self::BATCH);
@@ -75,10 +75,12 @@ final readonly class AccrualReconciliation
                     continue;
                 }
                 ++$missing;
+                $counted[$id] = true;
                 if ($document->date <= $closed || ($state['operation_date'] ?? $document->date) <= $closed) {
                     $issue = 'Период закрыт. Проверьте дату документа ОПиУ.';
-                } elseif (!$lines instanceof BalanceLedgerException && !isset($state['due']) && count($ready) < self::BATCH) {
-                    $ready[] = $id;
+                } elseif (!$lines instanceof BalanceLedgerException && !isset($state['due']) && count(isset($state['failure']) ? $retry : $ready) < self::BATCH) {
+                    // Повторы отказов — в конце порции: иначе они заслонят необработанную историю.
+                    isset($state['failure']) ? $retry[] = $id : $ready[] = $id;
                 }
                 hash_update($hash, json_encode([$id, $document->date, $issue, $lines instanceof BalanceLedgerException ? null : $lines], \JSON_THROW_ON_ERROR));
                 if (count($issues) < 100) {
@@ -87,23 +89,23 @@ final readonly class AccrualReconciliation
             }
         } while (self::BATCH === count($documents));
         // Удалённый или перенесённый документ в выборку ОПиУ не попадёт, а проводка ещё стоит.
-        // Очередь читается последней: удаление, совершённое во время сверки, уже видно здесь.
+        // Очередь читается последней: правка и удаление, совершённые во время сверки, уже видны здесь.
         $cursor = '00000000-0000-0000-0000-000000000000';
         do {
             $pending = $this->pending($companyId, $date, $cursor);
             $active = [] === $pending ? [] : array_column($this->finance->accrualDocuments($companyId, $from, $date, array_keys($pending)), 'id', 'id');
             foreach ($pending as $id => $state) {
                 $cursor = $id;
-                if (isset($active[$id])) {
+                if (isset($counted[$id]) || (!isset($active[$id]) && null === $state['operation_date'])) {
                     continue;
                 }
                 ++$missing;
                 hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
                 if (count($issues) < 100) {
-                    $issues[$id] = $state['operation_date'].' · '.($state['failure'] ?? 'Ожидает обработки');
+                    $issues[$id] = ($state['operation_date'] ?? $date).' · '.($state['failure'] ?? 'Ожидает обработки');
                 }
-                if (null === $state['due'] && $state['operation_date'] > $closed && count($ready) < self::BATCH) {
-                    $ready[] = $id;
+                if (null === $state['due'] && !isset($active[$id]) && $state['operation_date'] > $closed && count($retry) < self::BATCH) {
+                    $retry[] = $id;
                 }
             }
         } while (self::BATCH === count($pending));
@@ -119,7 +121,7 @@ final readonly class AccrualReconciliation
             SQL, [$companyId, AccrualCalculator::PROFIT_ACCOUNT, $from, $date]);
         hash_update($hash, json_encode($manual, \JSON_THROW_ON_ERROR));
 
-        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => $ready, 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($manual), 'digest' => hash_final($hash)];
+        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => array_slice([...$ready, ...$retry], 0, self::BATCH), 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($manual), 'digest' => hash_final($hash)];
     }
 
     /** Ставит в очередь проверенные документы; возвращает их число. */
@@ -158,8 +160,8 @@ final readonly class AccrualReconciliation
     {
         /** @var array<string, array<string, mixed>> $rows */
         $rows = $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
-            JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
-            WHERE s.company_id=? AND s.source_id>? AND o.operation_date<=? AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
+            LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
+            WHERE s.company_id=? AND s.source_id>? AND (o.id IS NULL OR o.operation_date<=?) AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
             ORDER BY s.source_id LIMIT '.self::BATCH, [$companyId, $cursor, $date]);
 
         return $rows;

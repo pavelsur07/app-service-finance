@@ -8,6 +8,7 @@ use App\Balance\Domain\Policy\AccrualPosting;
 use App\Balance\Domain\Policy\CashPostingRules;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Facade\BalanceFacade;
+use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Cash\Facade\CashFacade;
 use App\Finance\Application\DTO\AccrualDocument;
 
@@ -21,7 +22,7 @@ final readonly class AccrualCalculator
 {
     public const string PROFIT_ACCOUNT = 'ACC_RETAINED';
 
-    public function __construct(private CashFacade $cash, private BalanceFacade $balance)
+    public function __construct(private CashFacade $cash, private BalanceFacade $balance, private LedgerQuery $query)
     {
     }
 
@@ -61,7 +62,8 @@ final readonly class AccrualCalculator
     }
 
     /**
-     * Счета расчётов связанных оплат. Оплаты вне книги (до начала учёта, другая валюта) в ответе нет.
+     * Счета расчётов связанных оплат: у проведённой — из её проводки (правило могли сменить позже),
+     * у ещё не проведённой — по правилам. Оплаты вне книги (до начала учёта, другая валюта) в ответе нет.
      *
      * @param list<AccrualDocument> $documents
      * @param array<string, mixed> $book
@@ -77,8 +79,13 @@ final readonly class AccrualCalculator
             return [];
         }
         $result = [];
+        $posted = $this->query->paymentAccounts($companyId, $ids);
         foreach ($this->cash->balanceSourcesByIds($companyId, (string) $book['start_date'], '9999-12-31', $ids) as $source) {
             if (!CashPostingSettings::needsCounter($source, (string) $book['currency'])) {
+                continue;
+            }
+            if (isset($posted[$source['id']])) {
+                $result[$source['id']] = $posted[$source['id']];
                 continue;
             }
             $accounts = [];

@@ -16,7 +16,7 @@ final readonly class CashPreset
     {
     }
 
-    /** @return array{rules:array<string,list<string>>,accruals:array<string,?string>,sources:array<string,string>} */
+    /** @return array{rules:array<string,list<string>>,accruals:array<string,?string>,payments:array<string,list<string>>,sources:array<string,string>} */
     public function read(BusinessProfile $profile): array
     {
         $path = $this->config.'/balance/cash_posting_templates/';
@@ -27,6 +27,6 @@ final readonly class CashPreset
 
         $own = Yaml::parseFile($path.strtolower($profile->value).'.yaml');
 
-        return ['rules' => array_replace($common['rules'], $own['rules']), 'accruals' => array_replace($common['accruals'], $own['accruals']), 'sources' => $own['sources']];
+        return ['rules' => array_replace($common['rules'], $own['rules']), 'accruals' => array_replace($common['accruals'], $own['accruals']), 'payments' => $common['payments'], 'sources' => $own['sources']];
     }
 }

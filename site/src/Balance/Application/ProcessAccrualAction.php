@@ -55,7 +55,7 @@ final readonly class ProcessAccrualAction
                     $fingerprint = null === $document ? null : ProcessCashPostingAction::fingerprint($document->date, $lines);
                     $result = ['due' => $future, 'failure' => null === $future ? null : 'Ожидает даты документа.'];
                     if ($state['fingerprint'] !== $fingerprint) {
-                        $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $document->date ?? $today, sprintf('ОПиУ %s, правила №%d', $sourceId, $settings['revision']), $sourceId.':'.Uuid::uuid7()->toString(), $lines, 'accrual');
+                        $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $document->date ?? $today, sprintf('Документ ОПиУ, правила №%d', $settings['revision']), $sourceId.':'.Uuid::uuid7()->toString(), $lines, 'accrual');
                         $result['fingerprint'] = $fingerprint;
                         $this->settings->retryNegative($companyId);
                     }

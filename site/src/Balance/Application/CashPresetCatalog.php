@@ -88,19 +88,19 @@ final readonly class CashPresetCatalog
         $template = $this->preset->read($this->companies->getBusinessProfile($companyId));
         $counters = array_column($this->settings->choices($companyId)['counter'], 'id', 'code');
         $rules = $this->settings->read($companyId)['rules'];
+        $paid = $this->paymentAccounts($companyId, $template, $counters, $rules);
         $targets = [];
         foreach ($template['sources'] as $source => $code) {
-            $targets['accrual:source:'.$source] = [PLDocumentSource::from($source)->getDisplayName(), $code];
+            $targets['accrual:source:'.$source] = [PLDocumentSource::from($source)->getDisplayName(), $counters[$code] ?? null];
         }
         foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
             $code = $template['accruals'][$category->code ?? ''] ?? null;
             if (null !== $code && PLCategoryType::LEAF_INPUT === $category->type) {
-                $targets['accrual:category:'.$category->id] = [$category->name, $code];
+                $targets['accrual:category:'.$category->id] = [$category->name, array_key_exists($category->code ?? '', $paid) ? $paid[$category->code ?? ''] : ($counters[$code] ?? null)];
             }
         }
         $rows = $suggestions = [];
-        foreach ($targets as $key => [$name, $code]) {
-            $account = $counters[$code] ?? null;
+        foreach ($targets as $key => [$name, $account]) {
             $rows[$key] = ['name' => $name, 'options' => null === $account ? [] : [$account], 'hint' => false, 'create' => false];
             if (null !== $account && !isset($rules[$key])) {
                 $suggestions[$key] = $account;
@@ -108,6 +108,29 @@ final readonly class CashPresetCatalog
         }
 
         return compact('rows', 'suggestions');
+    }
+
+    /**
+     * Счета, которые компания уже выбрала оплатам статей ОПиУ: начисление обязано попасть туда же.
+     *
+     * @param array{payments:array<string,list<string>>} $template
+     * @param array<string,string> $counters
+     * @param array<string,string> $rules
+     *
+     * @return array<string,?string> код статьи ОПиУ => счёт; null — счёт оплаты недоступен, выбирают вручную
+     */
+    private function paymentAccounts(string $companyId, array $template, array $counters, array $rules): array
+    {
+        $result = [];
+        foreach ($this->cash->postingCategories($companyId) as $category) {
+            $payment = $category['code'] ?? '';
+            $account = $rules['category:'.(str_contains($payment, '_IN_') ? 'in:' : 'out:').$category['id']] ?? null;
+            if (null !== $account) {
+                $result += array_fill_keys($template['payments'][$payment] ?? [], in_array($account, $counters, true) ? $account : null);
+            }
+        }
+
+        return $result;
     }
 
     /**
