@@ -59,7 +59,14 @@ function SyncScreen({url,state,navigate,csrfToken}:Props): JSX.Element {
     if (!data) return <p role="status">Загрузка…</p>;
     if (!data.initialized) return <NotStarted canManage/>;
     return <>
-        <div className="vf-bx-h"><label>На дату <input className="form-control" type="date" value={data.date} onChange={e=>navigate({...state,date:e.target.value,page:1})}/></label>
+        <div className="vf-bx-h"><form className="d-flex gap-2 align-items-end" onSubmit={event=>{
+                event.preventDefault();
+                const date = String(new FormData(event.currentTarget).get('date'));
+                navigate({...state,date,page:1});
+            }}>
+                <label>На дату <input className="form-control" type="date" name="date" required defaultValue={data.date}/></label>
+                <button className="btn" type="submit">Показать</button>
+            </form>
             <span>Проверено в {data.checked}</span><button className="btn" onClick={()=>refresh(n=>n+1)}>Обновить</button>
         </div>
         {warning && <p role="alert">{warning}</p>}

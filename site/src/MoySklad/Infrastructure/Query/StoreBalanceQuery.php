@@ -124,6 +124,14 @@ final readonly class StoreBalanceQuery
             JOIN moysklad_connections c ON c.company_id=r.company_id AND c.id=r.connection_id
             WHERE r.company_id=? ORDER BY r.created_at DESC,r.snapshot_id DESC LIMIT 20', [$companyId]);
 
-        return array_map(static fn (array $row): array => ['created_at' => $row['created_at'], 'name' => $row['name'], 'date' => $row['date'], 'result' => \App\MoySklad\Enum\StoreBalanceStatus::from($row['status'])->label(), 'attempts' => (int) $row['attempts']], $rows);
+        $utc = new \DateTimeZone('UTC');
+        $moscow = new \DateTimeZone('Europe/Moscow');
+
+        return array_map(static fn (array $row): array => [
+            'created_at' => (new \DateTimeImmutable($row['created_at'], $utc))->setTimezone($moscow)->format('Y-m-d H:i:s.v'),
+            'name' => $row['name'], 'date' => $row['date'],
+            'result' => \App\MoySklad\Enum\StoreBalanceStatus::from($row['status'])->label(),
+            'attempts' => (int) $row['attempts'],
+        ], $rows);
     }
 }

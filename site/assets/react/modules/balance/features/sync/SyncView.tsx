@@ -1,3 +1,4 @@
+import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { formatShort } from '../common/money';
 import { tabs,type Tab,type State,type Overview,type Retry } from './sync';
 
@@ -13,6 +14,7 @@ export function SyncView({data:d,state,navigate,retry,busy}:Props):JSX.Element {
         for (const [i,event] of d.history.entries()) {
             rows.push(<div className="vf-bx-li" key={event.date+i}>
                 <div><b>{event.name ?? 'ДДС'}</b> · {event.created_at.slice(0,16)} · {event.result}
+                    {event.name && <span> · за {formatDateRu(event.date)}</span>}
                     {event.attempts!==undefined && <span> · Попыток {event.attempts}</span>}
                 </div>
                 {event.source && <a href={'/balance/cash?source='+event.source}>

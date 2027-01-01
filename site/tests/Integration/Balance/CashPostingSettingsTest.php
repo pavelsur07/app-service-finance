@@ -74,6 +74,18 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $connection = \App\Tests\Builders\MoySklad\MoySkladConnectionBuilder::aConnection()->withCompanyId($this->id)->build();
         $this->em->persist($connection);
         $this->em->flush();
+        $snapshot = \App\Tests\Builders\MoySklad\MoySkladStockSnapshotBuilder::aSnapshot()->withTenant($this->id, $connection->getId())->build();
+        $this->em->persist($snapshot);
+        $this->em->flush();
+        $this->connection->insert('moysklad_store_balance_runs', [
+            'company_id' => $this->id, 'connection_id' => $connection->getId(), 'snapshot_id' => $snapshot->getId(),
+            'valuation_date' => '2026-09-21', 'status' => 'valued', 'attempts' => 1, 'created_at' => '2026-09-21 22:30:00.123',
+        ]);
+        $this->connection->insert('balance_audit_events', [
+            'id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'company_id' => $this->id, 'object_type' => 'cash_sync',
+            'object_id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'action' => 'processed', 'changes' => '{"result":"Проведено"}',
+            'created_at' => '2026-09-22 00:30:00',
+        ]);
         $container = self::getContainer();
         $active = $this->createStub(ActiveCompanyService::class);
         $active->method('getActiveCompany')->willReturn($this->company);
@@ -90,6 +102,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         self::assertSame($canRead, $result['readStores']);
         self::assertFalse($result['writeStores']);
         self::assertSame($canRead ? [$connection->getId()] : [], array_column($result['stores'], 'connection'));
+        self::assertSame($canRead ? ['2026-09-22 01:30:00.123', '2026-09-22 00:30:00'] : ['2026-09-22 00:30:00'], array_column($result['history'], 'created_at'));
         $retry = new \App\Balance\Controller\Api\Sync\RetrySyncController($active, $this->rights, $sync, $security, $stores, $this->connection);
         $this->expectException(AccessDeniedException::class);
         $retry(new \Symfony\Component\HttpFoundation\Request([], ['kind' => 'store', 'id' => \Ramsey\Uuid\Uuid::uuid7()->toString()]));
