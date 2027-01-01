@@ -14,7 +14,9 @@ export function ArticleModal({items,editor,csrfToken}:Props):JSX.Element {
     const [name,setName]=useState(editor.name ?? '');
     const [code,setCode]=useState(editor.code ?? '');
     const [isVisible,show]=useState(editor.is_visible);
-    const {save,busy,error}=useBalanceSave(csrfToken);
+    const {save,busy,error,fields}=useBalanceSave(csrfToken);
+    const [submittedCode, rememberCode] = useState('');
+    const codeError = code === submittedCode ? fields.code : undefined;
     const current=items.find(a=>a.id===editor.id);
     const group=items.find(a=>a.id===parentId);
     const type=group?.type ?? side;
@@ -33,9 +35,9 @@ export function ArticleModal({items,editor,csrfToken}:Props):JSX.Element {
         <button className="btn" disabled={busy} onClick={cancel}>Отмена</button>
         {remove ? editor.removal==='delete'?<button className="btn btn-danger" disabled={busy} onClick={()=>void save(url+'/delete',{},back)}>Удалить</button>
             : editor.removal==='archive' && archive
-            : current?.archived ? archive : <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={()=>void save(url,{parentId,type,kind,name,code,isVisible},back)}>Сохранить</button>}
+            : current?.archived ? archive : <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={()=>{rememberCode(code);void save(url,{parentId,type,kind,name,code,isVisible},back);}}>Сохранить</button>}
     </>}>
-        {error && <div role="alert" className="alert alert-warning">{error}</div>}
+        {error && !fields.code && <div role="alert" className="alert alert-warning">{error}</div>}
         {remove ? <p>{editor.removal==='blocked'?'Сначала перенесите действующие счета и вложенные статьи или уберите их в архив.'
             :editor.removal==='archive'?'В статье есть архивные записи или она использовалась в документах. Её можно убрать в архив.'
                 :'Статья «'+name+'» будет удалена.'}</p> :
@@ -55,7 +57,10 @@ export function ArticleModal({items,editor,csrfToken}:Props):JSX.Element {
                 <div className="vf-bx-seg btn-group mb-3">{(['article','group'] as const).map(value=>
                     <button className={kind===value?'btn btn-primary':'btn'} aria-pressed={kind===value} key={value} disabled={locked.classification} onClick={()=>setKind(value)}>{value==='article'?'Статья со счетами':'Группа статей'}</button>)}</div>
                 {locked.classification && <p className="text-muted">{editor.posted?'В статье есть проведённые документы.':'Статья не пуста или в архиве.'}</p>}
-                <label className="form-label">Код (необязательно)<input className="form-control" value={code} maxLength={64} onChange={e=>setCode(e.target.value)}/></label>
+                <label className="form-label">Код (необязательно)<input className="form-control" value={code} maxLength={64}
+                    aria-invalid={!!codeError} aria-describedby={codeError ? 'article-code-error' : undefined}
+                    onChange={e=>setCode(e.target.value)}/></label>
+                {codeError && <p id="article-code-error" className="text-danger" role="alert">{codeError}</p>}
                 <label className="form-check"><input className="form-check-input" type="checkbox" checked={isVisible} onChange={e=>show(e.target.checked)}/>Показывать в балансе</label>
             </fieldset>}
         {current && <a href={'/balance/history/article/'+current.id}>История</a>}

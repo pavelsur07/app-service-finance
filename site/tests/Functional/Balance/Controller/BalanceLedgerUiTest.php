@@ -533,6 +533,24 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertNotEmpty($data['items']);
     }
 
+    public function testDeletedDraftRetainsOriginalCurrencyWhenBookIsReconfigured(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset, $passive] = $this->accounts($companyId);
+        $draft = $this->saveDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '1.00'], [$passive, 'increase', '1.00']]);
+        $headers = $this->screenHeaders($client, 'setup');
+        $client->jsonRequest('DELETE', '/api/balance/documents/'.$draft['id'].'?version=1', [], $headers);
+        self::assertResponseStatusCodeSame(204);
+        $client->jsonRequest('POST', '/api/balance/setup', ['currency' => 'JPY', 'startDate' => '2026-08-01'], $headers);
+        self::assertResponseIsSuccessful();
+        $history = $this->api($client, '/api/balance/history/operation/'.$draft['id']);
+        self::assertNull($history['object']['href']);
+        self::assertContains('+1,00 ₽', array_column($history['items'][1]['changes'], 'after'));
+        self::assertNotContains('Статья', array_column($history['items'][0]['changes'], 'after'));
+    }
+
     public function testDraftDeletionKeepsCsrfAndVersion(): void
     {
         $client = static::createClient();

@@ -66,6 +66,32 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testSyncHidesStoresWithoutMarketplaceReadAndRequiresWriteForRetry(bool $canRead): void
+    {
+        $this->openBook();
+        $container = self::getContainer();
+        $active = $this->createStub(ActiveCompanyService::class);
+        $active->method('getActiveCompany')->willReturn($this->company);
+        $sync = $container->get(\App\Balance\Application\BalanceSync::class);
+        $stores = $container->get(\App\MoySklad\Facade\MoySkladFacade::class);
+        $security = $this->createStub(Security::class);
+        $security->method('isGranted')->willReturnCallback(static fn (string $attribute): bool => match ($attribute) {
+            \App\Company\Security\ModuleAccess::FINANCE_WRITE => true,
+            \App\Company\Security\ModuleAccess::MARKETPLACE_READ => $canRead,
+            default => false,
+        });
+        $read = new \App\Balance\Controller\Api\Sync\ReadSyncController($active, $this->rights, $sync, $security, $stores, $container->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $container->get(\App\Balance\Application\SyncOverview::class), $this->cash);
+        $result = json_decode((string) $read(new \Symfony\Component\HttpFoundation\Request())->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($canRead, $result['readStores']);
+        self::assertFalse($result['writeStores']);
+        self::assertSame([], $result['stores']);
+        $retry = new \App\Balance\Controller\Api\Sync\RetrySyncController($active, $this->rights, $sync, $security, $stores, $this->connection);
+        $this->expectException(AccessDeniedException::class);
+        $retry(new \Symfony\Component\HttpFoundation\Request([], ['kind' => 'store', 'id' => \Ramsey\Uuid\Uuid::uuid7()->toString()]));
+    }
+
     public function testPresetUsesCodesBeforeNamesAndDoesNotTouchManualRules(): void
     {
         $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);

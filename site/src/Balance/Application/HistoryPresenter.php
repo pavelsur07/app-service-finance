@@ -49,6 +49,7 @@ final readonly class HistoryPresenter
         $after = match ($action) {
             'create','update','system_seed' => $data['after'] ?? [],
             'closed','reopened' => $data + ($data['checks'] ?? []),
+            'delete_draft' => array_intersect_key($data, ['operation_date' => true, 'reason' => true]),
             'cash_settings','sort' => [],
             default => $data,
         };

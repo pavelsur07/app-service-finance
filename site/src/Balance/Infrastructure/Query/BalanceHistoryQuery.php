@@ -73,6 +73,16 @@ final readonly class BalanceHistoryQuery
         $authors = $this->companies->userEmails(array_values(array_filter(array_column($rows, 'author_id'))));
         $members = array_column($this->companies->listMembers($companyId), 'label', 'id');
         $currency = $this->ledger->book($companyId)['currency'] ?? 'RUB';
+        // После удаления последнего черновика валюту книги можно сменить.
+        if ('operation' === $type && null === $subject['href'] && $rows) {
+            $original = $this->db->fetchOne(<<<'SQL'
+                SELECT changes->>'currency' FROM balance_audit_events
+                WHERE company_id=? AND object_type='book' AND action='configure'
+                  AND (created_at,id)<=(?,?)
+                ORDER BY created_at DESC,id DESC LIMIT 1
+                SQL, [$companyId, $rows[0]['created_at'], $rows[0]['id']]);
+            $currency = $original ?: $currency;
+        }
         $items = [];
         foreach ($rows as $event) {
             $author = $event['author_id'];
