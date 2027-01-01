@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
@@ -170,13 +171,13 @@ export function DocumentEditor({ props }: { props: DocumentPageProps }): JSX.Ele
                                 <label className="form-label" htmlFor="document-date">Учётная дата<span className="vf-docform-req" aria-hidden="true">*</span></label>
                                 <input id="document-date" type="date" className={cn('form-control', dateError !== null && 'is-invalid')} aria-invalid={dateError !== null} aria-describedby="document-date-hint" min={book.startDate} max={props.today} value={form.date} disabled={opening || target !== null} onChange={(event) => patch({ date: event.target.value })} />
                                 {dateError !== null
-                                    ? <div id="document-date-hint" className="invalid-feedback d-block">{dateError}</div>
+                                    ? <FieldError id="document-date-hint">{dateError}</FieldError>
                                     : <div id="document-date-hint" className="form-hint">{opening ? 'Равна дате начала учёта — задаётся в настройке.' : target !== null ? 'Дата задана в расчёте остатка.' : 'С этой даты изменятся остатки.'}</div>}
                             </div>
                             <div className="vf-docform-fields__wide">
                                 <label className="form-label" htmlFor="document-reason">Основание<span className="vf-docform-req" aria-hidden="true">*</span></label>
                                 <textarea id="document-reason" rows={2} className={cn('form-control', errors.reason !== null && 'is-invalid')} aria-invalid={errors.reason !== null} aria-describedby={errors.reason === null ? undefined : 'document-reason-error'} placeholder="Например: поступление товара, накладная № 318" value={form.reason} onChange={(event) => patch({ reason: event.target.value })} />
-                                {errors.reason !== null && <div id="document-reason-error" className="invalid-feedback d-block">{errors.reason}</div>}
+                                {errors.reason !== null && <FieldError id="document-reason-error">{errors.reason}</FieldError>}
                             </div>
                         </div>
                     </section>

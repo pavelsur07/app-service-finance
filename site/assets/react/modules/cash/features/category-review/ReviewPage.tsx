@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { creationKey } from '@/react/shared/lib/creationKey';
@@ -150,7 +151,7 @@ function Empty({ view, canWrite }: { view: Review; canWrite: boolean }): JSX.Ele
             ? ['Всё решено', canWrite ? 'Осталось нажать «Закрыть проверку».' : 'Проверку ещё не закрыли.']
             : ['Проверять нечего', 'За месяц нет операций для проверки.'];
 
-    return <div className="vf-ops-empty vf-review-empty"><div className="vf-ops-empty__title">{title}</div><div className="vf-ops-empty__hint">{hint}</div></div>;
+    return <EmptyState className="vf-review-empty" title={title} hint={hint} />;
 }
 
 function Howto(): JSX.Element {

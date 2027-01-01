@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -59,7 +60,7 @@ export function PlanPanel({ listingId, url, canWrite, channelLabels, actions, on
                             {!notFound && <button type="button" className="btn btn-sm" onClick={reload}>Повторить</button>}
                         </div>
                     )}
-                    {data === null && error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+                    {data === null && error === null && <LoadingState />}
                     {data !== null && (canWrite ? (
                         <PanelForm listingId={listingId} data={data} channelLabels={channelLabels} actions={actions} busy={busy} setBusy={setBusy} onRefresh={onRefresh} onClose={onClose} />
                     ) : (

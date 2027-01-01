@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import type { ReactNode } from 'react';
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
@@ -19,20 +20,13 @@ export interface PageShellProps {
 export function PageShell({ tab, title, lead, actions, notice = null, onNoticeClose = () => undefined, children }: PageShellProps): JSX.Element {
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item"><a href={ROUTES.index}>Операции ДДС</a></li>
-                            <li className="breadcrumb-item active" aria-current="page">{title}</li>
-                        </ol>
-                    </nav>
-                    <h1>{title}</h1>
-                    <p className="vf-ops-head__lead">{lead}</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Деньги', <a href={ROUTES.index}>Операции ДДС</a>, title]}
+                title={title}
+                lead={lead}
+            >
                 {actions !== undefined && <div className="btn-list d-print-none">{actions}</div>}
-            </div>
+            </PageHeader>
             <NoticeBar notice={notice} onClose={onNoticeClose} />
             <div className="card cashflow-ops vf-ops mb-4">
                 <OperationsTabs active={tab} />

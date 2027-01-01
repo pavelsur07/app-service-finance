@@ -5,10 +5,11 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.495 | 2027-01-01 | Balance — `/api/balance/accruals*`, правила `accrual:*` в `PUT /api/balance/cash/rules`, `negative` и необязательный `allowNegative` в шаблоне. Cash — необязательный `expenseMonth` в `create-from`. Finance — `FinanceFacade::accrualCategories()`. |
-| 2.494 | 2027-01-01 | Balance — шаблон счетов версии 5 (`ACC_SERVICES`, `ACC_INTEREST`, `ACC_OWNER`, `ACC_DEPOSITS`) и версия 2 правил: счёт оплаты ДДС и начисления ОПиУ одной статьи общий. |
-| 2.493 | 2027-01-01 | Balance — очередь `balance_accrual_sources`, `PostAccrualMessage` и автоматические проводки документов ОПиУ, сверка начислений при закрытии месяца. |
-| 2.492 | 2027-01-01 | Finance — `FinanceFacade::accrualDocuments()`: документы ОПиУ как начисления. Balance — расчёт проводки начисления без записи в журнал. |
+| 2.496 | 2027-01-01 | Balance — `/api/balance/accruals*`, правила `accrual:*` в `PUT /api/balance/cash/rules`, `negative` и необязательный `allowNegative` в шаблоне. Cash — необязательный `expenseMonth` в `create-from`. Finance — `FinanceFacade::accrualCategories()`. |
+| 2.495 | 2027-01-01 | Balance — шаблон счетов версии 5 (`ACC_SERVICES`, `ACC_INTEREST`, `ACC_OWNER`, `ACC_DEPOSITS`) и версия 2 правил: счёт оплаты ДДС и начисления ОПиУ одной статьи общий. |
+| 2.494 | 2027-01-01 | Balance — очередь `balance_accrual_sources`, `PostAccrualMessage` и автоматические проводки документов ОПиУ, сверка начислений при закрытии месяца. |
+| 2.493 | 2027-01-01 | Finance — `FinanceFacade::accrualDocuments()`: документы ОПиУ как начисления. Balance — расчёт проводки начисления без записи в журнал. |
+| 2.492 | 2027-01-01 | Frontend — общие шапки, пустые состояния, загрузка, ошибки полей и правила ESLint для модулей site. |
 | 2.491 | 2027-01-01 | Frontend — общий запуск островов, адреса сделок и коррекция пагинации по актуальному ответу. HTTP-контракты прежние. |
 | 2.490 | 2027-01-01 | Balance — периоды, целевой остаток, права, начало учёта, синхронизация, статья и история на React. Общие проверки закрытия, атомарное проведение корректировки и пакет прав. |
 | 2.489 | 2027-01-01 | Frontend — ADR: клиентские экраны переводятся с Twig на React в `site/`, `apps/account` — позже. Контракты не менялись. |

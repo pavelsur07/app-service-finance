@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -78,16 +79,10 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const add = () => open({ kind: 'form', preset: { date: cols[0].from > props.today ? cols[0].from : props.today } });
     return (
         <div className="vf-cal">
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item active">Платёжный календарь</li>
-                        </ol>
-                    </nav>
-                    <h1>Платёжный календарь</h1>
-                </div>
+            <PageHeader
+                breadcrumbs={['Деньги', 'Платёжный календарь']}
+                title="Платёжный календарь"
+            >
                 <div className="btn-list">
                     <select
                         className="form-select w-auto"
@@ -149,7 +144,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                         </button>
                     )}
                 </div>
-            </div>
+            </PageHeader>
             {reconcile && props.canWrite && (
                 <Reconciliation
                     initial={{ from: cols[0].from, to: cols[cols.length - 1].to }}

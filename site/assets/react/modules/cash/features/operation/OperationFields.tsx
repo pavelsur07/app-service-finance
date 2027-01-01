@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
 import { CategoryField, CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
@@ -44,7 +45,7 @@ export function OperationFields({ card, options, state, errors, disabled, counte
         return { id: fieldId(name), 'aria-invalid': errors[name] === undefined ? undefined : true, 'aria-describedby': described === '' ? undefined : described };
     };
     const input = (name: FieldName, base = 'form-control'): string => cn(base, 'dds-op__input', errors[name] !== undefined && 'is-invalid');
-    const error = (name: FieldName): ReactNode => errors[name] !== undefined && <div className="invalid-feedback d-block" id={`${fieldId(name)}-error`}>{errors[name]}</div>;
+    const error = (name: FieldName): ReactNode => errors[name] !== undefined && <FieldError id={`${fieldId(name)}-error`}>{errors[name]}</FieldError>;
     const field = (name: FieldName, control: ReactNode, { wide = false, required = false, aside = null }: { wide?: boolean; required?: boolean; aside?: ReactNode } = {}): JSX.Element => {
         const label = <label className={cn('form-label dds-op__label', required && 'required')} htmlFor={fieldId(name)}>{FIELD_LABELS[name]}</label>;
 

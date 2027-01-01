@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
@@ -159,9 +160,9 @@ export function BudgetVersionHeader({
                                 <div className="budget-title__help" id="budget-rename-help">
                                     Enter — сохранить, Esc — отмена
                                 </div>
-                                <div className="invalid-feedback d-block" role="alert" id="budget-rename-error">
+                                <FieldError role="alert" id="budget-rename-error">
                                     {error}
-                                </div>
+                                </FieldError>
                             </form>
                         )}
                         <StatusBadge version={version} />

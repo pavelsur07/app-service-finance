@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { operationsHref, settingsHref } from './address';
 import type { Statement, StatementAccount, StatementPage } from './documents.types';
 import { LoadState, Money, periodText } from './parts';
@@ -18,11 +19,9 @@ export function StatementsView({ connectionId, data, loading, error, onRetry }: 
         <>
             <LoadState loading={loading} empty={data === null} error={error} onRetry={onRetry} />
             {data !== null && items.length === 0 && (
-                <div className="vf-ops-empty">
-                    <div className="vf-ops-empty__title">Выписок пока нет</div>
-                    <div className="vf-ops-empty__hint">Проверьте привязки счетов в настройках и запустите выгрузку в 1С.</div>
+                <EmptyState title="Выписок пока нет" hint="Проверьте привязки счетов в настройках и запустите выгрузку в 1С.">
                     <a href={settingsHref(connectionId)} className="btn btn-sm">Открыть настройки</a>
-                </div>
+                </EmptyState>
             )}
             {items.length > 0 && (
                 <p className="px-3 text-secondary">Остатки на начало и конец периода при загрузке. Разница — остаток в 1С за вычетом остатка в ДДС.</p>

@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import '@/styles/components/category-tree.css';
 import '@/styles/components/list-bar.css';
 import '@/styles/components/segment-tabs.css';
@@ -73,11 +74,9 @@ export function CardView({ kind, card, url, onPeriod, onView, onFilters, onReset
                     </dl>
                     <ClippedStart from={card.from} effectiveFrom={card.effectiveFrom ?? card.from} text="остаток на начало показан" />
                     {view === 'accounts' ? <CardAccounts card={card} /> : moves === 0 ? (
-                        <div className="vf-ops-empty">
-                            <div className="vf-ops-empty__title">За период движений нет</div>
-                            <div className="vf-ops-empty__hint">Остаток не менялся.</div>
+                        <EmptyState title="За период движений нет" hint="Остаток не менялся.">
                             {(card.from !== year.from || card.to !== year.to) && <button type="button" className="btn" onClick={() => onPeriod(year)}>Показать с начала года</button>}
-                        </div>
+                        </EmptyState>
                     ) : (
                         <>
                             <div className="vf-cd-bar">
@@ -93,11 +92,9 @@ export function CardView({ kind, card, url, onPeriod, onView, onFilters, onReset
                                 <span className="vf-cat-total" role="status">{filtered ? `Найдено: ${movesText} на ${money(formatChange(BigInt(card.found), digits))}` : movesText}</span>
                             </div>
                             {total === 0 ? (
-                                <div className="vf-ops-empty">
-                                    <div className="vf-ops-empty__title">Движения не найдены</div>
-                                    <div className="vf-ops-empty__hint">Измените запрос или фильтр.</div>
+                                <EmptyState title="Движения не найдены" hint="Измените запрос или фильтр.">
                                     <button type="button" className="btn" onClick={onReset}>Сбросить</button>
-                                </div>
+                                </EmptyState>
                             ) : (
                                 <>
                                     <CardTable card={card} withAccount={article} withOpening={!filtered && card.page === totalPages(total, card.perPage)} />

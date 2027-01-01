@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { Pagination } from '@/react/shared/ui/Pagination';
@@ -58,25 +60,18 @@ export function ChargeTypesView({
     ];
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <ol className="breadcrumb">
-                        <li className="breadcrumb-item">Сделки</li>
-                        <li className="breadcrumb-item active">Типы расходов</li>
-                    </ol>
-                    <h1>Типы расходов</h1>
-                    <p className="vf-ops-head__lead">
-                        Справочник прямых расходов сделки: товары, материалы, услуги и работы. Статья ОПиУ задаётся по
-                        умолчанию — в конкретной сделке её можно заменить.
-                    </p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Сделки', 'Типы расходов']}
+                title="Типы расходов"
+                lead="Справочник прямых расходов сделки: товары, материалы, услуги и работы. Статья ОПиУ задаётся по умолчанию — в конкретной сделке её можно заменить."
+            >
                 {canWrite && (
                     <a href={ROUTES.new} className="btn btn-primary">
                         <i className="ti ti-plus me-1" />
                         Создать тип
                     </a>
                 )}
-            </div>
+            </PageHeader>
             {notice?.undo ? (
                 <div className="alert alert-success d-flex gap-3" role="status">
                     {notice.text}
@@ -160,9 +155,9 @@ export function ChargeTypesView({
                     </div>
                 )}
                 {data && !rows.length && (
-                    <div className="vf-ops-empty">
+                    <EmptyState>
                         {!total && !state.q && !state.kind ? 'Типов расходов пока нет' : 'Типы расходов не найдены'}
-                    </div>
+                    </EmptyState>
                 )}
                 {!!rows.length && (
                     <div

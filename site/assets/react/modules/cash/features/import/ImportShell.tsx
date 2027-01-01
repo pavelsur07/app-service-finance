@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import type { ReactNode } from 'react';
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
@@ -17,20 +18,14 @@ export interface ImportShellProps {
 export function ImportShell({ title, lead, actions, notice = null, onNoticeClose = () => undefined, children }: ImportShellProps): JSX.Element {
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item"><a href={ROUTES.index}>Операции ДДС</a></li>
-                            <li className="breadcrumb-item active" aria-current="page">{title}</li>
-                        </ol>
-                    </nav>
-                    <h1>{title}</h1>
-                    {lead !== undefined && <p className="vf-ops-head__lead text-break">{lead}</p>}
-                </div>
+            <PageHeader
+                breadcrumbs={['Деньги', <a href={ROUTES.index}>Операции ДДС</a>, title]}
+                title={title}
+                lead={lead}
+                breakLead
+            >
                 {actions !== undefined && <div className="btn-list d-print-none">{actions}</div>}
-            </div>
+            </PageHeader>
             <NoticeBar notice={notice} onClose={onNoticeClose} />
             {children}
         </>

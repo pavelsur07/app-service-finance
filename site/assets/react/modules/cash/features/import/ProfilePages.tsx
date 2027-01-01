@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useId, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -140,7 +141,7 @@ function ProfileEditor({ profile, csrfToken, canWrite }: PageProps & { profile: 
                             aria-describedby={nameError === null ? undefined : `${id}-error`}
                             onChange={(e) => { setName(e.target.value); setNameError(null); }}
                         />
-                        {nameError !== null && <div className="invalid-feedback d-block" id={`${id}-error`}>{nameError}</div>}
+                        {nameError !== null && <FieldError id={`${id}-error`}>{nameError}</FieldError>}
                     </div>
                     <MappingFields mapping={mapping} columns={null} errors={{}} disabled={false} onChange={setMapping} />
                 </fieldset>

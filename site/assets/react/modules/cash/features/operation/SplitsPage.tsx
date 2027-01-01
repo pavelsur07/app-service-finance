@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -133,7 +134,7 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
                                                     'aria-describedby': categoryError === undefined ? undefined : `dds-split-${row.key}-category-error`,
                                                 }}
                                             />
-                                            {categoryError !== undefined && <div className="invalid-feedback d-block" id={`dds-split-${row.key}-category-error`}>{categoryError}</div>}
+                                            {categoryError !== undefined && <FieldError id={`dds-split-${row.key}-category-error`}>{categoryError}</FieldError>}
                                         </td>
                                         <td>
                                             <input
@@ -148,7 +149,7 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
                                                 onChange={(e) => change(row.key, { amount: e.target.value })}
                                                 onBlur={() => change(row.key, { amount: formatAmount(row.amount) })}
                                             />
-                                            {amountError !== undefined && <div className="invalid-feedback d-block" id={`dds-split-${row.key}-amount-error`}>{amountError}</div>}
+                                            {amountError !== undefined && <FieldError id={`dds-split-${row.key}-amount-error`}>{amountError}</FieldError>}
                                         </td>
                                         <td className="text-end">
                                             <button type="button" className="btn btn-link text-danger p-0" disabled={rows.length === 1} aria-label={`Удалить строку ${index + 1}`} onClick={() => replaceRows(rows.filter((other) => other.key !== row.key))}>Удалить</button>

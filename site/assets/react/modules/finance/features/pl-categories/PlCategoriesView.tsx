@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { UsagePeriod } from './UsagePeriod';
 import { AuditPanel } from './AuditPanel';
 import type { useAudit } from './useAudit';
@@ -25,17 +26,11 @@ export function PlCategoriesView({ canWrite, tree, audit }: PlCategoriesViewProp
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Справочники</li>
-                            <li className="breadcrumb-item active" aria-current="page">Категории ОПиУ</li>
-                        </ol>
-                    </nav>
-                    <h1>Категории ОПиУ</h1>
-                    <p className="vf-ops-head__lead">Строки отчёта о прибылях и убытках: из каких статей складываются выручка, расходы и прибыль.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Справочники', 'Категории ОПиУ']}
+                title="Категории ОПиУ"
+                lead="Строки отчёта о прибылях и убытках: из каких статей складываются выручка, расходы и прибыль."
+            >
                 <div className="btn-list vf-cat-actions">
                     {canWrite && addButton('btn btn-primary')}
                     <DropdownMenu label="Импорт и выгрузка" buttonClassName="btn dropdown-toggle">
@@ -49,7 +44,7 @@ export function PlCategoriesView({ canWrite, tree, audit }: PlCategoriesViewProp
                         )}
                     </DropdownMenu>
                 </div>
-            </div>
+            </PageHeader>
 
             <CategoryTreeStatus tree={tree} />
             {items.length > 0 && (

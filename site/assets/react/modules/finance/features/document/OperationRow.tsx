@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { CategoryField, ProjectField } from '@/react/shared/filters/PickerFields';
@@ -59,7 +60,7 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
         <div className={`vf-docform-op__cell vf-docform-op__cell--${CELLS[name]}`}>
             <label className="visually-hidden" htmlFor={rowFieldId(row.key, name)}>{ROW_LABELS[name]}<span className="visually-hidden">, операция {index + 1}</span></label>
             {control}
-            {errorOf(name) !== undefined && <div className="invalid-feedback d-block" id={errorId(rowFieldId(row.key, name))}>{errorOf(name)}</div>}
+            {errorOf(name) !== undefined && <FieldError id={errorId(rowFieldId(row.key, name))}>{errorOf(name)}</FieldError>}
             {after}
         </div>
     );

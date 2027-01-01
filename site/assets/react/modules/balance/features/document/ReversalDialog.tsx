@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { creationKey } from '@/react/shared/lib/creationKey';
@@ -69,12 +70,12 @@ export function ReversalDialog({ document, today, csrfToken, onDone, onClose }: 
                     <div className="mb-3">
                         <label className="form-label" htmlFor="reversal-date">Дата сторно<span className="vf-docform-req" aria-hidden="true">*</span></label>
                         <input id="reversal-date" type="date" className={cn('form-control', fields.date !== undefined && 'is-invalid')} aria-invalid={fields.date !== undefined} aria-describedby={fields.date === undefined ? undefined : 'reversal-date-error'} min={document.date} max={today} value={date} onChange={(event) => setDate(event.target.value)} />
-                        {fields.date !== undefined && <div id="reversal-date-error" className="invalid-feedback d-block">{fields.date}</div>}
+                        {fields.date !== undefined && <FieldError id="reversal-date-error">{fields.date}</FieldError>}
                         <div className="form-hint">Не раньше даты документа и в открытом периоде.</div>
                     </div>
                     <label className="form-label" htmlFor="reversal-reason">Причина<span className="vf-docform-req" aria-hidden="true">*</span></label>
                     <textarea id="reversal-reason" rows={2} className={cn('form-control', fields.reason !== undefined && 'is-invalid')} aria-invalid={fields.reason !== undefined} aria-describedby={fields.reason === undefined ? undefined : 'reversal-reason-error'} placeholder="Например: ошибка в сумме" value={reason} onChange={(event) => setReason(event.target.value)} data-autofocus />
-                    {fields.reason !== undefined && <div id="reversal-reason-error" className="invalid-feedback d-block">{fields.reason}</div>}
+                    {fields.reason !== undefined && <FieldError id="reversal-reason-error">{fields.reason}</FieldError>}
                 </fieldset>
                 {message !== null && <div className="alert alert-danger mt-3 mb-0" role="alert"><div>{message}{conflict && <ReloadLink />}</div></div>}
             </form>

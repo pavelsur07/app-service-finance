@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReportToolbar } from '@/react/shared/report/ReportToolbar';
@@ -77,7 +78,7 @@ export function PlReportView(props: PlReportViewProps): JSX.Element {
                 </div>
             )}
 
-            {report === null && error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+            {report === null && error === null && <LoadingState />}
 
             {report !== null && (
                 // Пока грузится новый отбор, прежняя таблица приглушена.

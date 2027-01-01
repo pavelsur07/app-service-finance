@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { Amount } from '@/react/shared/ui/Amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
@@ -76,7 +77,7 @@ export function Charges({ props, rows, locked, busy, fields, sum, set }: Props) 
                                 const key = 'charges[' + row.id + '].';
                                 const error = (field: string) =>
                                     fields[key + field] && (
-                                        <div className="invalid-feedback d-block">{fields[key + field]}</div>
+                                        <FieldError>{fields[key + field]}</FieldError>
                                     );
                                 const type = chargeTypes.find((t) => t.id === row.chargeTypeId);
                                 const fromType = costSettings?.expenseMappings[row.chargeTypeId];

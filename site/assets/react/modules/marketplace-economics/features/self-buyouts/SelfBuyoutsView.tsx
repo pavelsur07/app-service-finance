@@ -1,3 +1,4 @@
+import { LoadingState } from '@/react/shared/ui/EmptyState';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Pagination } from '@/react/shared/ui/Pagination';
@@ -127,7 +128,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
 
             <SelfBuyoutHints hints={props.hints} canWrite={canWrite} channelLabels={props.channelLabels} onMark={props.onMark} />
 
-            {page === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+            {page === null && props.error === null && <LoadingState />}
 
             {page !== null && (
                 <div className={props.loading ? 'opacity-50' : undefined} aria-busy={props.loading}>

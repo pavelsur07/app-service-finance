@@ -1,3 +1,5 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
+import { EmptyState, LoadingState } from '@/react/shared/ui/EmptyState';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import type { AppliedFilter } from '@/react/shared/filters/AppliedFilters';
 import { SortLink } from '@/react/shared/ui/SortLink';
@@ -76,17 +78,11 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">Деньги</li>
-                            <li className="breadcrumb-item active" aria-current="page">Операции ДДС</li>
-                        </ol>
-                    </nav>
-                    <h1>Операции ДДС</h1>
-                    <p className="vf-ops-head__lead">Все движения денег по счетам и кассам: загружайте выписки, разносите операции по статьям и формируйте ОПиУ.</p>
-                </div>
+            <PageHeader
+                breadcrumbs={['Деньги', 'Операции ДДС']}
+                title="Операции ДДС"
+                lead="Все движения денег по счетам и кассам: загружайте выписки, разносите операции по статьям и формируйте ОПиУ."
+            >
                 <div className="btn-list d-print-none">
                     <a href={`${ROUTES.assign}${props.search}`} className="btn">Разнести</a>
                     {props.canWrite && <a href={ROUTES.mcpDrafts} className="btn">Черновики MCP</a>}
@@ -111,7 +107,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                         )}
                     </DropdownMenu>
                 </div>
-            </div>
+            </PageHeader>
 
             {props.reviewOverdueLabel !== null && (
                 <div className="alert alert-warning d-flex align-items-center justify-content-between gap-2 vf-review-banner" role="status">
@@ -167,29 +163,24 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                     </div>
                 )}
 
-                {data === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+                {data === null && props.error === null && <LoadingState />}
 
                 {data !== null && total === 0 && !props.loading && (filters.onlyUnallocated === '1' ? (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Нераспределённых операций нет</div>
+                    <EmptyState title="Нераспределённых операций нет">
                         <button type="button" className="btn btn-sm" onClick={() => onChange({ ...filters, onlyUnallocated: '' })}>Показать все операции</button>
-                    </div>
+                    </EmptyState>
                 ) : props.hasFilters ? (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Операции не найдены</div>
-                        <div className="vf-ops-empty__hint">Измените фильтры или сбросьте их.</div>
+                    <EmptyState title="Операции не найдены" hint="Измените фильтры или сбросьте их.">
                         <a href={props.resetHref} className="btn btn-sm" onClick={navClick(props.onResetAll)}>Сбросить фильтры</a>
-                    </div>
+                    </EmptyState>
                 ) : (
-                    <div className="vf-ops-empty">
-                        <div className="vf-ops-empty__title">Пока нет операций</div>
-                        <div className="vf-ops-empty__hint">Загрузите выписку в формате 1С или добавьте операцию вручную.</div>
+                    <EmptyState title="Пока нет операций" hint="Загрузите выписку в формате 1С или добавьте операцию вручную.">
                         <div className="btn-list justify-content-center">
                             <a href={ROUTES.import1c} className="btn btn-primary">Импорт 1С</a>
                             <a href={ROUTES.importFile} className="btn" data-testid="btn-import-file-empty">Импорт из файла</a>
                             <a href={`${ROUTES.newTransaction}${props.search}`} className="btn">Добавить операцию</a>
                         </div>
-                    </div>
+                    </EmptyState>
                 ))}
 
                 {props.balanceUnavailable && <p className="text-warning" role="status">Не удалось обновить статусы Баланса.</p>}

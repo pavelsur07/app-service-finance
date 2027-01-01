@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import type { ReactNode } from 'react';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { BlockSkeleton, LoadState } from '../auto-rules/common/LoadState';
@@ -17,7 +18,7 @@ export function PagedTable<T extends { items: readonly unknown[]; total: number;
     return (
         <LoadState resource={list.resource} skeleton={<BlockSkeleton label={loadingLabel} lines={6} />} resetHref={list.hrefFor(1)} inCard>
             {(data) => data.total === 0 ? (
-                <div className="vf-ops-empty"><div className="vf-ops-empty__title">{empty}</div></div>
+                <EmptyState title={empty} />
             ) : (
                 <>
                     {/* position-relative: иначе скрытая подпись колонки действий выходит из прокрутки и растягивает страницу на телефоне. */}

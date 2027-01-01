@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
@@ -83,7 +84,7 @@ function OwnPeriod({ period, today, onApply }: { period: Period; today: string; 
         <form className="vf-br-own vf-mv-own" onSubmit={submit} noValidate aria-labelledby={`${id}-title`}>
             <span id={`${id}-title`} className="vf-mv-own__title">Свои даты</span>
             <div className="vf-br-own__row">{field('from', 'С даты')}{field('to', 'По дату')}</div>
-            {error !== null && <div id={`${id}-error`} className="invalid-feedback d-block mt-0" role="alert">{error}</div>}
+            {error !== null && <FieldError id={`${id}-error`} className="mt-0" role="alert">{error}</FieldError>}
             <button type="submit" className="btn">Применить</button>
         </form>
     );

@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -85,7 +86,7 @@ export function AccountDialog({ account, list, csrfToken, onSaved, onDeleted, on
         return { id: `account-${name}`, className: cn(control, invalid && 'is-invalid'), 'aria-invalid': invalid, 'aria-describedby': invalid ? `account-${name}-error` : undefined };
     };
     const error = (name: FieldName): JSX.Element | false => failure.fields[name] !== undefined && (
-        <div id={`account-${name}-error`} className="invalid-feedback d-block">{failure.fields[name]}</div>
+        <FieldError id={`account-${name}-error`}>{failure.fields[name]}</FieldError>
     );
 
     if (step === 'leave') {

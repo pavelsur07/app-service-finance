@@ -1,3 +1,4 @@
+import { EmptyState } from '@/react/shared/ui/EmptyState';
 import '@/styles/components/category-tree.css';
 import '@/styles/components/balance-totals.css';
 import '../common/balance-screens.css';
@@ -68,17 +69,16 @@ export function MovementsView({ movements, url, closed, onClosed, onPeriod, onSe
                     />
                     <ClippedStart from={movements.from} effectiveFrom={movements.effectiveFrom ?? movements.from} text="остатки на начало показаны" />
                     {found?.length === 0 ? (
-                        <div className="vf-ops-empty">
-                            <div className="vf-ops-empty__title">Счета не найдены</div>
-                            <div className="vf-ops-empty__hint">Проверьте название счёта или статьи.</div>
+                        <EmptyState title="Счета не найдены" hint="Проверьте название счёта или статьи.">
                             <button type="button" className="btn" onClick={() => onSearch('')}>Сбросить поиск</button>
-                        </div>
+                        </EmptyState>
                     ) : found === null && nodes.length === 0 ? (
-                        <div className="vf-ops-empty">
-                            <div className="vf-ops-empty__title">{rows.length === 0 ? 'Счетов пока нет' : 'За период движений нет'}</div>
-                            <div className="vf-ops-empty__hint">{rows.length === 0 ? 'Добавьте их в «Счетах учёта».' : 'Остатки не менялись. Выберите другой период или посмотрите все счета.'}</div>
+                        <EmptyState
+                            title={rows.length === 0 ? 'Счетов пока нет' : 'За период движений нет'}
+                            hint={rows.length === 0 ? 'Добавьте их в «Счетах учёта».' : 'Остатки не менялись. Выберите другой период или посмотрите все счета.'}
+                        >
                             {rows.length > 0 && <button type="button" className="btn" onClick={() => onAll(true)}>Показать все счета</button>}
-                        </div>
+                        </EmptyState>
                     ) : (
                         <>
                             <MovementsTable

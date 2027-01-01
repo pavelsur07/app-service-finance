@@ -1,3 +1,4 @@
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
@@ -38,7 +39,7 @@ export function CategoryFields({ card, options, state, errors, disabled, onField
         <>
             <label className={cn('form-label', required && 'required')} htmlFor={fieldId(name)}>{label}</label>
             {input}
-            {errors[name] !== undefined && <div id={`${fieldId(name)}-error`} className="invalid-feedback d-block">{errors[name]}</div>}
+            {errors[name] !== undefined && <FieldError id={`${fieldId(name)}-error`}>{errors[name]}</FieldError>}
             {hint !== undefined && <div className="form-hint">{hint}</div>}
         </>
     );

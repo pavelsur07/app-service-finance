@@ -1,3 +1,4 @@
+import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
 import { LoadState } from '../documents/parts';
@@ -41,17 +42,10 @@ export function ConnectionView(props: ConnectionViewProps): JSX.Element {
 
     return (
         <>
-            <div className="vf-ops-head">
-                <div className="vf-ops-head__title">
-                    <nav aria-label="Путь">
-                        <ol className="breadcrumb">
-                            <li className="breadcrumb-item">1С:Предприятие</li>
-                            <li className="breadcrumb-item"><a href={ROUTES.connections}>Подключения 1С</a></li>
-                            <li className="breadcrumb-item active" aria-current="page">{props.name}</li>
-                        </ol>
-                    </nav>
-                    <h1>{props.name}</h1>
-                </div>
+            <PageHeader
+                breadcrumbs={['1С:Предприятие', <a href={ROUTES.connections}>Подключения 1С</a>, props.name]}
+                title={props.name}
+            >
                 <div className="btn-list d-print-none">
                     <a href={ROUTES.documents(props.connectionId)} className="btn btn-primary">Документы 1С</a>
                     {canWrite && <button type="button" className="btn" disabled={busy} onClick={props.onReissue}>Перевыпустить токен</button>}
@@ -59,7 +53,7 @@ export function ConnectionView(props: ConnectionViewProps): JSX.Element {
                         <button type="button" className="btn btn-outline-danger" disabled={busy} onClick={props.onDisable}>Отключить</button>
                     )}
                 </div>
-            </div>
+            </PageHeader>
 
             <NoticeBar notice={props.notice} onClose={props.onNoticeClose} />
             {props.token !== null && <TokenCard issued={props.token} />}
