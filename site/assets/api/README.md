@@ -5,7 +5,7 @@
 ## Файлы
 
 - `schema.d.ts` — **автогенерируется**. НЕ править руками. Содержит типы всех API-эндпоинтов и DTO-схем.
-- `client.ts` — типизированный клиент `openapi-fetch`. Единая точка вызова API.
+- `client.ts` — `apiFetch`, единая точка вызова API.
 
 ## Когда регенерировать типы
 
@@ -20,37 +20,25 @@
 
 ## Как использовать
 
+Чтение экрана — `useResource` из `@/react/shared/lib/useResource`, остальное — `apiFetch`
+(`CLAUDE.frontend.md`, «Данные»). Типы ответов — из `schema.d.ts`:
+
 ```typescript
-import { api } from '@/api/client';
+import { apiFetch } from '@/api/client';
+import type { components } from '@/api/schema';
 
-// GET с query-параметрами
-const { data, error } = await api.GET('/api/marketplace-analytics/snapshots', {
-  params: { query: { page: 1, perPage: 20 } },
-});
+type Snapshot = components['schemas']['SnapshotResponse'];
 
-if (error) {
-  console.error(error);
-  return;
-}
-// data типизирован: { data: SnapshotResponse[], meta: PaginationMeta }
-
-// POST с body
-const { data: result } = await api.POST('/api/marketplaceanalytics', {
-  body: { title: 'Аналитика Q1' },
-});
+const snapshot = await apiFetch<Snapshot>(url, { signal });
 ```
+
+Ответ не 2xx — `ApiError` с `status`, `code`, `message` и `fields` (ошибки полей формы).
 
 ## Как проверить, что типы работают
 
-Запусти `yarn build` в `site-frontend`. Если вызов API ссылается на несуществующее поле или неверный метод — TypeScript ругнётся на этапе компиляции.
-
-Быстрая проверка вручную:
-
-```typescript
-const { data } = await api.GET('/api/marketplace-analytics/snapshots', { params: { query: {} } });
-data?.data[0].listing_name;  // ok
-data?.data[0].nonexistent;   // TS error: Property 'nonexistent' does not exist
-```
+`npm run typecheck` в `site-frontend`: обращение к полю, которого нет в схеме, — ошибка.
+`npm run build` типы не проверяет. Тип в `apiFetch<T>` указывает автор вызова: соответствие
+типа адресу компилятор не сверяет.
 
 ## Безопасность
 

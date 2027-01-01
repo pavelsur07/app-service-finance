@@ -332,6 +332,9 @@ final class CounterpartyFacade
 
 ## 8. Формы с данными чужого модуля
 
+> Только для существующих Twig-форм и админки. Новый клиентский экран — React и JSON API:
+> `CLAUDE.frontend.md`, «Переход с Twig на React»; контракт — §25.
+
 ```php
 // Controller: получить данные через Facade
 $choices = $this->counterpartyFacade->getSelectable($companyId); // list<CounterpartyChoiceDTO>

@@ -5,6 +5,10 @@
 > в CI — `.github/workflows/twig-lint.yml`. Задача, из которой выросли правила, —
 > `docs/tasks/twig-ui-systematization/plan.md`.
 
+> Новых клиентских Twig-страниц с содержимым нет: новый экран — оболочка React-острова
+> (`CLAUDE.frontend.md`, «Переход с Twig на React»). Правила ниже — для оболочек,
+> существующих страниц, админки и писем.
+
 ## Два shell'а
 
 | Shell | Кто наследует | Стили |
@@ -12,7 +16,7 @@
 | `_layout/legacy.html.twig` (через `base.html.twig`) | все клиентские страницы на Tabler, включая Баланс, Взаиморасчёты, API, Бюджет и страницы с React-островами | Tabler CDN + `design-tokens.css` + `vf-custom-classes.css` + `legacy-app.css` |
 | `admin/base.html.twig` | админка | кит `assets/styles/kit/` через `app.css` + `admin_shell` |
 
-Новая страница в существующем модуле наследует layout модуля
+Новая страница (оболочка острова) в существующем модуле наследует layout модуля
 (`marketplace/layout`, `inventory/layout`, `balance/layout`, `settlement/layout`,
 `api/settings/layout`, `moy_sklad/layout`), а не `base.html.twig` напрямую: layout даёт вкладки,
 flash и шапку раздела. Новый shell не создаётся.

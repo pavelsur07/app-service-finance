@@ -516,11 +516,11 @@ GET  /api/public/{resource}?token=...  — публичный API
 ### Типы для фронтенда
 
 **Генератор:** `openapi-typescript` (devDep в `site/package.json`)
-**Клиент:** `openapi-fetch` (runtime-dep)
+**Клиент:** `apiFetch` из `client.ts`; чтение экрана — `useResource`
 **Путь:** `site/assets/api/`
 
 - `schema.d.ts` — автогенерируется, лежит в git
-- `client.ts` — типизированный клиент `openapi-fetch`
+- `client.ts` — `apiFetch`, единая точка вызова API
 - `README.md` — инструкции для разработчиков
 
 **Как регенерировать:** `make api-types` (экспортирует спеку через `bin/console nelmio:apidoc:dump` и запускает `openapi-typescript`)
@@ -741,6 +741,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Дата | Область | Решение | Причина |
 |---|---|---|---|
+| 2027-01-01 | Frontend | Клиентские экраны постепенно уходят с Twig. Этап 1 — React-острова и JSON API в `site/`, контракт API до кода, старый экран удаляется вместе с заменой. Этап 2 — перенос в `apps/account`, отдельным решением. Не переводятся письма и легаси-экраны маркетплейсов; админка вне решения. Правила — `CLAUDE.frontend.md`, «Переход с Twig на React» | Решение Владельца. Экраны и API в `site/` уже работают, а бизнес-разделы `apps/account` — заглушки; два переезда сразу (Twig → React и смена дизайн-системы и сессии) дороже и рискованнее. Цена — интерфейс островов при переносе придётся адаптировать под ДС `apps/` |
 | 2026-11-14 | ai-service / technical eval | **Отменено 2026-11-23 (код удалён, 2.244).** Ночная проверка имеет отдельные ai_eval_run/ai_eval_budget/ai_eval_call и eval-worker того же image; ai-task/company usage не используются. Резерв до HTTP, settlement известной usage, неизвестный резерв сохраняется; caps30/day900/month MSK,164/job82/model. API вычисляет общий с worker fingerprint; terminal report immutable, lease expiry не повторяет оплаченные cases. | Согласованный владельцем технический контроль качества и расходов, без платёжных сумм/ПДн в state; бизнесочередь не блокируется. |
 | 2026-11-14 | ai-service / PaymentIntake | **Отменено 2026-11-23 (код удалён, 2.244).** Необязательный `TaskSpec.prepare_output(input, output, CheckContext)` после parse и до неизменных checks; результат повторно валидируется outputschema. PaymentIntake переводит неподтверждённые optionalполя в null/unknown+вопрос и явно исключает справочные итоги; критические ошибки денег/ID/privacy остаются отказом. Остальные задачи defaultNone. | Нельзя терять проверяемые кандидаты из-за неподтверждённого paid или принимать reference total как новый платёж; окончательный финансовый факт подтверждает человек вSymfony. |
 | 2026-03-28 | Infrastructure | Redis: БД0=сессии, `/messages`=Messenger, `prefix=symfony-locks`=Lock | Изоляция назначений, один инстанс |
