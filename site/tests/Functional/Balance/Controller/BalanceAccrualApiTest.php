@@ -12,6 +12,7 @@ use App\Tests\Integration\Finance\DocumentListFixturesTrait;
 use App\Tests\Support\Balance\BalanceCashApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\ORM\EntityManagerInterface;
+use Ramsey\Uuid\Uuid;
 
 final class BalanceAccrualApiTest extends WebTestCaseBase
 {
@@ -57,6 +58,11 @@ final class BalanceAccrualApiTest extends WebTestCaseBase
         $this->fails($client, 409, 'balance_conflict', 'POST', self::ACCRUALS.'/transfer', ['date' => $through, 'digest' => 'old']);
         self::assertSame(1, $this->ok($client, 'POST', self::ACCRUALS.'/transfer', ['date' => $through, 'digest' => $report['digest']])['queued']);
         self::getContainer()->get(ProcessAccrualAction::class)($id, $document);
+        $posting = $this->ok($client, 'GET', self::ACCRUALS.'/documents/'.$document);
+        self::assertSame([false, null], [$posting['waiting'], $posting['failure']]);
+        $row = array_column($this->ok($client, 'GET', '/api/balance/documents')['items'], null, 'id')[$posting['document']['id']];
+        self::assertSame([false, null, true, $document], [$row['fromCash'], $row['cashSource'], $row['fromAccrual'], $row['accrualSource']]);
+        self::assertSame(['document' => null, 'waiting' => false, 'failure' => null], $this->ok($client, 'GET', self::ACCRUALS.'/documents/'.Uuid::uuid7()->toString()));
         self::assertTrue($this->ok($client, 'GET', self::ACCRUALS.'/transfer?through='.$through)['matched']);
 
         $this->ok($client, 'POST', self::ACCRUALS.'/automation', ['revision' => 3, 'enabled' => false, 'from' => null]);

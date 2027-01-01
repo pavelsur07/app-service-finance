@@ -153,7 +153,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
                                 onReload={() => { onSaved(''); reload(); }}
                                 onApplied={(count, revision) => {
                                     setDialog(null);
-                                    onSaved(`Добавлено правил по шаблону: ${number(count)}. Автопроведение выключено — включите его, когда проверите правила.`, { revision, run: () => api.undoPreset(revision), done: UNDONE });
+                                    onSaved(`Добавлено правил по шаблону: ${number(count)}. Автопроведение выключено — включите его, когда проверите правила. Начисления ОПиУ включают на вкладке «Начисления».`, { revision, run: () => api.undoPreset(revision), done: UNDONE });
                                     reload();
                                 }}
                                 onClose={() => setDialog(null)}

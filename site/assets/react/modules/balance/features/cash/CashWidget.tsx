@@ -15,6 +15,7 @@ import { LoadState } from '@/react/shared/ui/LoadState';
 import { errorText, NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
 import { TableSkeleton } from '@/react/shared/ui/Skeleton';
+import { AccrualsTab } from './AccrualsTab';
 import { AutomationControl } from './AutomationControl';
 import { cashApi, isConflict, PAGES, reviewUrl } from './cash.api';
 import type { AssignRequest, CashAccount, CashGroup, CashTab, CashUrl, CashView, Reconciliation, Scope } from './cash.types';
@@ -48,7 +49,7 @@ interface Undo {
 }
 
 const PAGE = 50;
-const TABS: readonly (readonly [CashTab, string])[] = [['todo', 'Разбор'], ['rules', 'Правила'], ['rec', 'Сверка']];
+const TABS: readonly (readonly [CashTab, string])[] = [['todo', 'Разбор'], ['rules', 'Правила'], ['accruals', 'Начисления'], ['rec', 'Сверка']];
 const CONFLICT = 'Настройки или операции изменились. Данные обновлены, ваш выбор сохранён — проверьте его и повторите.';
 
 /** Экран «Проводки ДДС»: вкладка и отбор — в адресе, правки правил живут при переходе между вкладками. */
@@ -63,8 +64,9 @@ export function CashWidget({ slots, csrfToken, today, startDate, currency, digit
     const [notice, setNotice] = useState<(Notice & { undo?: Undo }) | null>(null);
     const [choices, setChoices] = useState<Readonly<Record<string, Choice>>>({});
     const [edits, setEdits] = useState<RuleEdits>({});
+    const [accrualEdits, setAccrualEdits] = useState<RuleEdits>({});
     const [saving, setSaving] = useState<string | null>(null);
-    useLeaveGuard(Object.keys(edits).length > 0);
+    useLeaveGuard(Object.keys(edits).length + Object.keys(accrualEdits).length > 0);
 
     const go = (next: Partial<CashUrl>): void => navigate({ ...url, ...next });
     const open = (tab: CashTab): void => {
@@ -180,6 +182,9 @@ export function CashWidget({ slots, csrfToken, today, startDate, currency, digit
             )}
             {url.tab === 'rules' && (
                 <RulesTab api={api} state={state} money={money} filter={url.filter} search={url.search} edits={edits} onEdits={setEdits} onFilter={go} onSaved={done} onFailed={failed} onStop={() => automation(false)} />
+            )}
+            {url.tab === 'accruals' && (
+                <AccrualsTab api={api} state={state} money={money} date={url.through === '' ? today : url.through} today={today} filter={url.filter} search={url.search} edits={accrualEdits} onEdits={setAccrualEdits} onNavigate={go} onTemplate={() => go({ tab: 'rules', source: '', filter: 'all', search: '' })} onSaved={done} onFailed={failed} />
             )}
             {url.tab === 'rec' && (initialized ? (
                 <ReconcileTab date={url.through === '' ? today : url.through} today={today} startDate={startDate} state={state} money={money} onDate={(through) => go({ through: through === today ? '' : through })} onReview={() => open('todo')} onTransfer={transfer} />

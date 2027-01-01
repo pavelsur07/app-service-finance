@@ -15,6 +15,7 @@ export const PAGES = {
     document: (id: string): string => `/balance/documents/${encodeURIComponent(id)}`,
     reverse: (id: string): string => `/balance/documents/${encodeURIComponent(id)}?reverse=1`,
     history: (id: string): string => `/balance/history/operation/${encodeURIComponent(id)}`,
+    profitDocument: (id: string): string => `/documents/${encodeURIComponent(id)}`,
     cash: (source: string): string => `/balance/cash?source=${encodeURIComponent(source)}`,
     target: (accountId: string, documentId: string): string => `/balance/accounts/${encodeURIComponent(accountId)}/target?document=${encodeURIComponent(documentId)}`,
     account: (id: string): string => `/balance/accounts/${encodeURIComponent(id)}/card`,

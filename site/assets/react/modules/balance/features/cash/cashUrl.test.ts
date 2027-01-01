@@ -21,6 +21,7 @@ describe('адрес «Проводок ДДС»', () => {
         expect(toSearch(url)).toBe('?source=a1');
         expect(toSearch({ ...url, tab: 'rules' })).toBe('?tab=rules&filter=none&q=x');
         expect(toSearch({ ...url, tab: 'rec' })).toBe('?tab=rec&through=2026-08-31');
+        expect(toSearch({ ...url, tab: 'accruals' })).toBe('?tab=accruals&filter=none&q=x&through=2026-08-31');
         expect(toSearch(readUrl(''))).toBe('');
     });
 });

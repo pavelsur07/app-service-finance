@@ -16,8 +16,8 @@ export interface JournalTableProps extends Pick<JournalPageProps, 'currency' | '
 const SHOWN_ACCOUNTS = 3;
 
 /** «Сторно к документу № 41 · из ДДС». */
-export const kindText = (row: Pick<JournalRow, 'kind' | 'original' | 'fromCash'>): string =>
-    `${KINDS[row.kind]}${row.original === null ? '' : ` к документу № ${row.original.number}`}${row.fromCash ? ' · из ДДС' : ''}`;
+export const kindText = (row: Pick<JournalRow, 'kind' | 'original' | 'fromCash' | 'fromAccrual'>): string =>
+    `${KINDS[row.kind]}${row.original === null ? '' : ` к документу № ${row.original.number}`}${row.fromCash ? ' · из ДДС' : row.fromAccrual ? ' · из ОПиУ' : ''}`;
 
 export function JournalTable({ items, currency, digits, permissions, onDelete }: JournalTableProps): JSX.Element {
     return (
@@ -99,6 +99,7 @@ function RowMenu({ row, permissions, onDelete }: Pick<JournalTableProps, 'permis
                 <>
                     {editable ? link(PAGES.document(row.id), 'ti-pencil', 'Продолжить') : link(PAGES.document(row.id), 'ti-external-link', 'Открыть')}
                     {row.cashSource !== null && link(PAGES.cash(row.cashSource), 'ti-arrows-exchange', 'Источник ДДС')}
+                    {row.accrualSource !== null && link(PAGES.profitDocument(row.accrualSource), 'ti-file-invoice', 'Документ ОПиУ')}
                     {isReversible(row, permissions.post) && link(PAGES.reverse(row.id), 'ti-arrow-back-up', 'Оформить сторно…')}
                     {link(PAGES.history(row.id), 'ti-history', 'История документа')}
                     {editable && <button type="button" className="dropdown-item text-danger" role="menuitem" onClick={() => { close(); onDelete(row); }}><i className="ti ti-trash me-2" aria-hidden="true" />Удалить черновик…</button>}

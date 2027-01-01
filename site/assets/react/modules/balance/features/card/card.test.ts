@@ -6,7 +6,7 @@ import { counterpartsText } from './CardTable';
 import { apiUrl, readAccountUrl, readArticleUrl, toSearch } from './cardUrl';
 import { CardView } from './CardView';
 
-const move: CardMove = { id: 'l1', documentId: 'd1', number: '45', kind: 'operation', date: '2026-12-28', reason: 'Оплата поставщику', original: null, fromCash: true, account: 'Касса', counterparts: ['Поставщики'], moreCounterparts: 0, change: '-150000', balance: '50000' };
+const move: CardMove = { id: 'l1', documentId: 'd1', number: '45', kind: 'operation', date: '2026-12-28', reason: 'Оплата поставщику', original: null, fromCash: true, fromAccrual: false, account: 'Касса', counterparts: ['Поставщики'], moreCounterparts: 0, change: '-150000', balance: '50000' };
 const amounts = { opening: '200000', increase: '0', decrease: '150000', closing: '50000' };
 const base: Card = {
     today: '2026-12-31', from: '2026-12-01', to: '2026-12-31', effectiveFrom: '2026-12-01', currency: 'RUB', digits: 2, initialized: true, startDate: '2026-01-01', started: true, canManage: true,

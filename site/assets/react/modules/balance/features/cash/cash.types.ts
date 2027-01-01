@@ -17,9 +17,12 @@ export type PresetPreview = Schemas['BalanceCashPresetPreview'];
 export type AssignRequest = Schemas['BalanceCashAssignRequest'];
 export type Assigned = Schemas['BalanceCashAssigned'];
 export type RuleChange = Schemas['BalanceCashRuleChange'];
+export type AccrualView = Schemas['BalanceAccrualView'];
+export type AccrualRule = Schemas['BalanceAccrualRule'];
+export type AccrualTransfer = Schemas['BalanceAccrualTransfer'];
 export type Scope = AssignRequest['scope'];
 
-export type CashTab = 'todo' | 'rules' | 'rec';
+export type CashTab = 'todo' | 'rules' | 'accruals' | 'rec';
 export type RuleFilter = 'all' | 'none' | 'exceptions';
 
 export interface CashUrl {

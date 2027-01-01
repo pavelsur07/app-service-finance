@@ -25,6 +25,9 @@ function noteOf(document: DocumentData): string {
     if (document.fromCash) {
         return 'Документ меняется только вместе с операцией ДДС.';
     }
+    if (document.fromAccrual) {
+        return 'Документ меняется только вместе с документом ОПиУ.';
+    }
     if (document.kind === 'opening') {
         return 'Начальные остатки не меняются и не сторнируются. Ошибку исправляет корректировка.';
     }
@@ -52,6 +55,7 @@ export function DocumentView({ props, document }: DocumentViewProps): JSX.Elemen
         <>
             <DocumentHead title={`Документ № ${document.number}`} lead={`${KINDS[document.kind]} от ${showDate(document.date)}`} status={document.status} reversed={document.reversal !== null} documentId={document.id}>
                 {document.cashSource !== null && <a className="btn" href={PAGES.cash(document.cashSource)}><i className="ti ti-external-link me-1" aria-hidden="true" />Источник ДДС</a>}
+                {document.accrualSource !== null && <a className="btn" href={PAGES.profitDocument(document.accrualSource)}><i className="ti ti-external-link me-1" aria-hidden="true" />Документ ОПиУ</a>}
                 {canReverse && <button type="button" className="btn" onClick={() => setDialog('reverse')}><i className="ti ti-arrow-back-up me-1" aria-hidden="true" />Оформить сторно</button>}
                 {canPost && <button type="button" className="btn btn-primary" onClick={() => setDialog('post')}>Провести</button>}
             </DocumentHead>
@@ -60,6 +64,12 @@ export function DocumentView({ props, document }: DocumentViewProps): JSX.Elemen
                 <div className="alert alert-info vf-df-lock" role="status">
                     <i className="ti ti-arrows-exchange" aria-hidden="true" />
                     <div><strong>Документ создан из операции ДДС.</strong> Чтобы исправить его, измените операцию — баланс обновится сам.</div>
+                </div>
+            )}
+            {document.fromAccrual && (
+                <div className="alert alert-info vf-df-lock" role="status">
+                    <i className="ti ti-file-invoice" aria-hidden="true" />
+                    <div><strong>Документ создан из документа ОПиУ.</strong> Чтобы исправить его, измените документ ОПиУ — баланс обновится сам.</div>
                 </div>
             )}
             <div className="vf-docform-grid vf-docform-grid--aside vf-bd">

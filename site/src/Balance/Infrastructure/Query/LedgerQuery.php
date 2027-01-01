@@ -31,6 +31,15 @@ final class LedgerQuery
         return $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.document_id,s.failure,s.due,'.$timing.'s.fingerprint,o.operation_date FROM balance_cash_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id IN (?)', [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
     }
 
+    /** @return array{document_id: string|null, number: int|string|null, failure: string|null, due: string|null}|null отметка документа ОПиУ; null — он не начислялся */
+    public function accrualState(string $companyId, string $sourceId): ?array
+    {
+        /** @var array{document_id: string|null, number: int|string|null, failure: string|null, due: string|null}|false $row */
+        $row = $this->db->fetchAssociative('SELECT s.document_id,o.number,s.failure,s.due FROM balance_accrual_sources s LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id WHERE s.company_id=? AND s.source_id=?', [$companyId, $sourceId]);
+
+        return false === $row ? null : $row;
+    }
+
     /** @return list<string> операции ДДС, которые не провелись и не ждут повтора */
     public function cashFailures(string $companyId): array
     {

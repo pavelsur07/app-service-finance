@@ -44,7 +44,7 @@ export function cashApi(csrfToken: string) {
         decideRuleSuggestion: (id: string, ruleId: string, decision: AutoRuleSuggestionDecision): Promise<AutoRuleSuggestionDecisionResult> => post(
             `/transactions/${id}/auto-rule/suggestions/${ruleId}`, decision,
         ),
-        createFrom: (id: string, confirmed: boolean): Promise<CreateFromResult> => post(`/transactions/${id}/create-from`, { confirmed }),
+        createFrom: (id: string, confirmed: boolean, expenseMonth: string | null): Promise<CreateFromResult> => post(`/transactions/${id}/create-from`, { confirmed, expenseMonth }),
     };
 }
 

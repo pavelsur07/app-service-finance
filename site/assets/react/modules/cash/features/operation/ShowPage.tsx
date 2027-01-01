@@ -41,7 +41,7 @@ function OperationCard({ card, csrfToken, canWrite, onReload }: OperationCardPro
     const [notice, setNotice] = useState<Notice | null>(arrived === null ? null : { variant: 'success', text: arrived });
     const [deleting, setDeleting] = useState(false);
     const showError = (error: unknown): void => setNotice({ variant: 'danger', text: errorText(error) });
-    const pnlDocument = useCreateDocument(cash, card.id, showError);
+    const pnlDocument = useCreateDocument(cash, card.id, card.occurred_at);
     const { actions } = card;
 
     return (

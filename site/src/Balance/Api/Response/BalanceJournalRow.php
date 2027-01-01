@@ -8,7 +8,7 @@ use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 
 /** Документ в списке «Документы баланса». */
-#[OA\Schema(required: ['id', 'number', 'version', 'kind', 'status', 'date', 'reason', 'author', 'original', 'reversal', 'reversed', 'fromCash', 'cashSource', 'accounts', 'lines', 'amount', 'uneven'])]
+#[OA\Schema(required: ['id', 'number', 'version', 'kind', 'status', 'date', 'reason', 'author', 'original', 'reversal', 'reversed', 'fromCash', 'cashSource', 'fromAccrual', 'accrualSource', 'accounts', 'lines', 'amount', 'uneven'])]
 final readonly class BalanceJournalRow
 {
     /**
@@ -17,6 +17,8 @@ final readonly class BalanceJournalRow
      * @param bool $reversed сторно проведено
      * @param bool $fromCash документ создан операцией ДДС
      * @param string|null $cashSource операция ДДС — только с правом `manage`
+     * @param bool $fromAccrual документ создан документом ОПиУ
+     * @param string|null $accrualSource документ ОПиУ — только с правом `manage`
      * @param list<BalanceJournalAccount> $accounts первые строки документа
      * @param int $lines всего строк
      * @param string|null $amount оборот в минимальных единицах; null — строк нет или стороны не равны
@@ -39,6 +41,8 @@ final readonly class BalanceJournalRow
         public bool $reversed,
         public bool $fromCash,
         public ?string $cashSource,
+        public bool $fromAccrual,
+        public ?string $accrualSource,
         #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceJournalAccount::class)))]
         public array $accounts,
         public int $lines,
@@ -52,6 +56,7 @@ final readonly class BalanceJournalRow
     {
         $key = (string) $row['request_key'];
         $fromCash = str_starts_with($key, 'cash:');
+        $fromAccrual = str_starts_with($key, 'accrual:');
         $lines = (int) $row['line_count'];
         $even = 0 === bccomp((string) $row['left_sum'], (string) $row['right_sum'], 0);
         /** @var list<array{name: string, direction: string}> $accounts */
@@ -71,6 +76,8 @@ final readonly class BalanceJournalRow
             (bool) $row['is_reversed'],
             $fromCash,
             $fromCash && $manage ? explode(':', $key)[1] : null,
+            $fromAccrual,
+            $fromAccrual && $manage ? explode(':', $key)[1] : null,
             array_map(static fn (array $account): BalanceJournalAccount => new BalanceJournalAccount($account['name'], $account['direction']), $accounts),
             $lines,
             $lines > 0 && $even ? (string) $row['left_sum'] : null,

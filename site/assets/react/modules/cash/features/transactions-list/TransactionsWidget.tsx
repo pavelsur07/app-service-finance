@@ -9,10 +9,11 @@ import { useNextNotice } from '@/react/shared/lib/nextNotice';
 import { appliedChips, toSearch, without } from './filters';
 import type { Filters } from './filters';
 import { AutoRuleDialog, ConfirmDialog } from './TransactionDialogs';
+import { CreateDocumentDialog } from './CreateDocumentDialog';
 import { TransactionsView } from './TransactionsView';
 import type { RowAction } from './TransactionsView';
 import { cashApi } from './transactions.api';
-import type { Notice, Target, TransactionRow, TransactionsPageProps } from './transactions.types';
+import type { CreateFromResult, Notice, Target, TransactionRow, TransactionsPageProps } from './transactions.types';
 import { useBalanceStatuses } from './useBalanceStatuses';
 import { useTransactions } from './useTransactions';
 
@@ -21,7 +22,7 @@ type Dialog =
     | { kind: 'delete'; row: TransactionRow }
     | { kind: 'bulkDelete'; ids: string[] }
     | { kind: 'autoRule'; id: string }
-    | { kind: 'createFrom'; id: string; warning: string };
+    | { kind: 'createFrom'; row: TransactionRow };
 
 const errorText = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status !== 0 ? e.message : fallback);
 
@@ -61,8 +62,6 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     // иначе подтверждение удаления отправило бы строки прежней страницы.
     const pageKey = toSearch(list.filters, list.page);
     useEffect(() => setDialog(null), [pageKey]);
-    // «Создать на основании» — по одной операции за раз: ответ второй не подменит операцию в подтверждении первой.
-    const creating = useRef(false);
 
     const counterpartyName = (id: string): string | null => {
         const known = [...picked, ...props.counterparties].find((c) => c.id === id)?.label;
@@ -91,19 +90,14 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
             }));
     };
 
-    const createFrom = (id: string, confirmed: boolean): Promise<void> => api.createFrom(id, confirmed).then((result) => {
-        if (result.needs_confirmation) {
-            setDialog({ kind: 'createFrom', id, warning: result.warning_message ?? '' });
-
-            return;
-        }
+    const created = (result: CreateFromResult): void => {
         if (result.redirect !== undefined) {
             window.open(result.redirect, '_blank');
         } else if (result.success) {
             setNotice({ variant: 'success', text: result.flash ?? 'Документ ОПиУ создан.' });
         }
         list.reload();
-    });
+    };
 
     const onRowAction = (action: RowAction, row: TransactionRow): void => {
         setNotice(null);
@@ -117,13 +111,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 rowRequest(row.id, () => api.dismissSuggestion(row.ai_suggestion?.id ?? ''), 'не удалось отклонить подсказку.');
                 break;
             case 'createFrom':
-                if (creating.current) {
-                    break;
-                }
-                creating.current = true;
-                rowRequest(row.id, () => createFrom(row.id, false).finally(() => {
-                    creating.current = false;
-                }), 'не удалось выполнить запрос.');
+                setDialog({ kind: 'createFrom', row });
                 break;
             case 'autoRule':
                 setDialog({ kind: 'autoRule', id: row.id });
@@ -230,17 +218,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     onClose={closeDialog}
                 />
             )}
-            {dialog?.kind === 'createFrom' && (
-                <ConfirmDialog
-                    icon
-                    title="Создание без маппинга категории ОПиУ"
-                    text={dialog.warning}
-                    confirmLabel="Продолжить"
-                    confirmClass="btn-warning"
-                    onConfirm={() => createFrom(dialog.id, true)}
-                    onClose={closeDialog}
-                />
-            )}
+            {dialog?.kind === 'createFrom' && <CreateDocumentDialog api={api} id={dialog.row.id} paidAt={dialog.row.occurred_at} onCreated={created} onClose={closeDialog} />}
             {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.id} canWrite={props.canWrite} api={api} onChanged={list.reload} onClose={closeDialog} />}
         </div>
     );

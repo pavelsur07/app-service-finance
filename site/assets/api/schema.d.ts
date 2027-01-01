@@ -818,6 +818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/accruals/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Документ Баланса по документу ОПиУ */
+        get: operations["get_api_balance_accrual_posting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/accruals/transfer": {
         parameters: {
             query?: never;
@@ -7017,6 +7034,15 @@ export interface components {
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
         };
+        BalanceJournalLink: {
+            id: string;
+            number: string;
+        };
+        BalanceAccrualPosting: {
+            document: components["schemas"]["BalanceJournalLink"] | null;
+            waiting: boolean;
+            failure: string | null;
+        };
         BalanceCashIssue: {
             id: string;
             text: string;
@@ -7086,10 +7112,6 @@ export interface components {
             archived: boolean;
             amounts: components["schemas"]["BalanceTurnover"];
         };
-        BalanceJournalLink: {
-            id: string;
-            number: string;
-        };
         BalanceCardMove: {
             id: string;
             documentId: string;
@@ -7101,6 +7123,7 @@ export interface components {
             reason: string;
             original: components["schemas"]["BalanceJournalLink"] | null;
             fromCash: boolean;
+            fromAccrual: boolean;
             account: string;
             counterparts: string[];
             moreCounterparts: number;
@@ -7361,6 +7384,8 @@ export interface components {
             reversed: boolean;
             fromCash: boolean;
             cashSource: string | null;
+            fromAccrual: boolean;
+            accrualSource: string | null;
             accounts: components["schemas"]["BalanceJournalAccount"][];
             lines: number;
             amount: string | null;
@@ -13330,6 +13355,35 @@ export interface operations {
             };
             /** @description Статья счёта в архиве */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_accrual_posting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние; у документа без начисления все поля пусты */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAccrualPosting"];
+                };
+            };
+            /** @description Нет доступа к Балансу */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

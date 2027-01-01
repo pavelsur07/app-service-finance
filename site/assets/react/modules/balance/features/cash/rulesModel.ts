@@ -8,31 +8,34 @@ export interface RuleEdit {
     to: string | null;
 }
 
+/** Сохранённое правило: строка ДДС или начисления. */
+export type SavedRule = Pick<CashRule, 'key' | 'accountId'>;
+
 /** Несохранённые правки по ключу правила. */
 export type RuleEdits = Readonly<Record<string, RuleEdit>>;
 
-export function valueOf(rule: CashRule, edits: RuleEdits): string | null {
+export function valueOf(rule: SavedRule, edits: RuleEdits): string | null {
     const edit = edits[rule.key];
 
     return edit === undefined ? rule.accountId : edit.to;
 }
 
 /** Правка, равная сохранённому, — не правка. */
-export function withEdit(edits: RuleEdits, rule: CashRule, value: string | null): RuleEdits {
+export function withEdit(edits: RuleEdits, rule: SavedRule, value: string | null): RuleEdits {
     const { [rule.key]: _, ...rest } = edits;
 
     return value === rule.accountId ? rest : { ...rest, [rule.key]: { from: rule.accountId, to: value } };
 }
 
 /** После перечитывания остаются правки строк, которые ещё есть и отличаются; `from` прежний — чужое изменение видно. */
-export const keepEdits = (edits: RuleEdits, rows: readonly CashRule[]): RuleEdits => rows.reduce<RuleEdits>((kept, rule) => {
+export const keepEdits = (edits: RuleEdits, rows: readonly SavedRule[]): RuleEdits => rows.reduce<RuleEdits>((kept, rule) => {
     const edit = edits[rule.key];
 
     return edit === undefined || edit.to === rule.accountId ? kept : { ...kept, [rule.key]: edit };
 }, {});
 
 /** Пока владелец выбирал счёт, правило сохранили с другим счётом. */
-export function changedMeanwhile(rule: CashRule, edits: RuleEdits): boolean {
+export function changedMeanwhile(rule: SavedRule, edits: RuleEdits): boolean {
     const edit = edits[rule.key];
 
     return edit !== undefined && edit.from !== rule.accountId;
