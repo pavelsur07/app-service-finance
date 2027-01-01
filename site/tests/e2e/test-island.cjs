@@ -17,6 +17,7 @@ exports.testIsland = async (api, scenario) => {
     let html;
     page.setDefaultTimeout(5000);
     page.on('pageerror', e => errors.push(e.message));
+    page.on('console', message => { if (message.text().includes('[ErrorBoundary')) errors.push(message.text()); });
     await page.setViewport({ width: 1440, height: 900 });
     await page.setRequestInterception(true);
     page.on('request', async req => {
@@ -37,7 +38,7 @@ exports.testIsland = async (api, scenario) => {
       html = '<!doctype html><meta charset="utf-8">' + css.map(href => '<link rel="stylesheet" href="' + href + '">').join('') +
         `<main data-island="${name}" data-props='${JSON.stringify(props).replaceAll("'", '&#39;')}'></main>` +
         `<script type="module" src="${entries[entry].js[0]}"></script>`;
-      await page.goto('http://island.test/' + name + search);
+      await page.goto('http://localhost/' + name + search);
       await page.waitForSelector('[data-mounted="1"]');
     };
     const clickText = async text => {
