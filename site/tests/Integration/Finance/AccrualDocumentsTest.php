@@ -133,6 +133,64 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         self::assertCount(2, $first[0]->lines);
     }
 
+    #[DataProvider('formulas')]
+    public function testOnlyAnUnchangedSumIsAccrued(string $formula, bool $supported, string $weight = '1.0000'): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $rent->setWeightInParent($weight);
+        $this->category('NET_PROFIT')->setFormula($formula);
+        $this->em->flush();
+        $this->persistDocument('RENT', project: $this->project, operations: [[$rent, '100.00']], date: '2026-10-01');
+
+        $document = $this->documents()[0];
+        if ($supported) {
+            self::assertNull($document->issue);
+            self::assertTrue($document->lines[0]->inProfit);
+        } else {
+            self::assertStringContainsString('входит в прибыль не полной суммой', (string) $document->issue);
+            self::assertSame([], $document->lines);
+        }
+    }
+
+    /** @return iterable<string, array{0: string, 1: bool, 2?: string}> */
+    public static function formulas(): iterable
+    {
+        yield 'сумма' => ['EBITDA + BELOW_EBITDA_TOTAL', true];
+        yield 'функция суммы' => ['SUM(EBITDA, BELOW_EBITDA_TOTAL)', true];
+        yield 'множитель сократился' => ['EBITDA * 2 / 2', true];
+        yield 'двойное отрицание' => ['BELOW_EBITDA_TOTAL - -EBITDA', true];
+        yield 'постоянная и переменная отдельно' => ['EBITDA + 100 - FX_DIFFERENCE', true];
+        yield 'множитель соседней статьи' => ['EBITDA + BELOW_EBITDA_TOTAL * 0.5', true];
+        yield 'половина' => ['EBITDA * 0.5', false];
+        yield 'дважды' => ['EBITDA + EBITDA', false];
+        yield 'со знаком минус' => ['BELOW_EBITDA_TOTAL - EBITDA', false];
+        yield 'ставка налога' => ['EBITDA - EBITDA * TAX_RATE / 100', false];
+        yield 'условие' => ['IF(EBITDA > 0, EBITDA, 0)', false];
+        yield 'вес в родителе' => ['EBITDA', false, '0.5000'];
+    }
+
+    public function testReadingReleasesOnlyWhatItLoaded(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $held = $this->persistDocument('HELD', project: $this->project, operations: [[$rent, '100.00']], date: '2026-10-01');
+        $other = $this->persistDocument('OTHER', project: $this->project, operations: [[$rent, '50.00']], currency: 'RUB', date: '2026-10-02', paidOn: '2026-10-02');
+        $this->em->detach($other);
+        foreach ($other->getOperations() as $line) {
+            $this->em->detach($line);
+        }
+        $payment = $other->getCashTransaction() ?? throw new \LogicException();
+        $this->em->detach($payment);
+
+        self::assertCount(2, $this->documents());
+        self::assertTrue($this->em->contains($held));
+        $uow = $this->em->getUnitOfWork();
+        self::assertFalse($uow->tryGetById($other->getId(), $other::class));
+        self::assertFalse($uow->tryGetById($payment->getId(), $payment::class));
+        self::assertCount(1, $uow->getIdentityMap()[\App\Finance\Entity\DocumentOperation::class] ?? []);
+    }
+
     private function tree(BusinessProfile $profile): void
     {
         (self::getContainer()->get(EnsureDefaultPLTreeAction::class))((string) $this->company->getId(), profile: $profile);

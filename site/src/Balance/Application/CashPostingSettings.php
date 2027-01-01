@@ -314,6 +314,14 @@ final readonly class CashPostingSettings
         return array_values(array_intersect($keys, $known));
     }
 
+    /** Проводка изменила остатки: отказы из-за минуса, обработанные раньше неё, повторяются. */
+    public function retryNegative(string $companyId): void
+    {
+        foreach (['balance_cash_sources', 'balance_accrual_sources'] as $queue) {
+            $this->db->executeStatement("UPDATE $queue SET due=CURRENT_TIMESTAMP WHERE company_id=? AND due IS NULL AND failure LIKE ?", [$companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
+        }
+    }
+
     /** Право владельца отозвано: автоматическое проведение ДДС и начислений останавливается. */
     public function revoke(string $companyId, string $owner): void
     {

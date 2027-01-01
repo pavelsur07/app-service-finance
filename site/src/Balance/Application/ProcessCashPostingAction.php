@@ -52,8 +52,7 @@ final readonly class ProcessCashPostingAction
                         $result['fingerprint'] = $fingerprint;
                         // Начисление закрывается на счёте своей оплаты: счёт мог смениться.
                         $this->db->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND payment_id=?', [$companyId, $sourceId]);
-                        // Расход мог опередить поступление на другом воркере.
-                        $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND due IS NULL AND failure LIKE ?', [$companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
+                        $this->settings->retryNegative($companyId);
                     }
                     $document = $result['document_id'] ?? (null === $fingerprint ? null : $state['document_id']);
                     $outcome = $result['failure'] ?? (null === $document ? 'Исключено' : 'Проведено');

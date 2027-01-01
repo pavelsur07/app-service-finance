@@ -56,6 +56,12 @@ final readonly class AccrualReconciliation
                 ++$total;
                 $state = $states[$id] ?? null;
                 $cost = bcadd($cost, AccrualPosting::excludedCost($document), 2);
+                // Закрытый месяц проведён по правилам своего времени. Правку самого документа
+                // отметит очередь (`due`), смену правил и формул ОПиУ прошлое не повторяет.
+                if (isset($state['fingerprint']) && !isset($state['due']) && !isset($state['failure'])
+                    && $document->date <= $closed && ($state['operation_date'] ?? $document->date) <= $closed) {
+                    continue;
+                }
                 $issue = match (true) {
                     $lines instanceof BalanceLedgerException => $lines->getMessage(),
                     isset($state['due']) => 'Ожидает обработки',
@@ -102,16 +108,18 @@ final readonly class AccrualReconciliation
             }
         } while (self::BATCH === count($pending));
         // Прибыль, введённая руками за те же месяцы, — вероятный двойной учёт: показываем, решает владелец.
-        $manualProfit = (int) $this->db->fetchOne(<<<'SQL'
-            SELECT COUNT(DISTINCT o.id) FROM balance_operations o
+        $manual = $this->db->fetchFirstColumn(<<<'SQL'
+            SELECT DISTINCT o.id FROM balance_operations o
             JOIN balance_operation_lines l ON l.company_id=o.company_id AND l.operation_id=o.id
             JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id
             WHERE o.company_id=? AND o.status='posted' AND o.kind IN ('operation','correction') AND a.code=? AND o.operation_date BETWEEN ? AND ?
               AND o.request_key NOT LIKE 'accrual:%'
               AND NOT EXISTS (SELECT 1 FROM balance_operations r WHERE r.company_id=o.company_id AND r.original_operation_id=o.id AND r.status='posted')
+            ORDER BY o.id
             SQL, [$companyId, AccrualCalculator::PROFIT_ACCOUNT, $from, $date]);
+        hash_update($hash, json_encode($manual, \JSON_THROW_ON_ERROR));
 
-        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => $ready, 'issues' => $issues, 'cost' => $cost, 'manualProfit' => $manualProfit, 'digest' => hash_final($hash)];
+        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => $ready, 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($manual), 'digest' => hash_final($hash)];
     }
 
     /** Ставит в очередь проверенные документы; возвращает их число. */

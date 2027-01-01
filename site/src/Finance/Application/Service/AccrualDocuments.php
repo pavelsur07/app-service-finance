@@ -34,16 +34,14 @@ final readonly class AccrualDocuments
      */
     public function read(string $companyId, string $from, string $to, ?array $ids, ?AccrualDocument $after, ?int $limit): array
     {
-        $documents = $this->documents->findActiveForAccruals($companyId, $from, $to, $ids, $after?->date, $after?->id, $limit);
-        if ([] === $documents) {
-            return [];
-        }
-        /** @var list<PLCategory> $tree */
-        $tree = $this->categories->findBy(['company' => $companyId]);
-        $profit = ProfitCategories::of($tree);
-        $rates = $this->valuation->forDocuments([]);
+        return $this->documents->mapActiveForAccruals($companyId, $from, $to, $ids, $after?->date, $after?->id, $limit, function (array $documents) use ($companyId): array {
+            /** @var list<PLCategory> $tree */
+            $tree = $this->categories->findBy(['company' => $companyId]);
+            $profit = ProfitCategories::of($tree);
+            $rates = $this->valuation->forDocuments([]);
 
-        return array_map(fn (Document $document): AccrualDocument => $this->document($document, $profit, $rates), $documents);
+            return array_map(fn (Document $document): AccrualDocument => $this->document($document, $profit, $rates), $documents);
+        });
     }
 
     /** @return list<AccrualCategory> статьи ввода, которые начисляются; пусто — состав прибыли не определён */
@@ -62,7 +60,7 @@ final readonly class AccrualDocuments
         return $result;
     }
 
-    /** @param array<string, true>|null $profit */
+    /** @param array<string, bool>|null $profit */
     private function document(Document $document, ?array $profit, DocumentRubRates $rates): AccrualDocument
     {
         $lines = [];
@@ -86,12 +84,17 @@ final readonly class AccrualDocuments
             if (null === $part || 0 === bccomp($part['amount'], '0', 2)) {
                 continue;
             }
+            $whole = $profit[(string) $category->getId()] ?? null;
+            if (false === $whole && !self::isCostOfGoods($category)) {
+                $issue = sprintf('Статья «%s» входит в прибыль не полной суммой: проверьте формулы и веса ОПиУ или проведите документ вручную.', $category->getName());
+                break;
+            }
             $lines[] = new AccrualLine(
                 (string) $category->getId(),
                 $category->getCode(),
                 $category->getName(),
                 PlNature::INCOME->value === $part['nature'] ? $part['amount'] : bcmul($part['amount'], '-1', 2),
-                isset($profit[(string) $category->getId()]),
+                null !== $whole,
                 self::isCostOfGoods($category),
             );
         }

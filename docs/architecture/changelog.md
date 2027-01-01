@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.498 | 2027-01-01 | Finance — статья, входящая в прибыль не полной суммой, оставляет документ на разборе. Balance — закрытый месяц не сверяется по новым правилам, контрольная сумма передачи включает ручную прибыль. |
 | 2.497 | 2027-01-01 | Balance — `GET /api/balance/accruals/documents/{id}`, `fromAccrual` и `accrualSource` в журнале и документе, `parties` в правилах ДДС. Company — `CounterpartyFacade::activeByInns()`. |
 | 2.496 | 2027-01-01 | Balance — `/api/balance/accruals*`, правила `accrual:*` в `PUT /api/balance/cash/rules`, `negative` и необязательный `allowNegative` в шаблоне. Cash — необязательный `expenseMonth` в `create-from`. Finance — `FinanceFacade::accrualCategories()`. |
 | 2.495 | 2027-01-01 | Balance — шаблон счетов версии 5 (`ACC_SERVICES`, `ACC_INTEREST`, `ACC_OWNER`, `ACC_DEPOSITS`) и версия 2 правил: счёт оплаты ДДС и начисления ОПиУ одной статьи общий. |

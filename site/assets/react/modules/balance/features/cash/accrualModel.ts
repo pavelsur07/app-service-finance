@@ -1,4 +1,5 @@
-import type { AccrualRule, AccrualView, CashAccount, RuleFilter } from './cash.types';
+import type { AccrualRule, AccrualTransfer, AccrualView, CashAccount, RuleFilter } from './cash.types';
+import { number } from './reviewModel';
 import type { RuleEdits } from './rulesModel';
 import { valueOf } from './rulesModel';
 
@@ -19,6 +20,15 @@ export function visibleAccruals(rules: readonly AccrualRule[], accounts: readonl
 /** Месяцы `ГГГГ-ММ`, с которых можно начать, и предложенный: прежний или текущий. */
 export function startMonths({ bookStart, start }: Pick<AccrualView, 'bookStart' | 'start'>, today: string): { min: string; max: string; value: string } {
     return { min: bookStart.slice(0, 7), max: today.slice(0, 7), value: (start ?? today).slice(0, 7) };
+}
+
+/** Итог сверки. В `missing` входят и проводки удалённых документов: их может быть больше, чем документов. */
+export function transferStatus({ total, missing, matched }: Pick<AccrualTransfer, 'total' | 'missing' | 'matched'>): string {
+    if (!matched) {
+        return `Требуют проведения или отмены: ${number(missing)}. Документов ОПиУ за период: ${number(total)}`;
+    }
+
+    return total === 0 ? 'Документов ОПиУ за период нет' : `Все документы ОПиУ начислены: ${number(total)}`;
 }
 
 export interface PresetLine {

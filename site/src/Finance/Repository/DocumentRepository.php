@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Repository;
 
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\DTO\DocumentForeignOperationDTO;
@@ -58,12 +59,17 @@ class DocumentRepository extends ServiceEntityRepository
 
     /**
      * Действующие документы по дате и id; строки, статьи и оплата — вместе с ними.
+     * Сверка читает так всю историю порциями, поэтому загруженное здесь после `$map` отсоединяется;
+     * то, что вызывающий код держал раньше, остаётся под управлением EntityManager.
+     *
+     * @template T
      *
      * @param list<string>|null $ids null — все документы периода
+     * @param \Closure(list<Document>): list<T> $map
      *
-     * @return list<Document>
+     * @return list<T>
      */
-    public function findActiveForAccruals(string $companyId, string $from, string $to, ?array $ids, ?string $afterDate, ?string $afterId, ?int $limit): array
+    public function mapActiveForAccruals(string $companyId, string $from, string $to, ?array $ids, ?string $afterDate, ?string $afterId, ?int $limit, \Closure $map): array
     {
         if ([] === $ids) {
             return [];
@@ -87,6 +93,13 @@ class DocumentRepository extends ServiceEntityRepository
         if ([] === $found) {
             return [];
         }
+        $em = $this->getEntityManager();
+        $held = [];
+        foreach ([Document::class, DocumentOperation::class, CashTransaction::class] as $class) {
+            foreach ($em->getUnitOfWork()->getIdentityMap()[$class] ?? [] as $entity) {
+                $held[spl_object_id($entity)] = true;
+            }
+        }
         /** @var list<Document> $documents */
         $documents = $this->createQueryBuilder('d')
             ->addSelect('o', 'c', 't')
@@ -102,7 +115,16 @@ class DocumentRepository extends ServiceEntityRepository
         $order = array_flip($found);
         usort($documents, static fn (Document $a, Document $b): int => $order[$a->getId()] <=> $order[$b->getId()]);
 
-        return $documents;
+        $result = $map($documents);
+        foreach ($documents as $document) {
+            foreach (array_filter([$document, $document->getCashTransaction(), ...$document->getOperations()]) as $entity) {
+                if (!isset($held[spl_object_id($entity)])) {
+                    $em->detach($entity);
+                }
+            }
+        }
+
+        return $result;
     }
 
     /** @param string[] $categoryIds */

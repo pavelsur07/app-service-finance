@@ -57,6 +57,7 @@ final readonly class ProcessAccrualAction
                     if ($state['fingerprint'] !== $fingerprint) {
                         $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $document->date ?? $today, sprintf('ОПиУ %s, правила №%d', $sourceId, $settings['revision']), $sourceId.':'.Uuid::uuid7()->toString(), $lines, 'accrual');
                         $result['fingerprint'] = $fingerprint;
+                        $this->settings->retryNegative($companyId);
                     }
                     $posted = array_key_exists('document_id', $result) ? $result['document_id'] : $state['document_id'];
                     $outcome = $result['failure'] ?? (null === $posted ? 'Исключено' : 'Проведено');

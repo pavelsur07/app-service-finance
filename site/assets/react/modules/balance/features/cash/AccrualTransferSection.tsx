@@ -9,6 +9,7 @@ import { DatePill } from '../common/DatePill';
 import type { CashApi } from './cash.api';
 import { accrualTransferUrl, isConflict, PAGES } from './cash.api';
 import type { AccrualTransfer, Money } from './cash.types';
+import { transferStatus } from './accrualModel';
 import { amountText, number } from './reviewModel';
 
 export interface AccrualTransferSectionProps {
@@ -74,7 +75,7 @@ export function AccrualTransferSection({ api, date, today, start, revision, mine
                     <>
                         <div className="vf-bk-pass">
                             <div>
-                                <div className="vf-bk-t" role="status">{report.total === 0 ? 'Документов ОПиУ за период нет' : report.matched ? `Все документы ОПиУ начислены: ${number(report.total)}` : `Не начислено документов: ${number(report.missing)} из ${number(report.total)}`}</div>
+                                <div className="vf-bk-t" role="status">{transferStatus(report)}</div>
                                 {report.cost !== '0' && <div className="vf-bk-s is-bad">Себестоимость {amountText(report.cost, money)} за период не начислена.</div>}
                                 {report.ready > 0 && <div className="vf-bk-s">Готово к проведению: {number(report.ready)}{report.ready < report.missing && '. Остальные ждут разбора или следующей передачи'}.</div>}
                                 {report.ready > 0 && !mine && <div className="vf-bk-s"><b>Передать документы может тот, кто включил автопроведение.</b></div>}

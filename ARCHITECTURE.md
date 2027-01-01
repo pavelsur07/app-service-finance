@@ -933,6 +933,8 @@ API: `GET /api/balance/accruals` — состояние и правила, `POST
 Контрагентов площадок шаблон узнаёт по ИНН через `CounterpartyFacade::activeByInns(companyId, inns)` и предлагает исключение, без подтверждения его не пишет.
 `AccrualReconciliation::report()` сверяет каждый документ ОПиУ с проводкой, `transfer()` ставит в очередь до 500 проверенных по
 `digest`. При включённых начислениях неполная сверка запрещает закрытие месяца; себестоимость и ручная прибыль — только показ.
+Проведённый документ закрытого месяца после смены правил или формул ОПиУ не пересчитывается; его правку отмечает очередь (`due`).
+Отказы из-за отрицательного остатка обеих очередей повторяет любая новая проводка (`CashPostingSettings::retryNegative()`).
 
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 
@@ -3338,6 +3340,8 @@ findByIdAndCompany(string $categoryId, string $companyId): ?PLCategoryDTO
 
 `FinanceFacade::accrualDocuments(companyId, from, to, ids?, after?, limit?): list<AccrualDocument>` — действующие документы
 по дате и id, только чтение. `AccrualLine.effect` — изменение прибыли в рублях со знаком регистра (`DocumentPlContribution`).
+Состав прибыли — `ProfitCategories`: статья обязана входить в «Чистую прибыль» ровно своей суммой. Коэффициент, вес, повтор, ставка
+или условие в формулах — `AccrualDocument.issue`, документ остаётся на разборе. Прочитанные сущности отсоединяются от EntityManager.
 `inProfit` определяет `ProfitCategories` по формулам дерева компании от кодов `NET_PROFIT` и `PROFIT_DISTR_TOTAL`: справочная
 «Выручка с СПП» не входит. `costOfGoods` — ветка `COGS_PRODUCT`. Строка без статьи или проекта, валютная оплата и дерево без
 `NET_PROFIT` дают `issue` без строк.

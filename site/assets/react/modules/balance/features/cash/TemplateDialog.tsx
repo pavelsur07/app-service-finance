@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
@@ -28,6 +28,15 @@ const SECTIONS: Record<CashRule['section'], string> = { money: '', in: 'Пост
 /** «Заполнить по шаблону»: выбор, затем предпросмотр без записи. */
 export function TemplateDialog({ api, rules, enabled, money, onStop, onReload, onApplied, onClose }: TemplateDialogProps): JSX.Element {
     const accruals = useResource<AccrualView>(ACCRUALS_URL);
+    const { reload: reloadAccruals } = accruals;
+    // Правила перечитаны: статьи начислений хранятся в тех же настройках и тоже устарели.
+    const seen = useRef(rules.revision);
+    useEffect(() => {
+        if (seen.current !== rules.revision) {
+            seen.current = rules.revision;
+            reloadAccruals();
+        }
+    }, [rules.revision, reloadAccruals]);
     const payments = presetRows(rules.rows);
     const rows: PresetLine[] = [
         ...payments.map(({ rule, accountId }) => ({ key: rule.key, accountId, title: SECTIONS[rule.section] + rule.name, hint: rule.hint })),
@@ -57,6 +66,7 @@ export function TemplateDialog({ api, rules, enabled, money, onStop, onReload, o
             setError(errorText(e));
             if (isConflict(e)) {
                 onReload();
+                reloadAccruals();
             }
         } finally {
             setBusy(false);

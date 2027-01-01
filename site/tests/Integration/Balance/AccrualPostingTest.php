@@ -161,7 +161,7 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame('10000', $this->balances()['payroll']);
     }
 
-    public function testClosedMonthIsNotChangedAndBlocksNothingElse(): void
+    public function testClosedMonthIsNotChanged(): void
     {
         $this->enable();
         $document = $this->salary('100.00', '2024-01-31');
@@ -174,11 +174,84 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame('10000', $this->balances()['payroll']);
     }
 
+    public function testRuleChangeAfterClosingDoesNotBlockTheNextMonth(): void
+    {
+        $revision = $this->enable();
+        $january = $this->salary('100.00', '2024-01-31');
+        $this->handle($january);
+        $this->closeJanuary();
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_AP_OTHER']]);
+        $february = $this->salary('30.00', '2024-02-28');
+        $this->handle($february);
+
+        $report = $this->reconciliation()->report($this->id, '2024-02-29');
+        self::assertSame([], $report['issues'] ?? null);
+        self::assertSame('10000', $this->balance('ACC_PAYROLL'));
+        self::assertSame('3000', $this->balance('ACC_AP_OTHER'));
+
+        // Правка самого документа закрытого месяца по-прежнему видна.
+        $line = $january->getOperations()->first();
+        self::assertInstanceOf(\App\Finance\Entity\DocumentOperation::class, $line);
+        $line->setAmount('70.00');
+        $this->em->flush();
+        self::assertFalse($this->reconciliation()->report($this->id, '2024-02-29')['matched'] ?? true);
+        $this->handle($january);
+        self::assertFalse($this->reconciliation()->report($this->id, '2024-02-29')['matched'] ?? true);
+    }
+
+    public function testRuleChangeInOpenMonthIsReported(): void
+    {
+        $revision = $this->enable();
+        $this->handle($this->salary('100.00', '2024-01-31'));
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => $this->accounts['ACC_AP_OTHER']]);
+
+        self::assertFalse($this->reconciliation()->report($this->id, '2024-01-31')['matched'] ?? true);
+    }
+
+    public function testManualProfitChangeInvalidatesTheCheck(): void
+    {
+        $this->salary('100.00', '2024-01-31');
+        $this->enable();
+        $report = $this->reconciliation()->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        $draft = $this->ledger->saveDraft($this->id, $this->actor, 'manual-profit', 'operation', '2024-01-20', 'Прибыль вручную', [
+            ['accountId' => $this->accounts['ACC_RETAINED'], 'direction' => 'increase', 'amount' => '10.00'],
+            ['accountId' => $this->accounts['ACC_PAYROLL'], 'direction' => 'decrease', 'amount' => '10.00'],
+        ]);
+        $this->connection->update('balance_accounts', ['allow_negative' => 1], ['company_id' => $this->id, 'id' => $this->accounts['ACC_PAYROLL']]);
+        $this->ledger->post($this->id, $this->actor, $draft, 1);
+
+        try {
+            $this->reconciliation()->transfer($this->id, $this->actor, '2024-01-31', $report['digest']);
+            self::fail('Ручная прибыль после проверки не замечена.');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+    }
+
+    public function testAccrualRefusedByNegativeBalanceReturnsAfterAnotherPosting(): void
+    {
+        $revision = $this->enable();
+        $sales = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => 'REV_NOT_SPP']);
+        self::assertInstanceOf(PLCategory::class, $sales);
+        $this->cashSettings->save($this->id, $this->actor, $revision, ['accrual:category:'.$sales->getId() => $this->accounts['ACC_PAYROLL']]);
+        $this->connection->update('balance_accounts', ['allow_negative' => 0], ['company_id' => $this->id, 'id' => $this->accounts['ACC_PAYROLL']]);
+        $income = $this->persistDocument('SALE', project: $this->project, operations: [[$sales, '60.00']], date: '2024-01-30');
+        $this->handle($income);
+        self::assertStringStartsWith(BalanceLedgerService::NEGATIVE_BALANCE, (string) $this->failure($income));
+        self::assertNull($this->due($income));
+
+        $this->handle($this->salary('100.00', '2024-01-30'));
+        self::assertNotNull($this->due($income));
+        $this->handle($income);
+        self::assertSame('4000', $this->balances()['payroll']);
+    }
+
     public function testHistoryIsTransferredByCheckedDigest(): void
     {
         $old = $this->salary('100.00', '2024-01-31');
         $this->enable();
-        $reconciliation = new AccrualReconciliation($this->connection, $this->access, $this->cashSettings, self::getContainer()->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), self::getContainer()->get(FinanceFacade::class), self::getContainer()->get(\App\Balance\Application\AccrualCalculator::class));
+        $reconciliation = $this->reconciliation();
         $report = $reconciliation->report($this->id, '2024-01-31');
         self::assertNotNull($report);
         self::assertSame([(string) $old->getId()], $report['ready']);
@@ -458,6 +531,13 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame([], $catalog->accruals($this->id)['suggestions']);
         $action->undo($this->id, $this->actor, 1);
         self::assertSame([], $this->cashSettings->read($this->id)['rules']);
+    }
+
+    private function reconciliation(): AccrualReconciliation
+    {
+        $c = self::getContainer();
+
+        return new AccrualReconciliation($this->connection, $this->access, $this->cashSettings, $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $c->get(FinanceFacade::class), $c->get(\App\Balance\Application\AccrualCalculator::class));
     }
 
     private function closeJanuary(): void

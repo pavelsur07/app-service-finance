@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { presetGroups, startMonths, visibleAccruals } from './accrualModel';
+import { presetGroups, startMonths, transferStatus, visibleAccruals } from './accrualModel';
 import type { AccrualRule, CashAccount } from './cash.types';
 
 const rule = (key: string, name: string, accountId: string | null = null): AccrualRule => ({ key, kind: 'category', name, accountId, suggested: null });
@@ -20,6 +20,12 @@ describe('начисления', () => {
     it('предлагает прежний месяц начала, иначе текущий', () => {
         expect(startMonths({ bookStart: '2026-08-10', start: null }, '2027-01-01')).toEqual({ min: '2026-08', max: '2027-01', value: '2027-01' });
         expect(startMonths({ bookStart: '2026-08-10', start: '2026-10-01' }, '2027-01-01').value).toBe('2026-10');
+    });
+
+    it('проводка удалённого документа видна, даже когда документов не осталось', () => {
+        expect(transferStatus({ total: 0, missing: 1, matched: false })).toBe('Требуют проведения или отмены: 1. Документов ОПиУ за период: 0');
+        expect(transferStatus({ total: 0, missing: 0, matched: true })).toBe('Документов ОПиУ за период нет');
+        expect(transferStatus({ total: 2, missing: 0, matched: true })).toBe('Все документы ОПиУ начислены: 2');
     });
 
     it('ставит оплату и начисление одного счёта рядом', () => {
