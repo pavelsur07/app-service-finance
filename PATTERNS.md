@@ -941,7 +941,7 @@ final class SnapshotShowController extends AbstractController
 - [ ] `#[OA\Tag]` на классе, `#[OA\Get|Post|...]` с `summary` на методе
 - [ ] `#[OA\RequestBody]` если принимает body
 - [ ] `#[OA\Parameter]` для path/query (кроме `companyId` — из сессии, не документировать)
-- [ ] Все HTTP-коды ответа включая 401, 422
+- [ ] Все HTTP-коды ответа включая 401, 422; тело ошибки — `content: new OA\JsonContent(ref: '#/components/schemas/Error')` (схема из `nelmio_api_doc.yaml`, не PHP-класс)
 - [ ] Response-DTO имеет `#[OA\Schema]` с полями как в JSON
 - [ ] Новый тег зарегистрирован в `nelmio_api_doc.yaml`
 - [ ] Запущен `make api-types` (для `/api/account/v1/**` — `make front-api-types`), сгенерированный файл закоммичен

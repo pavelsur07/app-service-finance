@@ -111,9 +111,31 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @description RFC 7807 Problem Details.
-         *     Целевой формат ошибок для нового API.
-         *     Существующие эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
+         * @description Формат ошибок внутреннего API (сессия, `/api/**`) для нового кода.
+         *     Старые эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
+         *     Внешний Bearer-API `/api/external/v1` отвечает схемой Problem.
+         */
+        Error: {
+            error: {
+                /**
+                 * @description Стабильный snake_case-идентификатор причины
+                 * @example document_not_found
+                 */
+                code: string;
+                /**
+                 * @description Сообщение для пользователя
+                 * @example Документ не найден
+                 */
+                message: string;
+                /** @description Ошибки полей формы: имя поля → сообщение; есть только при ошибке валидации */
+                fields?: {
+                    [key: string]: string;
+                };
+            };
+        };
+        /**
+         * @description RFC 7807 Problem Details (`application/problem+json`).
+         *     Только внешний Bearer-API `/api/external/v1`. Внутренний API отвечает схемой Error.
          */
         Problem: {
             /**
@@ -139,7 +161,7 @@ export interface components {
             detail?: string;
             /**
              * @description URI запроса, в котором произошла ошибка
-             * @example /api/marketplaceanalytics
+             * @example /api/external/v1/auth/check
              */
             instance?: string;
         };

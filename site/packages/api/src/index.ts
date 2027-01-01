@@ -150,7 +150,7 @@ function fieldErrors(value: unknown): Record<string, string> | undefined {
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-/** Ошибки легаси-эндпоинтов до RFC 7807: `{error: "текст"}` или `{type, message}`. */
+/** Ошибки легаси-эндпоинтов до формата `{error: {code, message}}`: `{error: "текст"}` или `{type, message}`. */
 function legacyErrorMessage(data: unknown): string | null {
   if (typeof data !== 'object' || data === null) {
     return null;

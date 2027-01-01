@@ -28,12 +28,36 @@ nelmio_api_doc:
                     name: PHPSESSID
                     description: 'Session cookie, устанавливается после логина через /login'
             schemas:
+                Error:
+                    type: object
+                    description: |
+                        Формат ошибок внутреннего API (сессия, `/api/**`) для нового кода.
+                        Старые эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
+                        Внешний Bearer-API `/api/external/v1` отвечает схемой Problem.
+                    required: [error]
+                    properties:
+                        error:
+                            type: object
+                            required: [code, message]
+                            properties:
+                                code:
+                                    type: string
+                                    example: 'document_not_found'
+                                    description: 'Стабильный snake_case-идентификатор причины'
+                                message:
+                                    type: string
+                                    example: 'Документ не найден'
+                                    description: 'Сообщение для пользователя'
+                                fields:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                    description: 'Ошибки полей формы: имя поля → сообщение; есть только при ошибке валидации'
                 Problem:
                     type: object
                     description: |
-                        RFC 7807 Problem Details.
-                        Целевой формат ошибок для нового API.
-                        Существующие эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
+                        RFC 7807 Problem Details (`application/problem+json`).
+                        Только внешний Bearer-API `/api/external/v1`. Внутренний API отвечает схемой Error.
                     required: [title, status]
                     properties:
                         type:
@@ -55,7 +79,7 @@ nelmio_api_doc:
                             description: 'Детальное описание конкретного случая'
                         instance:
                             type: string
-                            example: '/api/marketplaceanalytics'
+                            example: '/api/external/v1/auth/check'
                             description: 'URI запроса, в котором произошла ошибка'
         security:
             - SessionCookie: []
