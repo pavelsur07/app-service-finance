@@ -71,6 +71,9 @@ final class CashPostingSettingsTest extends IntegrationTestCase
     public function testSyncHidesStoresWithoutMarketplaceReadAndRequiresWriteForRetry(bool $canRead): void
     {
         $this->openBook();
+        $connection = \App\Tests\Builders\MoySklad\MoySkladConnectionBuilder::aConnection()->withCompanyId($this->id)->build();
+        $this->em->persist($connection);
+        $this->em->flush();
         $container = self::getContainer();
         $active = $this->createStub(ActiveCompanyService::class);
         $active->method('getActiveCompany')->willReturn($this->company);
@@ -86,7 +89,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $result = json_decode((string) $read(new \Symfony\Component\HttpFoundation\Request())->getContent(), true, flags: \JSON_THROW_ON_ERROR);
         self::assertSame($canRead, $result['readStores']);
         self::assertFalse($result['writeStores']);
-        self::assertSame([], $result['stores']);
+        self::assertSame($canRead ? [$connection->getId()] : [], array_column($result['stores'], 'connection'));
         $retry = new \App\Balance\Controller\Api\Sync\RetrySyncController($active, $this->rights, $sync, $security, $stores, $this->connection);
         $this->expectException(AccessDeniedException::class);
         $retry(new \Symfony\Component\HttpFoundation\Request([], ['kind' => 'store', 'id' => \Ramsey\Uuid\Uuid::uuid7()->toString()]));
