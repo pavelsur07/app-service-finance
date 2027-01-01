@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Balance\Controller\Api\Article;
 
 use App\Balance\Application\BalanceStructureService;
+use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Security\BalanceAccess;
 use App\Shared\Service\ActiveCompanyService;
 use OpenApi\Attributes as OA;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -16,7 +18,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route('/api/balance/articles/{id}/delete', name: 'api_balance_articles_delete', methods: ['POST'])]
 final readonly class DeleteArticleController
 {
-    public function __construct(private ActiveCompanyService $activeCompany, private BalanceAccess $access, private BalanceStructureService $structure)
+    public function __construct(private ActiveCompanyService $activeCompany, private BalanceAccess $access, private BalanceStructureService $structure, private LoggerInterface $logger)
     {
     }
 
@@ -27,7 +29,13 @@ final readonly class DeleteArticleController
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $actor = $this->access->actor($companyId, 'manage');
-        $this->structure->deleteCategory($companyId, $actor, $id);
+        try {
+            $this->structure->deleteCategory($companyId, $actor, $id);
+        } catch (BalanceLedgerException $exception) {
+            $this->logger->warning('Отказ в удалении статьи баланса.', ['status' => $exception->statusCode]);
+
+            throw $exception;
+        }
 
         return new JsonResponse(['deleted' => true]);
     }

@@ -19,3 +19,4 @@ stage_base_commit 93031552c930b7c0f461f99a6f6ef1c53da4b27a
 Stage 2 stage_base_commit 3e27d0274. DoD см. Stage 2 и TASK.md §2.
 Stage 3 stage_base_commit 7b88137b6. DoD см. Stage 3 и TASK.md §5, §6.
 Stage 4 stage_base_commit 87f6e5017. DoD см. Stage 4 и TASK.md §3, §4.
+Stage 5 stage_base_commit 5c6c29c63. DoD — история по §7, удалены неиспользуемые формы, повторены замеры.

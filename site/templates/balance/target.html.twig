@@ -20,7 +20,7 @@
         </div>
     </div>
     {% set props = props|merge({csrfToken: csrf_token('balance_api')}) %}
-    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+    <section class="mb-4"><div class="card vf-card mb-3"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div></div>
     <div data-island="balance-target" data-props="{{ props|json_encode|e('html_attr') }}">
         <div class="vf-ops-empty" role="status">Загрузка…</div>
     </div>

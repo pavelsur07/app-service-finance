@@ -85,7 +85,7 @@ final class GrantBalanceAccessAction
                 $this->db->insert('balance_audit_events', ['id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'object_type' => 'access', 'object_id' => $userId, 'action' => 'grant_changed', 'author_id' => $actorId, 'changes' => json_encode($after + ['before' => $before], \JSON_THROW_ON_ERROR), 'created_at' => $now]);
             }
             if ($changed) {
-                $this->db->executeStatement('UPDATE balance_books SET version=version+1,updated_at=? WHERE company_id=?',[$now, $companyId]);
+                $this->db->executeStatement('UPDATE balance_books SET version=version+1,updated_at=? WHERE company_id=?', [$now, $companyId]);
             }
         });
     }

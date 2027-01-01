@@ -25,6 +25,42 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testJourneyFromSetupToReopenedPeriodHistory(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset,$passive] = $this->accounts($companyId);
+        $lines = [[$asset, 'increase', '10.00'], [$passive, 'increase', '10.00']];
+        $this->postDocument($client, 'opening', '2026-08-01', $lines);
+        $this->postDocument($client, 'operation', '2026-08-02', $lines);
+        $url = '/api/balance/accounts/'.$asset.'/target';
+        $snapshot = $this->api($client, $url.'?date=2026-08-03');
+        self::assertSame('2000', $snapshot['balance']);
+        $headers = $this->screenHeaders($client, 'periods');
+        $client->jsonRequest('POST', $url, ['date' => '2026-08-03', 'target' => '3000', 'post' => true, 'reason' => 'Пересчёт', 'requestKey' => Uuid::uuid7()->toString(), 'journalVersion' => $snapshot['journalVersion'], 'lines' => [['accountId' => $passive, 'direction' => 'increase', 'amount' => '1000']]], $headers);
+        self::assertResponseIsSuccessful();
+        $document = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('3000', $this->api($client, $url.'?date=2026-08-03')['balance']);
+        foreach (['close' => [], 'reopen' => ['reason' => 'Дополнение']] as $action => $params) {
+            $client->jsonRequest('POST', '/api/balance/periods/2026-08-01/'.$action, $params, $headers);
+            self::assertResponseIsSuccessful();
+        }
+        $db = $this->em()->getConnection();
+        $period = $db->fetchOne('SELECT id FROM balance_periods WHERE company_id=?', [$companyId]);
+        $events = $this->api($client, '/api/balance/history/period/'.$period)['items'];
+        self::assertSame(['Открытие периода', 'Закрытие периода'], array_column($events, 'action'));
+        self::assertContains('Баланс сходится', array_column($events[1]['changes'], 'label'));
+        $history = $this->api($client, '/api/balance/history/operation/'.$document['id']);
+        self::assertSame(['Проведение', 'Расчёт корректировки', 'Создание черновика'], array_column($history['items'], 'action'));
+        self::assertStringNotContainsString($asset, serialize($history));
+        foreach ($db->fetchAllAssociative("SELECT DISTINCT object_type,object_id FROM balance_audit_events WHERE company_id=? AND object_type IN ('article','account','book','operation')", [$companyId]) as $subject) {
+            $page = $this->api($client, '/api/balance/history/'.$subject['object_type'].'/'.$subject['object_id']);
+            self::assertNotEmpty($page['items']);
+            self::assertNotNull($page['object']['href']);
+        }
+    }
+
     public function testTargetSplitAcrossSidesWithoutFractionAndDateGuards(): void
     {
         $client = static::createClient();
@@ -315,6 +351,40 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
+    public function testHistoryAcrossPagesForDeletedObjectAndFormerAuthor(): void
+    {
+        $client = static::createClient();
+        $company = $this->loginOwner($client);
+        $this->configure($client);
+        $author = UserBuilder::aUser()->withIndex(51)->build();
+        $this->em()->persist($author);
+        $this->em()->flush();
+        $id = Uuid::uuid7()->toString();
+        $url = '/balance/history/operation/'.$id;
+        foreach ([$url, '/api'.$url] as $path) {
+            $client->request('GET', $path);
+            self::assertResponseStatusCodeSame(404);
+        }
+        $db = $this->em()->getConnection();
+        for ($i = 0; $i <= 50; ++$i) {
+            $db->insert('balance_audit_events', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company, 'object_type' => 'operation', 'object_id' => $id, 'action' => match ($i) {
+                0 => 'create_draft',1 => 'update_draft',50 => 'delete_draft',default => 'future_action',
+            }, 'author_id' => $author->getId(), 'changes' => json_encode(['reason' => 'Версия '.$i, 'number' => 18, 'request_hash' => 'hidden'], \JSON_THROW_ON_ERROR), 'created_at' => '2026-08-03 12:00:'.sprintf('%02d', $i)]);
+        }
+        $page = $this->api($client, '/api'.$url);
+        self::assertNull($page['object']['href']);
+        self::assertStringContainsString('18', $page['object']['title']);
+        self::assertCount(50, $page['items']);
+        self::assertSame('Изменение', $page['items'][1]['action']);
+        self::assertSame([], $page['items'][1]['changes']);
+        self::assertStringContainsString('бывший участник', $page['items'][49]['author']);
+        self::assertSame(['label' => 'Основание', 'before' => 'Версия 0', 'after' => 'Версия 1'], $page['items'][49]['changes'][0]);
+        self::assertStringNotContainsString('hidden', serialize($page));
+        $db->executeStatement('UPDATE balance_audit_events SET company_id=? WHERE company_id=? AND object_id=?', [Uuid::uuid7()->toString(), $company, $id]);
+        $client->request('GET', '/api'.$url);
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testAllScreensUseLegacyShellAndHighlightTheirSection(): void
     {
         $client = static::createClient();
@@ -325,6 +395,12 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $this->postDocument($client, 'operation', '2026-08-02', [[$asset, 'increase', '10.00'], [$passive, 'increase', '10.00']]);
         $documentId = (string) $this->em()->getConnection()->fetchOne('SELECT id FROM balance_operations WHERE company_id=? AND kind=?', [$companyId, 'operation']);
         $articleId = (string) $this->em()->getConnection()->fetchOne('SELECT article_id FROM balance_accounts WHERE company_id=? AND id=?', [$companyId, $asset]);
+        $db = $this->em()->getConnection();
+        $bookId = $db->fetchOne('SELECT id FROM balance_books WHERE company_id=?', [$companyId]);
+        $accessId = $db->fetchOne("SELECT author_id FROM balance_audit_events WHERE company_id=? AND action='configure'", [$companyId]);
+        $client->jsonRequest('POST', '/api/balance/periods/2026-08-01/close', [], $this->screenHeaders($client, 'periods'));
+        self::assertResponseIsSuccessful();
+        $periodId = $db->fetchOne('SELECT id FROM balance_periods WHERE company_id=?', [$companyId]);
         // Выбранный пользователем новый интерфейс не меняет оболочку Баланса.
         $client->getCookieJar()->set(new \Symfony\Component\BrowserKit\Cookie('ui_mode', 'app'));
         foreach ([
@@ -346,9 +422,9 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             '/balance/history/account/'.$asset => 'Счета учёта',
             '/balance/history/article/'.$articleId => 'Статьи баланса',
             '/balance/history/operation/'.$documentId => 'Документы',
-            '/balance/history/period/'.$documentId => 'Периоды',
-            '/balance/history/book/'.$documentId => 'Основные',
-            '/balance/history/access/'.$documentId => 'Права доступа',
+            '/balance/history/period/'.$periodId => 'Периоды',
+            '/balance/history/book/'.$bookId => 'Основные',
+            '/balance/history/access/'.$accessId => 'Права доступа',
         ] as $path => $section) {
             $client->request('GET', $path);
             self::assertResponseIsSuccessful($path);
@@ -446,13 +522,15 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $path = '/balance/history/account/'.$asset;
         $client->request('GET', $path.'?from=2026-08-01&to=2026-08-31');
         self::assertResponseIsSuccessful();
-        $next = $client->getCrawler()->filter('[data-balance-root] a[aria-label="Вперёд"]')->link();
-        self::assertSame($path, parse_url($next->getUri(), \PHP_URL_PATH));
-        parse_str((string) parse_url($next->getUri(), \PHP_URL_QUERY), $query);
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-history"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($path, parse_url($props['next'], \PHP_URL_PATH));
+        parse_str((string) parse_url($props['next'], \PHP_URL_QUERY), $query);
         self::assertSame(['from' => '2026-08-01', 'to' => '2026-08-31', 'page' => '2'], $query);
-        $client->click($next);
+        $client->request('GET', $props['next']);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-balance-root]', 'Показано с 51');
+        $data = $this->api($client, '/api'.$props['next']);
+        self::assertSame(51, $data['first']);
+        self::assertNotEmpty($data['items']);
     }
 
     public function testDraftDeletionKeepsCsrfAndVersion(): void

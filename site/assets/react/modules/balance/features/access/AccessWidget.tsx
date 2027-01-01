@@ -21,13 +21,14 @@ export function AccessWidget({csrfToken}:AccessPageProps): JSX.Element {
     if (!data.configured) return <p className="card-body">Сначала выберите валюту и дату. <a href="/balance/setup">Начало учёта</a></p>;
     const busy = loading || mutation.busy;
     return <>
-        <div className="vf-bx-h"><h2>Права участников</h2><span>Изменено {pending.length}</span>
+        {saved && <div role="status" className="vf-bx-ok">Права сохранены</div>}
+        {mutation.error && <div role="alert" className="alert alert-warning">{mutation.error}</div>}
+        <RightsTable {...{busy,edits}} members={data.members} change={(id,rights)=>{setSaved(false);setEdits({...edits,[id]:rights});}}/>
+        <div className="vf-bx-h"><span>Изменено {pending.length}</span>
+            {pending.length>0 && <button className="btn" disabled={busy} onClick={()=>setEdits({})}>Отменить</button>}
             <button disabled={busy || !pending.length} className="btn btn-primary" onClick={()=>void mutation.save(url,{changes:pending},()=>{
                 setEdits({});setSaved(true);reload();
             })}>Сохранить</button>
         </div>
-        {saved && <div role="status" className="vf-bx-ok">Права сохранены</div>}
-        {mutation.error && <div role="alert" className="alert alert-warning">{mutation.error}</div>}
-        <RightsTable {...{busy,edits}} members={data.members} change={(id,rights)=>{setSaved(false);setEdits({...edits,[id]:rights});}}/>
     </>;
 }

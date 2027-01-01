@@ -98,7 +98,7 @@ final readonly class BalanceStructureService
             }
             $this->em->remove($category);
             $this->em->flush();
-            $this->audit($companyId, $actorId, 'article', $id, 'delete');
+            $this->audit($companyId, $actorId, 'article', $id, 'delete', ['name' => $category->getName()]);
         });
     }
 
@@ -197,13 +197,13 @@ final readonly class BalanceStructureService
         $this->access->require($companyId, $actorId, 'manage');
         $this->transaction(function () use ($companyId, $actorId, $id): void {
             $this->lock($companyId, $actorId);
-            $this->account($companyId, $id);
+            $account = $this->account($companyId, $id);
             if ($this->hasDocumentReference($companyId, 'account', $id) || $this->db->fetchOne('SELECT 1 FROM balance_operation_lines WHERE company_id=? AND account_id=? LIMIT 1', [$companyId, $id])) {
                 throw new BalanceLedgerException('Счет используется в документах. Используйте архив.');
             }
             $this->db->delete('balance_account_states', ['company_id' => $companyId, 'account_id' => $id]);
             $this->db->delete('balance_accounts', ['company_id' => $companyId, 'id' => $id]);
-            $this->audit($companyId, $actorId, 'account', $id, 'delete');
+            $this->audit($companyId, $actorId, 'account', $id, 'delete', ['name' => $account['name']]);
         });
     }
 
@@ -306,7 +306,7 @@ SQL, ['company' => $companyId, 'id' => $id]);
     /** @return array<string, mixed> */
     private function categoryData(BalanceCategory $category): array
     {
-        return ['name' => $category->getName(), 'sortOrder' => $category->getSortOrder(), 'archived' => $category->isArchived(), 'type' => $category->getType()->value, 'parentId' => $category->getParent()?->getId(), 'kind' => $category->getKind(), 'code' => $category->getCode()];
+        return ['visible' => $category->isVisible(), 'name' => $category->getName(), 'sortOrder' => $category->getSortOrder(), 'archived' => $category->isArchived(), 'type' => $category->getType()->value, 'parentId' => $category->getParent()?->getId(), 'kind' => $category->getKind(), 'code' => $category->getCode()];
     }
 
     /** @param array<string, mixed> $changes */

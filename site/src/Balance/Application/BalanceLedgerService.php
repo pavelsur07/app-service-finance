@@ -775,7 +775,7 @@ SQL, ['company' => $companyId, 'operation' => $operationId, 'date' => $date, 'ma
         if (!Uuid::isValid($id)) {
             throw new BalanceLedgerException('Документ не найден.', 404);
         }
-        $operation = $this->connection->fetchAssociative('SELECT id, kind, operation_date, status, reason, version, original_operation_id, request_key, request_hash FROM balance_operations WHERE company_id = :company AND id = :id', ['company' => $companyId, 'id' => $id]);
+        $operation = $this->connection->fetchAssociative('SELECT id, number, kind, operation_date, status, reason, version, original_operation_id, request_key, request_hash FROM balance_operations WHERE company_id = :company AND id = :id', ['company' => $companyId, 'id' => $id]);
         if (false === $operation) {
             throw new BalanceLedgerException('Документ не найден в активной компании.', 404);
         }

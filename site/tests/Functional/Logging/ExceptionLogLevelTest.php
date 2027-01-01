@@ -75,10 +75,9 @@ final class ExceptionLogLevelTest extends WebTestCaseBase
         // Кнопка удаления живёт на странице редактирования статьи.
         $crawler = $client->request('GET', '/balance/structure/'.$groupId.'/edit');
         self::assertResponseIsSuccessful();
-        $trigger = $crawler->filter('button[data-confirm-action="/balance/structure/'.$groupId.'/delete"]');
-        self::assertCount(1, $trigger, 'Для группы со статьями должно быть подтверждение удаления.');
-
-        $this->submitConfirmTrigger($client, $trigger);
+        $props = json_decode((string) $crawler->filter('[data-island="balance-structure"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('blocked', $props['editor']['removal']);
+        $client->jsonRequest('POST', '/api/balance/articles/'.$groupId.'/delete', [], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
 
         // Клиент перезагружает ядро перед каждым запросом, кроме первого: обработчик берём из
         // контейнера, обслужившего именно этот запрос, иначе он не увидит его записей.
@@ -86,7 +85,7 @@ final class ExceptionLogLevelTest extends WebTestCaseBase
         $handler = static::getContainer()->get(TestHandler::class);
 
         self::assertSame(422, $client->getResponse()->getStatusCode());
-        self::assertStringContainsString('Используйте архив', (string) $client->getResponse()->getContent());
+        self::assertStringContainsString('Используйте архив', json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['error']['message']);
         // hasErrorRecords() сверяет ровно уровень ERROR, а в проде было CRITICAL — смотрим всё от ERROR и выше.
         $incidents = array_filter(
             $handler->getRecords(),

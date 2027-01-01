@@ -383,7 +383,9 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         $preview = $checks->inspect($this->id, '2024-01-01', '2024-01-01');
         self::assertFalse($preview['checks']['cash']);
         self::assertNull($preview['cash']);
-        self::assertSame(1, $checks->inspect($this->id, '2024-01-01', '2024-01-01', true)['cash']['missing']);
+        $cash = $checks->inspect($this->id, '2024-01-01', '2024-01-01', true)['cash'];
+        self::assertNotNull($cash);
+        self::assertSame(1, $cash['missing']);
         $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $checks);
         try {
             $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');

@@ -52,7 +52,7 @@ final readonly class SaveArticleController
                 throw new BalanceFieldsException(['code' => 'Код занят статьёй «'.$taken['name'].'».']);
             }
         }
-        $saved = $this->structure->saveCategory($companyId, $actor, $name, $side, $parent, $code, $body->getString('kind', 'article'), $id, $body->getBoolean('isVisible',true));
+        $saved = $this->structure->saveCategory($companyId, $actor, $name, $side, $parent, $code, $body->getString('kind', 'article'), $id, $body->getBoolean('isVisible', true));
 
         return new JsonResponse(['id' => $saved]);
     }

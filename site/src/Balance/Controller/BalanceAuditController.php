@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Balance\Controller;
 
+use App\Balance\Infrastructure\Query\BalanceHistoryQuery;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
-use App\Company\Facade\CompanyFacade;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,7 +21,7 @@ final class BalanceAuditController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly BalanceAccess $access,
         private readonly LedgerQuery $query,
-        private readonly CompanyFacade $companies,
+        private readonly BalanceHistoryQuery $history,
     ) {
     }
 
@@ -33,11 +33,13 @@ final class BalanceAuditController extends AbstractController
             throw $this->createAccessDeniedException();
         }
         $this->access->actor($companyId);
-        $members = [];
-        foreach ($this->companies->listMembers($companyId) as $member) {
-            $members[$member['id']] = $member['label'];
-        }
+        $this->history->subject($companyId, $type, $id);
+        $page = max(1, $request->query->getInt('page', 1));
+        $link = fn (int $number): string => $this->generateUrl('balance_audit', ['type' => $type, 'id' => $id] + array_replace($request->query->all(), ['page' => $number]));
 
-        return $this->render('balance/audit.html.twig', ['audit' => $this->query->audit($companyId, $type, $id, $request->query->getInt('page', 1)), 'objectType' => $type, 'objectId' => $id, 'members' => $members, 'permissions' => $this->access->permissions($companyId), 'book' => $this->query->book($companyId)]);
+        return $this->render('balance/audit.html.twig', [
+            'props' => ['type' => $type, 'id' => $id, 'page' => $page, 'next' => $link($page + 1), 'previous' => $link(max(1, $page - 1))],
+            'objectType' => $type, 'objectId' => $id, 'permissions' => $this->access->permissions($companyId), 'book' => $this->query->book($companyId),
+        ]);
     }
 }

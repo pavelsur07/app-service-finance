@@ -7,6 +7,7 @@ import { toDecimal, formatShort, withSymbol } from '../common/money';
 import { PAGES } from '../document/document.api';
 import { direction, distribute, signed } from './target';
 import { TargetLines } from './TargetLines';
+import '../document/document.css';
 import '../common/extra-screens.css';
 import '../common/balance-screens.css';
 
@@ -76,11 +77,14 @@ function TargetForm(props:TargetPageProps): JSX.Element {
         }
     }
     if (data && !data.initialized) return <NotStarted canManage={props.manage}/>;
-    return <div className="vf-bx-next"><fieldset disabled={busy} className="border-0 p-0 m-0">
-        <h2>Правильный остаток</h2>
-        <div className="row my-3"><label className="col-md-5">Дата<input className="form-control" type="date" min={props.start} max={props.today} value={date} onChange={e=>{setDate(e.target.value); if (conflict === 'balance') {setConflict(null); setError('');}}}/>
+    return <div className="vf-docform-grid vf-docform-grid--aside vf-bd">
+        <fieldset disabled={busy} className="vf-docform-main border-0 p-0 m-0">
+        <section className="card vf-docform-section">
+        <div className="card-header"><h2 className="card-title">Каким должен быть остаток</h2></div>
+        <div className="card-body">
+        <div className="row mb-3"><label className="col-md-5">На конец дня<input className="form-control" type="date" min={props.start} max={props.today} value={date} onChange={e=>{setDate(e.target.value); if (conflict === 'balance') {setConflict(null); setError('');}}}/>
             {snapshot.invalid && <span className="text-danger">Выберите дату в открытом периоде от начала учёта до сегодня.</span>}</label>
-            <label className="col-md-7">Правильный остаток, {symbol}<input className="form-control" value={target} onChange={e=>setTarget(e.target.value)}/>
+            <label className="col-md-7">Правильный остаток, {symbol}<input className="form-control" inputMode="decimal" value={target} onChange={e=>setTarget(e.target.value)}/>
             {target && wanted === null && <span className="text-danger">Проверьте сумму и точность валюты.</span>}</label></div>
         {snapshot.loading && <p role="status">Загрузка…</p>}
         {snapshot.error && !snapshot.invalid && <p role="alert">{snapshot.error} <button className="btn" onClick={snapshot.reload}>Повторить</button></p>}
@@ -88,14 +92,32 @@ function TargetForm(props:TargetPageProps): JSX.Element {
             {wanted !== null && delta !== null && <><div><dt>Станет</dt><dd>{money(wanted)}</dd></div><div><dt>Разница</dt><dd>{money(delta)}</dd></div></>}</dl>}
         {delta === 0n && <p>Остаток уже такой, менять нечего</p>}
         {wanted !== null && wanted < 0n && !props.allowNegative && <p className="alert alert-warning">На этом счёте отрицательный остаток запрещён.</p>}
-        <TargetLines {...{choices,rows,setRows,amounts,delta,side,money}}/>
-        <label className="form-label mt-3">Основание<textarea className="form-control" value={reason} onChange={e=>setReason(e.target.value)}/></label>
-    </fieldset><aside className="vf-bx-side">
+        </div></section>
+        <section className="card vf-docform-section">
+        <div className="card-header"><div><h2 className="card-title">За счёт чего разница</h2>
+            <span className="text-secondary">Актив и пассив должны остаться равны.</span></div></div>
+        <div className="card-body"><TargetLines {...{choices,rows,setRows,amounts,delta,side,money}}/></div></section>
+        <section className="card vf-docform-section"><label className="card-body">Основание<textarea rows={2} className="form-control" value={reason} onChange={e=>setReason(e.target.value)}/></label>
+        </section></fieldset>
+        <aside className="vf-docform-aside"><section className="card vf-docform-section">
+        <div className="card-header"><h2 className="card-title">Что получится</h2></div>
+        <div className="card-body text-break">
+        {delta ? <><div className="d-flex justify-content-between gap-2"><span>{props.name}</span><b>{money(delta)}</b></div>
+            {selected.map((account,i)=>account && amounts && <div key={account.id} className="d-flex justify-content-between gap-2">
+                <span>{account.name}</span><b>{money(direction(delta,account.side === side)==='increase'?amounts[i]:-amounts[i])}</b>
+            </div>)}</> : <p>Укажите правильный остаток и выберите второй счёт.</p>}
+        <p className="text-secondary mt-2">Остаток изменится после проведения документа.</p>
+        {documentId && <a href={PAGES.document(documentId)}>Открыть документ</a>}
         {error && <div role="alert" className="alert alert-warning">{error}</div>}
         {conflict === 'balance' && <button className="btn mb-2" onClick={()=>{snapshot.reload();setConflict(null);setError('');}}>Обновить расчёт</button>}
-        {props.canPost && <button className="btn btn-primary mb-2" disabled={disabled || !reason.trim()} onClick={()=>void save(true)}>Сохранить и провести</button>}
-        <button className="btn" disabled={disabled} onClick={()=>void save(false)}>Сохранить черновик</button>
-        <p>Остаток изменится после проведения документа.</p>
-        {documentId && <a href={PAGES.document(documentId)}>Открыть документ</a>}
-    </aside></div>;
+        </div></section></aside>
+        <div className="vf-docform-footer vf-df-footer vf-bd-footer">
+            <span>{documentId ? 'Обновление черновика' : 'Новая корректировка'}</span>
+            <div className="btn-list">
+                <a className="btn" href={documentId ? PAGES.document(documentId) : '/balance/accounts/'+id+'/card'}>Отмена</a>
+                <button className="btn" disabled={disabled} onClick={()=>void save(false)}>Сохранить черновик</button>
+                {props.canPost && <button className="btn btn-primary" disabled={disabled || !reason.trim()} onClick={()=>void save(true)}>Сохранить и провести</button>}
+            </div>
+        </div>
+    </div>;
 }

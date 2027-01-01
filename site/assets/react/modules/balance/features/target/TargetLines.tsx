@@ -9,7 +9,7 @@ interface Props {
 export function TargetLines({choices,rows,setRows,amounts,delta,side,money}: Props): JSX.Element {
     const update = (index:number,patch:Partial<Line>):void => setRows(rows.map((row,i)=>i === index ? {...row,...patch} : row));
     return <>
-        <h2 className="mt-4">Второй счёт</h2>
+        <div className="form-label">Второй счёт</div>
         {rows.map((row,index)=>{
             const account = choices.find(a=>a.id === row.accountId) ?? null;
             const amount = amounts?.[index];

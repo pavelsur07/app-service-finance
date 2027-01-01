@@ -49,6 +49,6 @@ final readonly class ReadAccessController
             }
         }
 
-        return new JsonResponse(compact('configured','members'));
+        return new JsonResponse(compact('configured', 'members'));
     }
 }

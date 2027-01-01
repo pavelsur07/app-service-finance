@@ -199,12 +199,6 @@ parameters:
 			path: src/Balance/Facade/BalanceFacade.php
 
 		-
-			message: '#^Class App\\Balance\\Form\\BalanceCategoryFormType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Balance/Form/BalanceCategoryFormType.php
-
-		-
 			message: '#^Class App\\Balance\\Repository\\BalanceCategoryRepository extends generic class Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository but does not specify its types\: T$#'
 			identifier: missingType.generics
 			count: 1
