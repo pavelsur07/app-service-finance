@@ -72,6 +72,8 @@ export default defineConfig({
                 balance_movements_page: "./assets/react/entrypoints/balance_movements_page.tsx",
                 balance_card_page: "./assets/react/entrypoints/balance_card_page.tsx",
                 balance_journal_page: "./assets/react/entrypoints/balance_journal_page.tsx",
+                balance_access_page: "./assets/react/entrypoints/balance_access_page.tsx",
+                balance_setup_page: "./assets/react/entrypoints/balance_setup_page.tsx",
                 balance_periods_page: "./assets/react/entrypoints/balance_periods_page.tsx",
                 balance_target_page: "./assets/react/entrypoints/balance_target_page.tsx",
                 balance_cash_page: "./assets/react/entrypoints/balance_cash_page.tsx",

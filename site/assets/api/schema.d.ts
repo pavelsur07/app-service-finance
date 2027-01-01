@@ -695,6 +695,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Участники и права Баланса */
+        get: operations["get_api_balance_access"];
+        put?: never;
+        /** Сохранить изменённые права */
+        post: operations["post_api_balance_access_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/accounts/{id}/archive": {
         parameters: {
             query?: never;
@@ -1171,6 +1189,41 @@ export interface paths {
         get: operations["get_api_balance_report"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Этапы начала учёта */
+        get: operations["get_api_balance_setup"];
+        put?: never;
+        /** Валюта и начало учёта */
+        post: operations["post_api_balance_setup_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/setup/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Создать типовую структуру */
+        post: operations["post_api_balance_setup_seed"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12701,6 +12754,54 @@ export interface operations {
             };
         };
     };
+    get_api_balance_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Участники и права Баланса */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_access_save: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changes?: {
+                        id?: string;
+                        before?: Record<string, never>;
+                        after?: Record<string, never>;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Сохранить изменённые права */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_balance_accounts_archive: {
         parameters: {
             query?: never;
@@ -14031,6 +14132,72 @@ export interface operations {
             };
             /** @description balance_validation_failed — неверная дата */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Этапы начала учёта */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_setup_save: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency?: string;
+                    /** Format: date */
+                    startDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Валюта и начало учёта */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_setup_seed: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Создать типовую структуру */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

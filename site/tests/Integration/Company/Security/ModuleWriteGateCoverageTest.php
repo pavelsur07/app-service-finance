@@ -91,13 +91,13 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'balance_structure_move' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMoveController::__invoke'],
         'balance_structure_delete' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
         'balance_structure_archive' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
-        'balance_access' => ['balance-manage', 'App\Balance\Controller\BalanceGrantsController::__invoke'],
+        'api_balance_access_save' => ['balance-manage', 'App\Balance\Controller\Api\Access\SaveAccessController::__invoke'],
         'balance_structure_link_money_accounts_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_structure_link_money_funds_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'api_balance_periods_close' => ['balance-periods', 'App\Balance\Controller\Api\Period\ChangePeriodController::__invoke'],
         'api_balance_periods_reopen' => ['balance-periods', 'App\Balance\Controller\Api\Period\ChangePeriodController::__invoke'],
-        'balance_setup' => ['balance-manage', 'App\Balance\Controller\BalanceSetupController::__invoke'],
-        'balance_structure_seed' => ['balance-manage', 'App\Balance\Controller\BalanceStructureSeedController::__invoke'],
+        'api_balance_setup_save' => ['balance-manage', 'App\Balance\Controller\Api\Setup\SaveSetupController::__invoke'],
+        'api_balance_setup_seed' => ['balance-manage', 'App\Balance\Controller\Api\Setup\SeedController::__invoke'],
         'api_balance_account_target_save' => ['balance-prepare', 'App\Balance\Controller\Api\Account\SaveTargetController::__invoke'],
 
         // Онлайн-оплата тарифа: только владелец кабинета (OnlinePaymentTest — участнику 403).

@@ -37,6 +37,30 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     private JournalQuery $journal;
     private CardQuery $cards;
 
+    public function testFormerMemberCanOnlyBeRevokedAndConflictRollsBackBatch(): void
+    {
+        $grant = new GrantBalanceAccessAction($this->connection, $this->access, self::getContainer()->get(CompanyFacade::class));
+        $ids = [Uuid::uuid7()->toString(), Uuid::uuid7()->toString()];
+        foreach ($ids as $id) {
+            $this->connection->insert('balance_access_grants', ['id' => Uuid::uuid7()->toString(), 'user_id' => $id, 'company_id' => $this->company, 'can_prepare' => true]);
+        }
+        $empty = ['prepare' => false, 'post' => false, 'manage_periods' => false, 'reopen_periods' => false];
+        $before = ['prepare' => true] + $empty;
+        try {
+            $grant->batch($this->company, $this->actor, [['id' => $ids[0], 'before' => $before, 'after' => $empty], ['id' => $ids[1], 'before' => $empty, 'after' => $empty]]);
+            self::fail('Не обнаружен конфликт');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        self::assertSame([true, true], array_column($this->query->grants($this->company), 'can_prepare'));
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='grant_changed'", [$this->company]));
+        $grant($this->company, $this->actor, $ids[0], false, false, false);
+        $grant->batch($this->company, $this->actor, [['id' => $ids[1], 'before' => $before, 'after' => $empty]]);
+        self::assertSame([false, false], array_column($this->query->grants($this->company), 'can_prepare'));
+        $this->expectException(BalanceLedgerException::class);
+        $grant($this->company, $this->actor, $ids[0], false, true, false);
+    }
+
     public function testConcurrentClosingSerializesOnBookAndWritesOneEvent(): void
     {
         $first = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());

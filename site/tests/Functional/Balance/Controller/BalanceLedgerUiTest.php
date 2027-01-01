@@ -490,6 +490,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
+        self::assertFalse($this->api($client, '/api/balance/access')['configured']);
         [$asset] = $this->accounts($companyId);
         $client->request('GET', '/balance/accounts/'.$asset.'/edit');
         self::assertResponseRedirects('/balance/accounts?edit='.$asset);
@@ -509,12 +510,14 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
             $this->em()->persist($entity);
         }
         $this->em()->flush();
-        $client->request('GET', '/balance/access');
-        self::assertSelectorExists('input.form-check-input[name="balance_grant[prepare]"]');
-        $client->submitForm('Сохранить права', ['balance_grant[userId]' => $user->getId(), 'balance_grant[prepare]' => true, 'balance_grant[post]' => true]);
-        self::assertResponseRedirects('/balance/access');
-        $client->followRedirect();
-        self::assertSelectorTextContains('tbody', 'Да');
+        $members = $this->api($client, '/api/balance/access')['members'];
+        self::assertTrue($members[0]['owner']);
+        $row = array_column($members, null, 'id')[$user->getId()];
+        self::assertFalse($row['rights']['prepare']);
+        $after = ['prepare' => true, 'post' => true] + $row['rights'];
+        $client->jsonRequest('POST', '/api/balance/access', ['changes' => [['id' => $row['id'], 'before' => $row['rights'], 'after' => $after]]], $this->screenHeaders($client, 'access'));
+        self::assertResponseIsSuccessful();
+        self::assertSame($after, array_column($this->api($client, '/api/balance/access')['members'], 'rights', 'id')[$row['id']]);
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $companyId);
         $client->request('GET', '/balance/documents/new');
@@ -551,20 +554,29 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $grant = BalanceAccessGrantBuilder::aBalanceAccessGrant()->withCompanyId($companyId)->withReopenPeriods()->build();
         $this->em()->persist($grant);
         $this->em()->flush();
-        $crawler = $client->request('GET', '/balance/access');
-        self::assertResponseIsSuccessful();
-        self::assertCount(5, $crawler->filter('tbody tr')->first()->filter('td'));
-        self::assertSame('Да', trim($crawler->filter('tbody tr')->first()->filter('td')->eq(4)->text()));
+        $this->configure($client);
+        $row = array_column($this->api($client, '/api/balance/access')['members'], null, 'id')[$grant->getUserId()];
+        self::assertCount(4, $row['rights']);
+        self::assertTrue($row['rights']['reopen_periods']);
+        self::assertTrue($row['former']);
     }
 
     public function testOwnerCanConfigureBookThroughSetupForm(): void
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
-        $client->request('GET', '/balance/setup');
-        self::assertResponseIsSuccessful();
-        $client->submitForm('Сохранить настройки', ['balance_setup[currency]' => 'RUB', 'balance_setup[startDate]' => '2026-08-01']);
-        self::assertResponseRedirects('/balance/');
+        $headers = $this->screenHeaders($client, 'setup');
+        $client->jsonRequest('POST', '/api/balance/setup', ['currency' => 'RUB', 'startDate' => '2099-01-01'], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('startDate', (string) $client->getResponse()->getContent());
+        $this->configure($client);
+        $state = $this->api($client, '/api/balance/setup');
+        self::assertSame(['RUB', 'USD', 'EUR'], array_slice(array_keys($state['currencies']), 0, 3));
+        self::assertSame([true, 0, false, false], [$state['configured'], $state['articles'], $state['initialized'], $state['cashEnabled']]);
+        $draft = $this->saveDocument($client, 'opening', '2026-08-01', []);
+        self::assertSame($draft['id'], $this->api($client, '/api/balance/setup')['opening']['id']);
+        $client->jsonRequest('POST', '/api/balance/setup', ['currency' => 'JPY', 'startDate' => '2026-08-01'], $headers);
+        self::assertResponseStatusCodeSame(409);
         $book = $this->em()->getConnection()->fetchAssociative('SELECT currency,start_date,initialized FROM balance_books WHERE company_id=?', [$companyId]);
         self::assertIsArray($book);
         self::assertSame('RUB', $book['currency']);
@@ -576,9 +588,8 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
     {
         $client = static::createClient();
         $companyId = $this->loginOwner($client);
-        $client->request('GET', '/balance/setup');
-        $client->submitForm('Создать базовую структуру');
-        self::assertResponseRedirects('/balance/structure/');
+        $client->jsonRequest('POST', '/api/balance/setup/seed', [], $this->screenHeaders($client, 'setup'));
+        self::assertResponseIsSuccessful();
         self::assertSame(34, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id=?', [$companyId]));
     }
 
@@ -1102,11 +1113,20 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         return $data;
     }
 
+    /** @return array{HTTP_X_CSRF_TOKEN:string} */
+    private function screenHeaders(KernelBrowser $client, string $screen): array
+    {
+        $crawler = $client->request('GET', '/balance/'.$screen);
+        self::assertResponseIsSuccessful();
+        $props = json_decode((string) $crawler->filter('[data-island="balance-'.$screen.'"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+
+        return ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']];
+    }
+
     private function configure(KernelBrowser $client): void
     {
-        $client->request('GET', '/balance/setup');
-        $client->submitForm('Сохранить настройки', ['balance_setup[currency]' => 'RUB', 'balance_setup[startDate]' => '2026-08-01']);
-        self::assertResponseRedirects('/balance/');
+        $client->jsonRequest('POST', '/api/balance/setup', ['currency' => 'RUB', 'startDate' => '2026-08-01'], $this->screenHeaders($client, 'setup'));
+        self::assertResponseIsSuccessful();
     }
 
     private function loginOwner(KernelBrowser $client): string

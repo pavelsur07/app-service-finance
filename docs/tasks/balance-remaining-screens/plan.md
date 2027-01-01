@@ -17,3 +17,4 @@ stage_base_commit 93031552c930b7c0f461f99a6f6ef1c53da4b27a
 ## Приёмка каждого этапа
 Красные тесты из TASK.md → PHPUnit Balance и coverage, Vitest, tsc, ESLint, PHPStan, CS, проверка со снимками и клавиатурой. Ревью от базы этапа, внешнее по §7.2. На handoff site-accept, сборка, OpenAPI, повтор снимков и сквозной сценарий TASK.md. Формулы, условия проведения и закрытия неизменны.
 Stage 2 stage_base_commit 3e27d0274. DoD см. Stage 2 и TASK.md §2.
+Stage 3 stage_base_commit 7b88137b6. DoD см. Stage 3 и TASK.md §5, §6.

@@ -121,6 +121,12 @@ final class CompanyFacade
         return $this->repository->financialAccess($companyId, $userId, $lock);
     }
 
+    /** @return array<string,bool> */
+    public function memberFinancialWrites(string $companyId): array
+    {
+        return $this->repository->memberFinancialWrites($companyId);
+    }
+
     public function getFinanceLockBefore(string $companyId): ?\DateTimeImmutable
     {
         return $this->repository->getFinanceLockBefore($companyId);
