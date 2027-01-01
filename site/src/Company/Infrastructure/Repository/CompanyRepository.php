@@ -35,6 +35,28 @@ class CompanyRepository extends ServiceEntityRepository
             return ['owner' => true, 'read' => true, 'write' => true];
         }
         $member = $this->connection->fetchAssociative("SELECT m.role,r.company_id AS role_company_id,r.permissions FROM company_members m LEFT JOIN company_role r ON r.id=m.role_id WHERE m.company_id=? AND m.user_id=? AND m.status='ACTIVE'", [$companyId, $userId]);
+
+        return $this->memberFinancialAccess($companyId, $member);
+    }
+
+    /** @return array<string,bool> активный участник → право записи финансов */
+    public function memberFinancialWrites(string $companyId): array
+    {
+        $rows = $this->connection->fetchAllAssociative("SELECT m.user_id,m.role,r.company_id AS role_company_id,r.permissions FROM company_members m LEFT JOIN company_role r ON r.id=m.role_id WHERE m.company_id=? AND m.status='ACTIVE'", [$companyId]);
+        $result = [];
+        foreach ($rows as $row) {
+            $result[$row['user_id']] = $this->memberFinancialAccess($companyId, $row)['write'];
+        }
+
+        return $result;
+    }
+
+    /** @param array<string,mixed>|false $member
+     * @return array{owner:bool,read:bool,write:bool}
+     */
+    private function memberFinancialAccess(string $companyId, array|false $member): array
+    {
+        $none = ['owner' => false, 'read' => false, 'write' => false];
         if (false === $member) {
             return $none;
         }

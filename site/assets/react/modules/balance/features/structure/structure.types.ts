@@ -14,6 +14,8 @@ export interface Article extends TreeItem {
 }
 
 export interface BalanceStructurePageProps {
+    editor?:import("./article").Editor | null;
+    csrfToken?:string;
     companyId: string;
     items: Article[];
     moveUrl: string | null;

@@ -95,17 +95,10 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $this->em()->persist($parent);
         $this->em()->flush();
 
-        $crawler = $client->request('GET', '/balance/structure/new');
+        $client->request('GET', '/balance/structure/new');
         self::assertResponseIsSuccessful();
-        $client->submitForm('Сохранить', [
-            'balance_category_form[name]' => 'Расчётный счёт',
-            'balance_category_form[type]' => $crawler->filterXPath('//select[@name="balance_category_form[type]"]/option[normalize-space(.)="Пассив"]')->attr('value'),
-            'balance_category_form[parentId]' => $parent->getId(),
-            'balance_category_form[code]' => 'BANK',
-            'balance_category_form[isVisible]' => true,
-        ]);
-
-        self::assertResponseRedirects('/balance/structure/');
+        $this->saveArticle($client, null, ['name' => 'Расчётный счёт', 'type' => 'passive', 'parentId' => $parent->getId(), 'code' => 'BANK', 'isVisible' => true]);
+        self::assertResponseIsSuccessful();
         $category = $this->em()->getRepository(BalanceCategory::class)->findOneBy([
             'companyId' => $company->getId(), 'code' => 'BANK',
         ]);
@@ -129,18 +122,11 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $this->em()->persist($category);
         $this->em()->flush();
 
-        $crawler = $client->request('GET', '/balance/structure/'.$category->getId().'/edit');
+        $client->request('GET', '/balance/structure/'.$category->getId().'/edit');
         self::assertResponseIsSuccessful();
-        self::assertInputValueSame('balance_category_form[code]', 'OLD');
-        $client->submitForm('Сохранить', [
-            'balance_category_form[name]' => 'Обязательства',
-            'balance_category_form[type]' => $crawler->filterXPath('//select[@name="balance_category_form[type]"]/option[normalize-space(.)="Пассив"]')->attr('value'),
-            'balance_category_form[parentId]' => '',
-            'balance_category_form[code]' => '',
-            'balance_category_form[isVisible]' => false,
-        ]);
-
-        self::assertResponseRedirects('/balance/structure/');
+        self::assertSame('OLD', $this->structureProps($client)['editor']['code']);
+        $this->saveArticle($client, $category->getId(), ['name' => 'Обязательства', 'type' => 'passive', 'parentId' => null, 'code' => '', 'isVisible' => false]);
+        self::assertResponseIsSuccessful();
         $updated = $this->em()->getRepository(BalanceCategory::class)->findOneBy([
             'companyId' => $company->getId(), 'id' => $category->getId(),
         ]);
@@ -158,16 +144,9 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $client = static::createClient();
         $company = $this->loginOwner($client);
         $client->request('GET', '/balance/structure/new');
-        $form = $client->getCrawler()->selectButton('Сохранить')->form();
-        $values = $form->getPhpValues();
-        $values['balance_category_form']['name'] = $name;
-        if (null !== $type) {
-            $values['balance_category_form']['type'] = $type;
-        }
-        $client->request('POST', '/balance/structure/new', $values);
-
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-balance-root] .invalid-feedback');
+        $this->saveArticle($client, null, ['name' => $name, 'type' => $type ?? 'asset']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('fields', (string) $client->getResponse()->getContent());
         self::assertSame(0, $this->em()->getRepository(BalanceCategory::class)->count([
             'companyId' => $company->getId(),
         ]));
@@ -196,11 +175,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
 
         $url = $edit ? '/balance/structure/'.$target->getId().'/edit' : '/balance/structure/new';
         $client->request('GET', $url);
-        $client->submitForm('Сохранить', [
-            'balance_category_form[name]' => 'Новое название',
-            'balance_category_form[code]' => 'TAKEN',
-        ]);
-
+        $this->saveArticle($client, $edit ? $target->getId() : null, ['name' => 'Новое название', 'code' => 'TAKEN']);
         self::assertResponseStatusCodeSame(422);
         self::assertSame(2, $this->em()->getRepository(BalanceCategory::class)->count(['companyId' => $companyId]));
         $unchanged = $this->em()->getRepository(BalanceCategory::class)->findOneBy([
@@ -237,11 +212,7 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         $this->em()->flush();
 
         $client->request('GET', $edit ? '/balance/structure/'.$target->getId().'/edit' : '/balance/structure/new');
-        $client->submitForm('Сохранить', [
-            'balance_category_form[name]' => 'Новое название',
-            'balance_category_form[parentId]' => $parent->getId(),
-        ]);
-
+        $this->saveArticle($client, $edit ? $target->getId() : null, ['name' => 'Новое название', 'parentId' => $parent->getId()]);
         self::assertResponseStatusCodeSame(422);
         $this->em()->clear();
         self::assertSame(5, $this->em()->getRepository(BalanceCategory::class)->count(['companyId' => $companyId]));
@@ -251,6 +222,19 @@ final class BalanceStructureControllerTest extends WebTestCaseBase
         self::assertInstanceOf(BalanceCategory::class, $unchanged);
         self::assertSame('Исходное название', $unchanged->getName());
         self::assertNull($unchanged->getParent());
+    }
+
+    /** @return array<string,mixed> */
+    private function structureProps(KernelBrowser $client): array
+    {
+        return json_decode((string) $client->getCrawler()->filter('[data-island="balance-structure"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+    }
+
+    /** @param array<string,mixed> $values */
+    private function saveArticle(KernelBrowser $client, ?string $id, array $values): void
+    {
+        $props = $this->structureProps($client);
+        $client->jsonRequest('POST', '/api/balance/articles'.($id ? '/'.$id : ''), $values + ['kind' => 'article', 'type' => 'asset', 'isVisible' => true], ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
     }
 
     private function loginOwner(KernelBrowser $client): Company

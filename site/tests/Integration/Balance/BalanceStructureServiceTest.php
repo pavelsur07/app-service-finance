@@ -100,6 +100,7 @@ final class BalanceStructureServiceTest extends IntegrationTestCase
         $this->ledger->configureBook($this->companyId, 'RUB', '2025-01-01', $this->actorId);
         $opening = $this->ledger->saveDraft($this->companyId, $this->actorId, 'open', 'opening', '2025-01-01', 'Opening', [['accountId' => $cash, 'direction' => 'increase', 'amount' => '100'], ['accountId' => $equity, 'direction' => 'increase', 'amount' => '100']]);
         $this->ledger->post($this->companyId, $this->actorId, $opening, 1);
+        self::assertTrue($this->structure->articleUsage($this->companyId, $group)['posted']);
         $newParent = $this->article('New', 'NEW', 'group');
         try {
             $this->structure->saveCategory($this->companyId, $this->actorId, 'Group', BalanceCategoryType::ASSET, $newParent, 'GROUP', 'group', $group);
@@ -114,9 +115,12 @@ final class BalanceStructureServiceTest extends IntegrationTestCase
     public function testArchivingRetainsAccountStateAndAuditsRename(): void
     {
         $article = $this->article('Cash', 'CASH', 'article');
+        self::assertSame('delete', $this->structure->articleUsage($this->companyId, $article)['removal']);
         $account = $this->structure->saveAccount($this->companyId, $this->actorId, $article, 'Bank', 'BANK', false);
         $this->structure->saveCategory($this->companyId, $this->actorId, 'Renamed', BalanceCategoryType::ASSET, null, 'CASH', 'article', $article);
+        self::assertSame('blocked', $this->structure->articleUsage($this->companyId, $article)['removal']);
         $this->structure->archiveAccount($this->companyId, $this->actorId, $account, true);
+        self::assertSame('archive', $this->structure->articleUsage($this->companyId, $article)['removal']);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_account_states WHERE company_id=? AND account_id=?', [$this->companyId, $account]));
         $changes = (string) $this->connection->fetchOne("SELECT changes FROM balance_audit_events WHERE company_id=? AND object_id=? AND action='update'", [$this->companyId, $article]);
         self::assertStringContainsString('Renamed', $changes);
@@ -186,6 +190,7 @@ final class BalanceStructureServiceTest extends IntegrationTestCase
         $this->ledger->deleteDraft($this->companyId, $this->actorId, $draft, 2);
         $this->structure->saveAccount($this->companyId, $this->actorId, $other, 'Bank', 'BANK', false, $account);
         $this->structure->saveCategory($this->companyId, $this->actorId, 'Old article', BalanceCategoryType::ASSET, null, 'OLD', 'article', $article);
+        self::assertSame('archive', $this->structure->articleUsage($this->companyId, $article)['removal']);
         foreach ([['account', $account], ['article', $article], ['article', $group]] as [$kind, $id]) {
             try {
                 if ('account' === $kind) {

@@ -86,18 +86,20 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'api_balance_documents_delete' => ['balance-prepare', 'App\Balance\Controller\Api\Document\DeleteBalanceDocumentController::__invoke'],
         'api_balance_documents_post' => ['balance-post', 'App\Balance\Controller\Api\Document\PostBalanceDocumentController::__invoke'],
         'api_balance_documents_reverse' => ['balance-post', 'App\Balance\Controller\Api\Document\ReverseBalanceDocumentController::__invoke'],
-        'balance_structure_new' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryEditController::__invoke'],
-        'balance_structure_edit' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryEditController::__invoke'],
+        'api_balance_articles_create' => ['balance-manage', 'App\Balance\Controller\Api\Article\SaveArticleController::__invoke'],
+        'api_balance_articles_edit' => ['balance-manage', 'App\Balance\Controller\Api\Article\SaveArticleController::__invoke'],
+        'api_balance_sync_retry' => ['balance-manage', 'App\Balance\Controller\Api\Sync\RetrySyncController::__invoke'],
         'balance_structure_move' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMoveController::__invoke'],
-        'balance_structure_delete' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
+        'api_balance_articles_delete' => ['balance-manage', 'App\Balance\Controller\Api\Article\DeleteArticleController::__invoke'],
         'balance_structure_archive' => ['balance-manage', 'App\Balance\Controller\BalanceCategoryMutationController::__invoke'],
-        'balance_access' => ['balance-manage', 'App\Balance\Controller\BalanceGrantsController::__invoke'],
+        'api_balance_access_save' => ['balance-manage', 'App\Balance\Controller\Api\Access\SaveAccessController::__invoke'],
         'balance_structure_link_money_accounts_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
         'balance_structure_link_money_funds_total' => ['balance-disabled', 'App\Balance\Controller\BalanceLegacyLinkController::__invoke'],
-        'balance_periods' => ['balance-periods', 'App\Balance\Controller\BalancePeriodsController::__invoke'],
-        'balance_setup' => ['balance-manage', 'App\Balance\Controller\BalanceSetupController::__invoke'],
-        'balance_structure_seed' => ['balance-manage', 'App\Balance\Controller\BalanceStructureSeedController::__invoke'],
-        'balance_account_target' => ['balance-prepare', 'App\Balance\Controller\BalanceTargetController::__invoke'],
+        'api_balance_periods_close' => ['balance-periods', 'App\Balance\Controller\Api\Period\ChangePeriodController::__invoke'],
+        'api_balance_periods_reopen' => ['balance-periods', 'App\Balance\Controller\Api\Period\ChangePeriodController::__invoke'],
+        'api_balance_setup_save' => ['balance-manage', 'App\Balance\Controller\Api\Setup\SaveSetupController::__invoke'],
+        'api_balance_setup_seed' => ['balance-manage', 'App\Balance\Controller\Api\Setup\SeedController::__invoke'],
+        'api_balance_account_target_save' => ['balance-prepare', 'App\Balance\Controller\Api\Account\SaveTargetController::__invoke'],
 
         // Онлайн-оплата тарифа: только владелец кабинета (OnlinePaymentTest — участнику 403).
         'company_price_checkout' => ['owner', 'App\Billing\Controller\Client\StartCheckoutController::__invoke'],
@@ -353,7 +355,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
     {
         self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceAccountsController::class, '__invoke', 'balance-manage'));
         self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\Api\Document\ReverseBalanceDocumentController::class, '__invoke', 'balance-prepare'));
-        self::assertTrue($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceCategoryEditController::class, '__invoke', 'balance-manage'));
+        self::assertTrue($this->hasBalancePolicyGate(\App\Balance\Controller\Api\Article\SaveArticleController::class, '__invoke', 'balance-manage'));
     }
 
     /**

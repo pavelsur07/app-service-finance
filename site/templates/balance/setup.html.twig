@@ -1,37 +1,28 @@
 {% extends 'balance/layout.html.twig' %}
-{% form_theme form 'bootstrap_5_layout.html.twig' %}
+{% block title %}Начало учёта{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_setup_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_setup_page') }}
+{% endblock %}
+
 {% block balance_content %}
-    {% set title = 'Начало учета' %}
+    {% set title = "Начало учёта" %}
     <div class="vf-page-head">
         <div class="vf-page-head__title">
             {% include 'balance/_path.html.twig' %}
             <h1 class="page-title d-block">{{ title }}</h1>
         </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
-        <p>Выберите валюту и дату, настройте статьи и счета, затем проведите начальные остатки. Стороны баланса должны быть равны.</p>
-        {% if book.initialized|default(false) %}
-            <p>Учет начат. Валюта и начальная дата зафиксированы.</p>
-        {% endif %}
-        {{ form_start(form) }}{{ form_widget(form) }}
-        {% if not book.initialized|default(false) %}
-            <button class="btn btn-primary">Сохранить настройки</button>
-        {% endif %}
-        {{ form_end(form) }}
-    </div></section>
-    {% if book %}
-        <p>
-            <a href="{{ path('balance_audit', {type: 'book', id: book.id}) }}">История настроек учета</a>
-        </p>
-    {% endif %}
-    <form method="post" action="{{ path('balance_structure_seed') }}">
-        <input type="hidden" name="_token" value="{{ csrf_token('balance_seed') }}">
-        <p>Если статей еще нет, можно создать базовую структуру. Существующие статьи не изменятся.</p>
-        <button class="btn btn-outline-secondary">Создать базовую структуру</button>
-    </form>
-    <div class="btn-list mt-3">
-        <a class="btn btn-outline-secondary" href="{{ path('balance_structure_index') }}">1. Структура статей</a>
-        <a class="btn btn-outline-secondary" href="{{ path('balance_accounts') }}">2. Учетные счета</a>
-        <a class="btn btn-outline-secondary" href="{{ path('balance_document_new') }}">3. Начальные остатки</a>
+    {% set props = {csrfToken: csrf_token('balance_api')} %}
+    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+    <div data-island="balance-setup" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="vf-ops-empty" role="status">Загрузка…</div>
     </div>
+    </section>
 {% endblock %}

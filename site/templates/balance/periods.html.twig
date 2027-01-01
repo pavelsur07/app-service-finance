@@ -1,50 +1,27 @@
 {% extends 'balance/layout.html.twig' %}
-{% import 'balance/_macros.html.twig' as ui %}
-{% form_theme form 'bootstrap_5_layout.html.twig' %}
+{% block title %}Периоды{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_periods_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_periods_page') }}
+{% endblock %}
+
 {% block balance_content %}
-    {% set title = 'Учетные периоды' %}
+    {% set title = 'Периоды' %}
     <div class="vf-page-head">
         <div class="vf-page-head__title">
             {% include 'balance/_path.html.twig' %}
             <h1 class="page-title d-block">{{ title }}</h1>
+            <p class="vf-page-head__lead">В закрытом месяце нельзя провести документ или изменить остатки.</p>
         </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-body">
-        <p>Месяцы закрываются последовательно после их окончания. Черновики не входят в суммы. Переоткрыть можно только последний закрытый месяц.</p>
-        {% if permissions.manage_periods or permissions.reopen_periods %}
-            {{ form_start(form) }}{{ form_widget(form) }}
-            <button class="btn btn-primary">Применить</button>{{ form_end(form) }}
-        {% endif %}
-    </div></section>
-    <section class="card vf-card mb-4"><div class="card-body">
-        <div class="table-responsive"><table class="table table-vcenter vf-table">
-            <thead>
-                <tr>
-                    <th>Месяц</th>
-                    <th>Состояние</th>
-                    <th>Основание</th>
-                    <th>Обновлен</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in items %}
-                    <tr>
-                        <td>
-                            <a href="{{ path('balance_audit', {type: 'period', id: item.id}) }}">{{ item.month|date('m.Y') }}</a>
-                        </td>
-                        <td>
-                            {% if item.is_closed %}<span class="badge bg-secondary-lt">Закрыт</span>{% else %}<span class="badge bg-success-lt">Открыт</span>{% endif %}
-                        </td>
-                        <td>{{ item.reason }}</td>
-                        <td>{{ ui.datetime(item.changed_at) }}</td>
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td class="text-center text-secondary py-5" colspan="4">Закрытых периодов пока нет.</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table></div>
-        {{ ui.pager(pager, app.request.attributes.get('_route'), app.request.query.all) }}
-    </div></section>
+    {% set props = {csrfToken: csrf_token('balance_api')} %}
+    <div data-island="balance-periods" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="vf-ops-empty" role="status">Загрузка…</div>
+    </div>
 {% endblock %}

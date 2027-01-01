@@ -66,6 +66,48 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         return new BalanceAccess($security, self::getContainer()->get(CompanyFacade::class), $this->connection, $active);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testSyncHidesStoresWithoutMarketplaceReadAndRequiresWriteForRetry(bool $canRead): void
+    {
+        $this->openBook();
+        $connection = \App\Tests\Builders\MoySklad\MoySkladConnectionBuilder::aConnection()->withCompanyId($this->id)->build();
+        $this->em->persist($connection);
+        $this->em->flush();
+        $snapshot = \App\Tests\Builders\MoySklad\MoySkladStockSnapshotBuilder::aSnapshot()->withTenant($this->id, $connection->getId())->build();
+        $this->em->persist($snapshot);
+        $this->em->flush();
+        $this->connection->insert('moysklad_store_balance_runs', [
+            'company_id' => $this->id, 'connection_id' => $connection->getId(), 'snapshot_id' => $snapshot->getId(),
+            'valuation_date' => '2026-09-21', 'status' => 'valued', 'attempts' => 1, 'created_at' => '2026-09-21 22:30:00.123',
+        ]);
+        $this->connection->insert('balance_audit_events', [
+            'id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'company_id' => $this->id, 'object_type' => 'cash_sync',
+            'object_id' => \Ramsey\Uuid\Uuid::uuid7()->toString(), 'action' => 'processed', 'changes' => '{"result":"Проведено"}',
+            'created_at' => '2026-09-22 00:30:00',
+        ]);
+        $container = self::getContainer();
+        $active = $this->createStub(ActiveCompanyService::class);
+        $active->method('getActiveCompany')->willReturn($this->company);
+        $sync = $container->get(\App\Balance\Application\BalanceSync::class);
+        $stores = $container->get(\App\MoySklad\Facade\MoySkladFacade::class);
+        $security = $this->createStub(Security::class);
+        $security->method('isGranted')->willReturnCallback(static fn (string $attribute): bool => match ($attribute) {
+            \App\Company\Security\ModuleAccess::FINANCE_WRITE => true,
+            \App\Company\Security\ModuleAccess::MARKETPLACE_READ => $canRead,
+            default => false,
+        });
+        $read = new \App\Balance\Controller\Api\Sync\ReadSyncController($active, $this->rights, $sync, $security, $stores, $container->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $container->get(\App\Balance\Application\SyncOverview::class), $this->cash);
+        $result = json_decode((string) $read(new \Symfony\Component\HttpFoundation\Request())->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($canRead, $result['readStores']);
+        self::assertFalse($result['writeStores']);
+        self::assertSame($canRead ? [$connection->getId()] : [], array_column($result['stores'], 'connection'));
+        self::assertSame($canRead ? ['2026-09-22 01:30:00.123', '2026-09-22 00:30:00'] : ['2026-09-22 00:30:00'], array_column($result['history'], 'created_at'));
+        $retry = new \App\Balance\Controller\Api\Sync\RetrySyncController($active, $this->rights, $sync, $security, $stores, $this->connection);
+        $this->expectException(AccessDeniedException::class);
+        $retry(new \Symfony\Component\HttpFoundation\Request([], ['kind' => 'store', 'id' => \Ramsey\Uuid\Uuid::uuid7()->toString()]));
+    }
+
     public function testPresetUsesCodesBeforeNamesAndDoesNotTouchManualRules(): void
     {
         $typed = new \App\Cash\Entity\Transaction\CashflowCategory(\Ramsey\Uuid\Uuid::uuid7()->toString(), $this->company);
@@ -379,7 +421,14 @@ final class CashPostingSettingsTest extends IntegrationTestCase
             self::assertSame(409, $e->statusCode);
         }
         $access = $this->access($this->company->getUser() ?? throw new \LogicException());
-        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $query, $history);
+        $checks = new \App\Balance\Application\PeriodChecks($this->connection, $query, $history);
+        $preview = $checks->inspect($this->id, '2024-01-01', '2024-01-01');
+        self::assertFalse($preview['checks']['cash']);
+        self::assertNull($preview['cash']);
+        $cash = $checks->inspect($this->id, '2024-01-01', '2024-01-01', true)['cash'];
+        self::assertNotNull($cash);
+        self::assertSame(1, $cash['missing']);
+        $period = new \App\Balance\Application\BalancePeriodAction($this->connection, $access, $checks);
         try {
             $period($this->id, $this->actor, '2024-01-01', true, 'Проверка');
             self::fail('Не все платежи проведены.');

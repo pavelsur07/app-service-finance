@@ -82,7 +82,7 @@ final class ModuleMixedRouteGateTest extends WebTestCaseBase
             $methods = $route->getMethods();
             $acceptsRead = [] === $methods || \in_array('GET', $methods, true);
             $acceptsWrite = [] === $methods || [] !== array_intersect($methods, self::MUTATING_METHODS);
-            if (!$acceptsRead || !$acceptsWrite) {
+            if (!$acceptsRead || (!$acceptsWrite && !isset(self::RESTRICTED_READ_ROUTES[$routeName]))) {
                 continue;
             }
 
@@ -134,6 +134,10 @@ final class ModuleMixedRouteGateTest extends WebTestCaseBase
 
                 $client->request('POST', $url);
                 $status = $client->getResponse()->getStatusCode();
+                if (['GET'] === $router->getRouteCollection()->get($routeName)?->getMethods()) {
+                    self::assertSame(405, $status, $routeName);
+                    continue;
+                }
 
                 // Для маршрута без параметров 404 нечем оправдать: сущность не искалась.
                 // Значит гейт обязан отдать ровно 403 — кроме явно feature-gated случаев.

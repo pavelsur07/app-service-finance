@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Balance\Controller;
 
-use App\Balance\Application\BalanceLedgerService;
-use App\Balance\Domain\Policy\LedgerAmount;
-use App\Balance\Form\BalanceTargetType;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Balance\Security\BalanceAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -24,23 +21,20 @@ final class BalanceTargetController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly BalanceAccess $access,
         private readonly LedgerQuery $query,
-        private readonly BalanceLedgerService $ledger,
     ) {
     }
 
-    #[Route('/balance/accounts/{id}/target', name: 'balance_account_target', methods: ['GET', 'POST'])]
+    #[Route('/balance/accounts/{id}/target', name: 'balance_account_target', methods: ['GET'])]
     public function __invoke(Request $request, string $id): Response
     {
         $companyId = $this->activeCompany->getActiveCompany()->getId();
         if (null === $companyId) {
             throw $this->createAccessDeniedException();
         }
-        $actor = $this->access->actor($companyId, 'prepare');
+        $this->access->actor($companyId, 'prepare');
         $account = $this->query->account($companyId, $id);
+        $id = (string) $account['id'];
         $book = $this->query->book($companyId);
-        if (null === $book || null === $book['currency']) {
-            return $this->redirectToRoute('balance_setup');
-        }
         $documentId = $request->query->getString('document');
         $document = '' === $documentId ? null : $this->query->document($companyId, $documentId);
         $preparation = $document['target_preparation'] ?? null;
@@ -50,26 +44,22 @@ final class BalanceTargetController extends AbstractController
         $lines = [];
         foreach ($document['lines'] ?? [] as $line) {
             if ($line['account_id'] !== $id) {
-                $lines[] = ['accountId' => $line['account_id'], 'direction' => $line['direction'], 'amount' => LedgerAmount::decimal((string) $line['amount'], (string) $book['currency'])];
+                $lines[] = ['accountId' => $line['account_id'], 'direction' => $line['direction'], 'amount' => (string) $line['amount'], 'name' => $line['account_name'], 'side' => $line['type']];
             }
         }
-        $choices = [];
-        $attributes = [];
-        foreach ($this->query->accounts($companyId) as $choiceAccount) {
-            $label = $choiceAccount['name'].' ['.$choiceAccount['code'].']'.($choiceAccount['is_archived'] ? ' — архив' : '');
-            $choices[$label] = $choiceAccount['id'];
-            $attributes[$label] = ['data-side' => $choiceAccount['type']];
-        }
-        $form = $this->createForm(BalanceTargetType::class, ['date' => $preparation['date'] ?? (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'), 'target' => LedgerAmount::decimal((string) ($preparation['target'] ?? $account['balance']), (string) $book['currency']), 'reason' => $document['reason'] ?? '', 'requestKey' => $document['request_key'] ?? Uuid::uuid7()->toString(), 'journalVersion' => $book['version'], 'documentVersion' => $document['version'] ?? '', 'lines' => $lines], ['account_choices' => $choices, 'account_attributes' => $attributes]);
-        $form->handleRequest($request);
-        if ($form->isSubmitted() && $form->isValid()) {
-            /** @var array{date:string,target:string,reason:string,requestKey:string,journalVersion:string|int,documentVersion:string|int,lines:array<int,array{accountId:string,direction:string,amount:string}>} $data */
-            $data = $form->getData();
-            $saved = $this->ledger->prepareTargetCorrection($companyId, $actor, $data['requestKey'], $id, $data['date'], $data['target'], $data['reason'], (int) $data['journalVersion'], array_values($data['lines']), null === $document ? null : $documentId, null === $document ? null : (int) $data['documentVersion']);
+        $currency = (string) ($book['currency'] ?? 'RUB');
+        $today = \App\Balance\Application\CashPostingSettings::today();
+        $permissions = $this->access->permissions($companyId);
+        $props = [
+            'id' => $id, 'name' => $account['name'], 'side' => $account['type'], 'allowNegative' => $account['allow_negative'],
+            'today' => $today, 'start' => $book['start_date'] ?? $today, 'initialized' => $book['initialized'] ?? false, 'manage' => $permissions['manage'], 'canPost' => $permissions['post'],
+            'date' => $preparation['date'] ?? $today, 'target' => $preparation['target'] ?? null, 'delta' => $preparation['delta'] ?? null,
+            'reason' => $document['reason'] ?? '', 'lines' => $lines, 'documentId' => $document['id'] ?? null, 'documentVersion' => $document['version'] ?? null,
+            'digits' => \Symfony\Component\Intl\Currencies::getFractionDigits($currency), 'symbol' => \Symfony\Component\Intl\Currencies::getSymbol($currency, 'ru'),
+            'requestKey' => Uuid::uuid7()->toString(),
+            'accounts' => array_map(static fn (array $a): array => ['id' => $a['id'], 'name' => $a['name'], 'article' => $a['article_name'], 'code' => $a['code'], 'side' => $a['type'], 'archived' => $a['is_archived']], $this->query->accounts($companyId)),
+        ];
 
-            return $this->redirectToRoute('balance_document', ['id' => $saved]);
-        }
-
-        return $this->render('balance/target.html.twig', ['form' => $form->createView(), 'account' => $account, 'document' => $document, 'permissions' => $this->access->permissions($companyId), 'book' => $this->query->book($companyId)]);
+        return $this->render('balance/target.html.twig', compact('book', 'permissions', 'props', 'account', 'document'));
     }
 }

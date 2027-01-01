@@ -156,6 +156,7 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
         self::assertSame(1, $sync->balanceSync(self::COMPANY, '2025-01-06')[0]->attempts);
 
         self::assertSame(1, $sync->balanceHistory(self::COMPANY)[0]['attempts']);
+        self::assertNotEmpty($sync->balanceHistory(self::COMPANY)[0]['created_at']);
         self::assertFalse($sync->retryBalance(self::COMPANY, self::SNAPSHOT));
 
         // A: 2 × 154,333333 ₽ = 308,67 ₽ (вариант без себестоимости); B: 1,5 × 154,333333 ₽ = 231,50 ₽.

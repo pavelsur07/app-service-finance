@@ -37,6 +37,101 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     private JournalQuery $journal;
     private CardQuery $cards;
 
+    public function testFormerMemberCanOnlyBeRevokedAndConflictRollsBackBatch(): void
+    {
+        $grant = new GrantBalanceAccessAction($this->connection, $this->access, self::getContainer()->get(CompanyFacade::class));
+        $ids = [Uuid::uuid7()->toString(), Uuid::uuid7()->toString()];
+        foreach ($ids as $id) {
+            $this->connection->insert('balance_access_grants', ['id' => Uuid::uuid7()->toString(), 'user_id' => $id, 'company_id' => $this->company, 'can_prepare' => true]);
+        }
+        $empty = ['prepare' => false, 'post' => false, 'manage_periods' => false, 'reopen_periods' => false];
+        $before = ['prepare' => true] + $empty;
+        try {
+            $grant->batch($this->company, $this->actor, [['id' => $ids[0], 'before' => $before, 'after' => $empty], ['id' => $ids[1], 'before' => $empty, 'after' => $empty]]);
+            self::fail('Не обнаружен конфликт');
+        } catch (BalanceLedgerException $e) {
+            self::assertSame(409, $e->statusCode);
+        }
+        self::assertSame([true, true], array_column($this->query->grants($this->company), 'can_prepare'));
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='grant_changed'", [$this->company]));
+        $grant($this->company, $this->actor, $ids[0], false, false, false);
+        $grant->batch($this->company, $this->actor, [['id' => $ids[1], 'before' => $before, 'after' => $empty]]);
+        self::assertSame([false, false], array_column($this->query->grants($this->company), 'can_prepare'));
+        $this->expectException(BalanceLedgerException::class);
+        $grant($this->company, $this->actor, $ids[0], false, true, false);
+    }
+
+    public function testConcurrentClosingSerializesOnBookAndWritesOneEvent(): void
+    {
+        $first = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());
+        $second = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());
+        $schema = 'period_'.str_replace('-', '', Uuid::uuid7()->toString());
+        $first->executeStatement('CREATE SCHEMA '.$schema);
+        try {
+            foreach (['balance_books', 'balance_periods', 'balance_audit_events'] as $table) {
+                $first->executeStatement("CREATE TABLE {$schema}.{$table} (LIKE {$table} INCLUDING ALL)");
+            }
+            foreach ([$first, $second] as $db) {
+                $db->executeStatement("SET search_path TO {$schema},public");
+            }
+            $book = $this->connection->fetchAssociative('SELECT * FROM balance_books WHERE company_id=?', [$this->company]);
+            self::assertIsArray($book);
+            $first->insert('balance_books', $book);
+            $second->executeStatement("SET lock_timeout='100ms'");
+            $close = function (Connection $db): void {
+                $checks = new \App\Balance\Application\PeriodChecks($db, new LedgerQuery($db), self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
+                $this->connection->transactional(fn () => (new BalancePeriodAction($db, $this->access, $checks))($this->company, $this->actor, '2026-01-01', true, ''));
+            };
+            $first->beginTransaction();
+            $close($first);
+            try {
+                $close($second);
+                self::fail('Второй запрос обошёл блокировку книги.');
+            } catch (\Doctrine\DBAL\Exception\DriverException $error) {
+                self::assertSame('55P03', $error->getSQLState());
+            }
+            $first->commit();
+            try {
+                $close($second);
+                self::fail('Повторно закрыт тот же месяц.');
+            } catch (BalanceLedgerException $error) {
+                self::assertStringContainsString('последовательно', $error->getMessage());
+            }
+            self::assertSame(1, (int) $second->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='closed'", [$this->company]));
+        } finally {
+            $second->close();
+            if ($first->isTransactionActive()) {
+                $first->rollBack();
+            }
+            $first->executeStatement('DROP SCHEMA '.$schema.' CASCADE');
+            $first->close();
+        }
+    }
+
+    public function testUnbalancedDocumentFailsBothChecks(): void
+    {
+        $this->connection->executeStatement('UPDATE balance_operation_lines SET amount=amount+1 WHERE company_id=? AND account_id=?', [$this->company, $this->asset]);
+        $this->connection->executeStatement('UPDATE balance_account_states SET balance=balance+2 WHERE company_id=? AND account_id=?', [$this->company, $this->asset]);
+        $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
+        $result = $checks->inspect($this->company, '2026-01-01', '2026-01-01');
+        self::assertFalse($result['checks']['equal']);
+        self::assertTrue($result['checks']['states']);
+        self::assertNotNull($result['error']);
+        $this->expectException(BalanceLedgerException::class);
+        $this->expectExceptionMessage($result['error']);
+        (new BalancePeriodAction($this->connection, $this->access, $checks))($this->company, $this->actor, '2026-01-01', true, '');
+    }
+
+    public function testCurrentMonthCannotBeClosed(): void
+    {
+        $month = substr(\App\Balance\Application\CashPostingSettings::today(), 0, 7).'-01';
+        $this->connection->update('balance_books', ['start_date' => $month], ['company_id' => $this->company]);
+        $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
+        self::assertNull($checks->eligible($month, null));
+        $this->expectExceptionMessage('Закрывать можно последовательно только завершенные месяцы.');
+        (new BalancePeriodAction($this->connection, $this->access, $checks))($this->company, $this->actor, $month, true, '');
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -93,8 +188,8 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
 
     public function testCloseReopenAndSkippedMonthRejected(): void
     {
-        $action = new BalancePeriodAction($this->connection, $this->access, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
-        self::assertSame(['drafts' => 0], $action($this->company, $this->actor, '2026-01-01', true, 'Проверено'));
+        $action = new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
+        self::assertSame(['drafts' => 0], $action($this->company, $this->actor, '2026-01-01', true, ''));
         self::assertTrue($this->query->periods($this->company)[0]['is_closed']);
         $action($this->company, $this->actor, '2026-01-01', false, 'Исправление');
         self::assertFalse($this->query->periods($this->company)[0]['is_closed']);
@@ -104,9 +199,16 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
 
     public function testCorruptMaterializedStatePreventsClosing(): void
     {
+        $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
+        self::assertNull($checks->inspect($this->company, '2026-01-01', '2026-01-01')['error']);
         $this->connection->executeStatement('UPDATE balance_account_states SET balance=1 WHERE company_id=? AND account_id=?', [$this->company, $this->asset]);
         $this->expectException(BalanceLedgerException::class);
-        (new BalancePeriodAction($this->connection, $this->access, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)))($this->company, $this->actor, '2026-01-01', true, 'Проверка');
+        $result = $checks->inspect($this->company, '2026-01-01', '2026-01-01');
+        self::assertFalse($result['checks']['states']);
+        self::assertTrue($result['checks']['equal']);
+        self::assertNotNull($result['error']);
+        $this->expectExceptionMessage($result['error']);
+        (new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class))))($this->company, $this->actor, '2026-01-01', true, 'Проверка');
     }
 
     public function testSpoofedActorCannotUseOwnerPermissions(): void
@@ -151,7 +253,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         self::assertFalse($this->query->grants($this->company)[0]['can_post']);
 
         $grant($this->company, $this->actor, (string) $member->getId(), true, false, true, false);
-        $period = new BalancePeriodAction($this->connection, $access, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
+        $period = new BalancePeriodAction($this->connection, $access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
         $period($this->company, (string) $member->getId(), '2026-01-01', true, 'Закрытие');
         self::assertFalse($access->permissions($this->company)['reopen_periods']);
         try {
@@ -299,7 +401,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
     {
         $db = $this->createMock(Connection::class);
         $db->expects(self::never())->method('transactional');
-        $action = new BalancePeriodAction($db, $this->access, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
+        $action = new BalancePeriodAction($db, $this->access, new \App\Balance\Application\PeriodChecks($db, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class)));
         $this->expectException(AccessDeniedException::class);
         $action($this->company, Uuid::uuid7()->toString(), '2026-01-01', true, 'Закрытие');
     }

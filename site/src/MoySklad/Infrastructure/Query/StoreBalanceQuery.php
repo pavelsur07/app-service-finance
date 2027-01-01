@@ -117,13 +117,21 @@ final readonly class StoreBalanceQuery
         return array_map(\App\MoySklad\Application\DTO\StoreSync::from(...), $rows);
     }
 
-    /** @return list<array{name:string,date:string,result:string,attempts:int}> */
+    /** @return list<array{name:string,date:string,result:string,attempts:int,created_at:string}> */
     public function history(string $companyId): array
     {
-        $rows = $this->db->fetchAllAssociative('SELECT c.name,r.valuation_date AS date,r.status,r.attempts FROM moysklad_store_balance_runs r
+        $rows = $this->db->fetchAllAssociative('SELECT c.name,r.valuation_date AS date,r.status,r.attempts,r.created_at FROM moysklad_store_balance_runs r
             JOIN moysklad_connections c ON c.company_id=r.company_id AND c.id=r.connection_id
             WHERE r.company_id=? ORDER BY r.created_at DESC,r.snapshot_id DESC LIMIT 20', [$companyId]);
 
-        return array_map(static fn (array $row): array => ['name' => $row['name'], 'date' => $row['date'], 'result' => \App\MoySklad\Enum\StoreBalanceStatus::from($row['status'])->label(), 'attempts' => (int) $row['attempts']], $rows);
+        $utc = new \DateTimeZone('UTC');
+        $moscow = new \DateTimeZone('Europe/Moscow');
+
+        return array_map(static fn (array $row): array => [
+            'created_at' => (new \DateTimeImmutable($row['created_at'], $utc))->setTimezone($moscow)->format('Y-m-d H:i:s.v'),
+            'name' => $row['name'], 'date' => $row['date'],
+            'result' => \App\MoySklad\Enum\StoreBalanceStatus::from($row['status'])->label(),
+            'attempts' => (int) $row['attempts'],
+        ], $rows);
     }
 }
