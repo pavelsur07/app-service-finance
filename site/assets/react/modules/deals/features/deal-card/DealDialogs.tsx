@@ -3,7 +3,7 @@ import { ApiError } from '@/api/client';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { adjustmentAmount, adjustmentErrors, pricingFields, fromDecimal, toDecimal } from './card';
 import type { Direction } from './card';
-import { NEW_CHARGE_TYPE } from './dealCard.api';
+import { ROUTES as chargeTypeRoutes } from '../charge-types/chargeTypes.api';
 import type { Body, DealApi } from './dealCard.api';
 import type { DealCard, DealCardPageProps, DealItem, Dialog } from './dealCard.types';
 import { InputField, SelectField } from './fields';
@@ -168,7 +168,7 @@ function ChargeDialog({ page, date, onSave, onClose }: FormProps & { date: strin
             {(errors) => (
                 <>
                     <SelectField label="Тип расходов" options={page.chargeTypes} placeholder="Выберите тип" value={chargeTypeId} onChange={setChargeTypeId} error={errors.chargeTypeId} required autoFocus />
-                    {page.chargeTypes.length === 0 && <p className="text-secondary">Включённых типов расходов нет. <a href={NEW_CHARGE_TYPE}>Создать тип</a></p>}
+                    {page.chargeTypes.length === 0 && <p className="text-secondary">Включённых типов расходов нет. <a href={chargeTypeRoutes.new}>Создать тип</a></p>}
                     {money.fields(errors)}
                     <InputField label="Входной НДС в сумме, ₽" value={inputVat} onChange={setInputVat} decimal error={errors.inputVat} />
                     {page.canFinanceWrite && <InputField label="Подтверждённый вычет, ₽" value={deductibleVat} onChange={setDeductibleVat} decimal error={errors.deductibleVat} />}

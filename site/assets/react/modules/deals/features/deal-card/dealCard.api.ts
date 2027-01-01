@@ -1,9 +1,7 @@
-import { cardUrl, CHARGE_TYPES } from '../common/dealRoutes.api';
+import { cardUrl } from '../common/dealRoutes.api';
 import { apiFetch } from '@/api/client';
 import type { Breakdown } from './financial';
 import type { DealCard } from './dealCard.types';
-
-export const NEW_CHARGE_TYPE = CHARGE_TYPES + '/new';
 
 export type Body = Record<string, string | number | boolean | Record<string, string> | null>;
 
