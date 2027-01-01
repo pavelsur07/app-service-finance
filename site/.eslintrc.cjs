@@ -123,10 +123,10 @@ module.exports = {
       files: ['assets/react/modules/**/*.{tsx,jsx}'],
       rules: {
         'no-restricted-syntax': ['error', ...restrictedSyntax,
-          sharedMarkup(/^(?!.*(?:^|\s)budget-head(?:\s|$)).*(?:^|\s)vf-ops-head(?:\s|$)/, 'PageHeader'),
+          sharedMarkup(/^(?![\s\S]*(?:^|\s)budget-head(?:\s|$))[\s\S]*(?:^|\s)vf-ops-head(?:\s|$)/, 'PageHeader'),
           sharedMarkup(/(?:^|\s)vf-ops-empty(?:__title)?(?:\s|$)/, 'EmptyState или LoadingState'),
           sharedMarkup(/(?:^|\s)vf-ops-empty__hint(?:\s|$)/, 'EmptyState с hint или EmptyHint'),
-          sharedMarkup(/^(?=.*(?:^|\s)invalid-feedback(?:\s|$))(?=.*(?:^|\s)d-block(?:\s|$))/, 'FieldError'),
+          sharedMarkup(/^(?=[\s\S]*(?:^|\s)invalid-feedback(?:\s|$))(?=[\s\S]*(?:^|\s)d-block(?:\s|$))/, 'FieldError'),
         ],
       },
     },

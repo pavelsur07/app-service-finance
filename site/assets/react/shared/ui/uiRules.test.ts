@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 
 const { ESLint } = createRequire(import.meta.url)('eslint');
 const eslint = new ESLint();
@@ -9,7 +9,14 @@ async function messages(source: string, filePath = 'assets/react/modules/cash/Ex
     return result.messages.map(({ message }: { message: string }) => message);
 }
 
+// Первый вызов ESLint загружает парсер и плагины. Даём ему отдельный таймаут на CI.
+beforeAll(async () => {
+    await messages('const ready = true;');
+}, 15_000);
+
 it.each([
+    ['<div className="mb-1\n vf-ops-head" />', 'PageHeader'],
+    ['<div className="invalid-feedback\n mt-2 d-block" />', 'FieldError'],
     ['<div className="vf-ops-head" />', 'PageHeader'],
     ['<div className="mb-2 vf-ops-head" />', 'PageHeader'],
     ["<div className={'vf-ops-empty'} />", 'EmptyState'],
@@ -24,7 +31,8 @@ it.each([
 it('разрешает компоненты, специализированную шапку бюджета и штатный feedback Tabler', async () => {
     expect(await messages(`<>
         <EmptyState title="Пусто" /><FieldError>Ошибка</FieldError>
-        <div className="vf-ops-head budget-head" />
+        <div className="vf-ops-head
+            budget-head" />
         <div className="invalid-feedback" /><div className="vf-ops-empty-extra" />
         <div className="invalid-feedback-icon d-block" />
     </>`)).toEqual([]);
