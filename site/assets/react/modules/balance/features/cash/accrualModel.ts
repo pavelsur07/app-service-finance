@@ -23,9 +23,13 @@ export function startMonths({ bookStart, start }: Pick<AccrualView, 'bookStart' 
 }
 
 /** Итог сверки. В `missing` входят и проводки удалённых документов: их может быть больше, чем документов. */
-export function transferStatus({ total, missing, matched }: Pick<AccrualTransfer, 'total' | 'missing' | 'matched'>): string {
+export function transferStatus({ total, missing, matched, manual }: Pick<AccrualTransfer, 'total' | 'missing' | 'matched' | 'manual'>): string {
     if (!matched) {
         return `Требуют проведения или отмены: ${number(missing)}. Документов ОПиУ за период: ${number(total)}`;
+    }
+
+    if (manual > 0) {
+        return `Сервис начислил всё, что может. Провести вручную: ${number(manual)} из ${number(total)}`;
     }
 
     return total === 0 ? 'Документов ОПиУ за период нет' : `Все документы ОПиУ начислены: ${number(total)}`;

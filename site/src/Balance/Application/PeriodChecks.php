@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Balance\Application;
 
+use App\Balance\Domain\Policy\LedgerAmount;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Balance\Infrastructure\Query\LedgerQuery;
 use Doctrine\DBAL\Connection;
@@ -36,7 +37,7 @@ final readonly class PeriodChecks
         return (int) $this->db->fetchOne("SELECT COUNT(*) FROM balance_operations WHERE company_id=? AND status='draft' AND operation_date>=? AND operation_date<?", [$companyId, $month, LedgerQuery::date($month)->modify('+1 month')->format('Y-m-d')]);
     }
 
-    /** @return array{month:string,through:string,checks:array<string,bool>,drafts:int,error:?string,cash:?array{total:int,missing:int},accruals:?array{total:int,missing:int,cost:string,manualProfit:int}} */
+    /** @return array{month:string,through:string,checks:array<string,bool>,drafts:int,error:?string,cash:?array{total:int,missing:int},accruals:?array{total:int,missing:int,cost:string,manualProfit:int,manualAmount:string},manual:int} */
     public function inspect(string $companyId, string $month, ?string $eligible, bool $manage = false): array
     {
         if ($month !== $eligible) {
@@ -68,6 +69,7 @@ SQL, ['company' => $companyId]);
             default => null,
         };
         $cash = $accruals = null;
+        $manual = 0;
         if (null !== $this->db->fetchOne("SELECT cash_settings->>'owner' FROM balance_books WHERE company_id=?", [$companyId])) {
             $report = $this->reconciliation->report($companyId, $through);
             $checks['cash'] = $report['matched'];
@@ -80,16 +82,17 @@ SQL, ['company' => $companyId]);
             $profit = $this->accruals->report($companyId, $through);
             if (null !== $profit) {
                 $checks['accruals'] = $profit['matched'];
+                $manual = $profit['manual'];
                 if (!$profit['matched']) {
                     $error ??= 'Сначала проведите начисления ОПиУ за месяц.';
                 }
                 if ($manage) {
-                    $accruals = array_intersect_key($profit, array_flip(['total', 'missing', 'cost', 'manualProfit']));
+                    $accruals = array_intersect_key($profit, array_flip(['total', 'missing', 'cost', 'manualProfit'])) + ['manualAmount' => LedgerAmount::signedMinor($profit['manualSum'], 'RUB')];
                 }
             }
         }
         $drafts = $this->drafts($companyId, $month);
 
-        return compact('month', 'through', 'checks', 'drafts', 'error', 'cash', 'accruals');
+        return compact('month', 'through', 'checks', 'drafts', 'error', 'cash', 'accruals', 'manual');
     }
 }

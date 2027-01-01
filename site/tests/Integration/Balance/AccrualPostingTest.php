@@ -439,6 +439,51 @@ final class AccrualPostingTest extends IntegrationTestCase
         $this->ledger->reverse($this->id, $this->actor, $posted, '2024-02-01', 'Ошибка', 'manual');
     }
 
+    public function testManualDocumentsWarnButDoNotBlockClosing(): void
+    {
+        $revision = $this->enable();
+        $deal = $this->salary('100.00', '2024-01-31');
+        $deal->setSource(PLDocumentSource::DEALS);
+        $this->em->flush();
+        // Сделка до передачи истории: в очереди её нет.
+        $this->connection->delete('balance_accrual_sources', ['company_id' => $this->id, 'source_id' => $deal->getId()]);
+        $foreign = $this->persistDocument('USD', project: $this->project, operations: [[$this->salary, '10.00']], currency: 'USD', date: '2024-01-20', paidOn: '2024-01-20');
+        self::assertFalse($this->reconciliation()->report($this->id, '2024-01-31')['matched'] ?? true, 'Необработанная отметка ещё ждёт.');
+        $this->handle($foreign);
+
+        $report = $this->reconciliation()->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame([true, 0, [], 2, '-100.00'], [$report['matched'], $report['missing'], $report['ready'], $report['manual'], $report['manualSum']]);
+        self::assertEqualsCanonicalizing([(string) $deal->getId(), (string) $foreign->getId()], array_keys($report['manualIssues']));
+        self::assertStringContainsString('нет курса', $report['manualIssues'][(string) $foreign->getId()]);
+        $checks = self::getContainer()->get(\App\Balance\Application\PeriodChecks::class);
+        $view = $checks->inspect($this->id, '2024-01-01', '2024-01-01');
+        self::assertTrue($view['checks']['accruals']);
+        self::assertSame([2, null], [$view['manual'], $view['accruals']], 'Суммы видит только тот, кто управляет Балансом.');
+
+        // Исправимая ошибка закрытие по-прежнему блокирует.
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$this->key() => '']);
+        $this->salary('5.00', '2024-01-10');
+        self::assertFalse($this->reconciliation()->report($this->id, '2024-01-31')['matched'] ?? true);
+
+        $this->closeJanuary();
+        self::assertSame(0, $this->reconciliation()->report($this->id, '2024-02-29')['manual'] ?? null, 'Закрытый месяц больше не предупреждает.');
+    }
+
+    public function testPostedDocumentThatBecameManualStillBlocks(): void
+    {
+        $this->enable();
+        $document = $this->salary('100.00', '2024-01-31');
+        $this->handle($document);
+        $document->setSource(PLDocumentSource::DEALS);
+        $this->em->flush();
+        $this->handle($document);
+
+        $report = $this->reconciliation()->report($this->id, '2024-01-31');
+        self::assertNotNull($report);
+        self::assertSame([false, 1, 0], [$report['matched'], $report['missing'], $report['manual']]);
+    }
+
     public function testLostRightsStopAccruals(): void
     {
         $this->enable();
@@ -568,7 +613,7 @@ final class AccrualPostingTest extends IntegrationTestCase
 
         self::assertTrue($after['checks']['accruals']);
         self::assertNull($after['error']);
-        self::assertSame(['total' => 1, 'missing' => 0, 'cost' => '0.00', 'manualProfit' => 0], $after['accruals']);
+        self::assertSame(['total' => 1, 'missing' => 0, 'cost' => '0.00', 'manualProfit' => 0, 'manualAmount' => '0'], $after['accruals']);
     }
 
     public function testDispatcherLeasesDueSourcesOnce(): void

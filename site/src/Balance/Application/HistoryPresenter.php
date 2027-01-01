@@ -23,7 +23,7 @@ final readonly class HistoryPresenter
         'visible' => 'Показывать в балансе', 'is_visible' => 'Показывать в балансе', 'allow_negative' => 'Отрицательный остаток', 'sortOrder' => 'Порядок',
         'prepare' => 'Подготовка', 'post' => 'Проведение', 'manage_periods' => 'Закрытие месяцев', 'reopen_periods' => 'Открытие месяцев',
         'date' => 'Дата', 'operation_date' => 'Дата', 'reason' => 'Основание', 'currency' => 'Валюта', 'startDate' => 'Дата начала', 'target' => 'Правильный остаток', 'delta' => 'Разница',
-        'accountId' => 'Счёт', 'documentId' => 'Документ', 'through' => 'По дату', 'accounts' => 'Счетов', 'drafts' => 'Черновиков', 'month' => 'Месяц',
+        'accountId' => 'Счёт', 'documentId' => 'Документ', 'through' => 'По дату', 'accounts' => 'Счетов', 'drafts' => 'Черновиков', 'manual' => 'Документов ОПиУ вручную', 'month' => 'Месяц',
         'completed' => 'Месяц завершён', 'equal' => 'Баланс сходится', 'states' => 'Остатки совпадают', 'cash' => 'Проводки ДДС', 'accruals' => 'Начисления ОПиУ',
     ];
 

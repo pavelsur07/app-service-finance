@@ -42,7 +42,7 @@ final class BalancePeriodAction
                     throw new BalanceLedgerException($result['error']);
                 }
                 $drafts = $result['drafts'];
-                $changes += ['checks' => $result['checks'], 'drafts' => $drafts];
+                $changes += ['checks' => $result['checks'], 'drafts' => $drafts] + (0 === $result['manual'] ? [] : ['manual' => $result['manual']]);
             } elseif ($last === $month) {
                 $drafts = $this->checks->drafts($companyId, $month);
             } else {

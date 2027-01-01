@@ -9,7 +9,6 @@ use App\Balance\Enum\BalanceDirection;
 use App\Balance\Exception\BalanceLedgerException;
 use App\Finance\Application\DTO\AccrualDocument;
 use App\Finance\Application\DTO\AccrualLine;
-use App\Finance\Enum\PLDocumentSource;
 
 /**
  * Проводка документа ОПиУ: прибыль против счёта расчётов. Документ проводится целиком или остаётся на разборе.
@@ -30,8 +29,8 @@ final class AccrualPosting
         if (null !== $document->issue) {
             throw new BalanceLedgerException($document->issue);
         }
-        if (PLDocumentSource::DEALS === $document->source) {
-            throw new BalanceLedgerException('Реализация по сделке проводится вручную.');
+        if (null !== $document->manual) {
+            throw new BalanceLedgerException($document->manual);
         }
         $effects = [];
         $total = '0';
@@ -90,6 +89,12 @@ final class AccrualPosting
         }
 
         return $sum;
+    }
+
+    /** Сколько документ добавил бы к прибыли; себестоимость не входит. */
+    public static function effect(AccrualDocument $document): string
+    {
+        return array_reduce($document->lines, static fn (string $sum, AccrualLine $line): string => self::counts($line) ? bcadd($sum, $line->effect, 2) : $sum, '0.00');
     }
 
     public static function counts(AccrualLine $line): bool

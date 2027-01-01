@@ -7059,6 +7059,9 @@ export interface components {
             ready: number;
             cost: string;
             manualProfit: number;
+            manual: number;
+            manualAmount: string;
+            manualIssues: components["schemas"]["BalanceCashIssue"][];
             issues: components["schemas"]["BalanceCashIssue"][];
         };
         BalanceCashTransferred: {

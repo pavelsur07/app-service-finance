@@ -78,6 +78,9 @@ final readonly class AccrualView
                 count($report['ready']),
                 LedgerAmount::signedMinor($report['cost'], 'RUB'),
                 $report['manualProfit'],
+                $report['manual'],
+                LedgerAmount::signedMinor($report['manualSum'], 'RUB'),
+                BalanceCashIssue::listOf($report['manualIssues']),
                 BalanceCashIssue::listOf($report['issues']),
             );
         });

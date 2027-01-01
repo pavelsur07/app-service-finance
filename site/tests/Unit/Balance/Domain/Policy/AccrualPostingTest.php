@@ -83,7 +83,7 @@ final class AccrualPostingTest extends TestCase
         yield 'оплата не разобрана' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), [], 'Сначала назначьте счёт связанной оплате.'];
         yield 'оплата на других счетах' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), ['supplier' => '-3.00', 'wb' => '-2.00'], 'Оплата разнесена на разные счета.'];
         yield 'строка больше своей части оплаты' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), ['services' => '-3.00', 'payroll' => '-2.00'], 'Суммы документа должны совпасть с частями оплаты.'];
-        yield 'сделка' => [new AccrualDocument('d', '2026-10-01', PLDocumentSource::DEALS, null, null, [$rent]), null, 'Реализация по сделке проводится вручную.'];
+        yield 'сделка' => [new AccrualDocument('d', '2026-10-01', PLDocumentSource::DEALS, null, null, [$rent], 'Реализация по сделке проводится вручную.'), null, 'Реализация по сделке проводится вручную.'];
         yield 'причина ОПиУ' => [new AccrualDocument('d', '2026-10-01', null, null, 'Нет статьи.', []), null, 'Нет статьи.'];
     }
 

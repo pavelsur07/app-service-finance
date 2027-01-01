@@ -83,6 +83,14 @@ export function AccrualTransferSection({ api, date, today, start, revision, mine
                             {report.ready > 0 && mine && <button type="button" className="btn btn-primary" disabled={resource.loading} onClick={() => setAsking(true)}>Передать на проведение</button>}
                         </div>
                         {report.manualProfit > 0 && <div className="vf-bk-warn">С начала начислений прибыль меняли вручную, документов: {number(report.manualProfit)}. Проверьте, что доходы и расходы не учтены дважды.</div>}
+                        {report.manual > 0 && (
+                            <div className="vf-bk-warn">
+                                Документов, которые сервис не проводит: {number(report.manual)}, влияние на прибыль {amountText(report.manualAmount, money)}. Проведите их в Балансе вручную. Месяц можно закрыть и без них, но прибыль тогда будет неполной.
+                                <details className="vf-bk-issues"><summary>{report.manualIssues.length < report.manual ? `Первые ${number(report.manualIssues.length)}` : 'Показать документы'}</summary>
+                                    <ul>{report.manualIssues.map((issue) => <li key={issue.id}><a href={PAGES.profitDocument(issue.id)}>{formatDateRu(issue.text.slice(0, 10))}{issue.text.slice(10)}</a></li>)}</ul>
+                                </details>
+                            </div>
+                        )}
                         {report.issues.length > 0 && (
                             <details className="vf-bk-issues"><summary>Документы, которые требуют внимания: {report.issues.length < report.missing ? `первые ${number(report.issues.length)} из ${number(report.missing)}` : number(report.issues.length)}</summary>
                                 <ul>{report.issues.map((issue) => <li key={issue.id}><a href={PAGES.profitDocument(issue.id)}>{formatDateRu(issue.text.slice(0, 10))}{issue.text.slice(10)}</a></li>)}</ul>

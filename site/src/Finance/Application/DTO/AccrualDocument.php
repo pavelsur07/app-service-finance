@@ -9,7 +9,11 @@ use App\Finance\Enum\PLDocumentSource;
 /** Действующий документ ОПиУ как основание начисления в Балансе. */
 final readonly class AccrualDocument
 {
-    /** @param list<AccrualLine> $lines */
+    /**
+     * @param string|null $issue что исправить в документе; строк тогда нет
+     * @param list<AccrualLine> $lines
+     * @param string|null $manual почему документ не проводится автоматически; строки показывают его сумму
+     */
     public function __construct(
         public string $id,
         public string $date,
@@ -17,6 +21,7 @@ final readonly class AccrualDocument
         public ?string $cashTransactionId,
         public ?string $issue,
         public array $lines,
+        public ?string $manual = null,
     ) {
     }
 }

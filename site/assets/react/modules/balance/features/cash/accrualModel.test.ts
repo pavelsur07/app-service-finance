@@ -23,9 +23,10 @@ describe('начисления', () => {
     });
 
     it('проводка удалённого документа видна, даже когда документов не осталось', () => {
-        expect(transferStatus({ total: 0, missing: 1, matched: false })).toBe('Требуют проведения или отмены: 1. Документов ОПиУ за период: 0');
-        expect(transferStatus({ total: 0, missing: 0, matched: true })).toBe('Документов ОПиУ за период нет');
-        expect(transferStatus({ total: 2, missing: 0, matched: true })).toBe('Все документы ОПиУ начислены: 2');
+        expect(transferStatus({ total: 0, missing: 1, matched: false, manual: 0 })).toBe('Требуют проведения или отмены: 1. Документов ОПиУ за период: 0');
+        expect(transferStatus({ total: 0, missing: 0, matched: true, manual: 0 })).toBe('Документов ОПиУ за период нет');
+        expect(transferStatus({ total: 2, missing: 0, matched: true, manual: 0 })).toBe('Все документы ОПиУ начислены: 2');
+        expect(transferStatus({ total: 2, missing: 0, matched: true, manual: 1 })).toBe('Сервис начислил всё, что может. Провести вручную: 1 из 2');
     });
 
     it('ставит оплату и начисление одного счёта рядом', () => {

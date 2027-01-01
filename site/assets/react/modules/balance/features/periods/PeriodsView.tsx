@@ -16,7 +16,9 @@ interface Result {
     drafts: number;
     error: string | null;
     cash: {total:number;missing:number} | null;
-    accruals: {total:number;missing:number} | null;
+    accruals: {total:number;missing:number;manualAmount:string} | null;
+    /** Документы ОПиУ, которые проводят вручную. */
+    manual: number;
 }
 
 interface ChecksProps {page: Periods; month:string; loading:boolean; onClose:()=>void; reload:()=>void}
@@ -43,6 +45,9 @@ export function Checks({page,month,loading,onClose,reload}: ChecksProps): JSX.El
                         {data.checks.accruals !== undefined && <Row ok={data.checks.accruals} title="Документы ОПиУ начислены"
                             hint={data.accruals ? 'Документов ' + data.accruals.total + ', пропущено ' + data.accruals.missing : 'Сверку проводит владелец'}
                             link={data.accruals ? '/balance/cash?tab=accruals&through=' + data.through : undefined} action="Открыть начисления"/>}
+                        {data.manual > 0 && <Row ok={false} warning title={'Документы ОПиУ, которые проводят вручную · ' + data.manual}
+                            hint={(data.accruals ? 'Влияние на прибыль ' + withSymbol(formatMinor(BigInt(data.accruals.manualAmount),page.digits),page.symbol) + '. ' : '') + 'Закрытию не мешают. Проверьте, что они проведены: сервис их не учитывает.'}
+                            link={data.accruals ? '/balance/cash?tab=accruals&through=' + data.through : undefined} action="Посмотреть документы"/>}
                         <Row ok={!data.drafts} warning title={'Черновики с датой месяца · ' + data.drafts}
                             hint={data.drafts ? 'Не входят в суммы и не мешают закрытию.' : undefined}
                             link={data.drafts ? '/balance/journal?status=draft&from=' + month + '&to=' + data.through : undefined} action="Посмотреть черновики"/>

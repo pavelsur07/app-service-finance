@@ -114,7 +114,8 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         $this->persistDocument('USD', project: $this->project, operations: [[$rent, '1.00']], currency: 'USD', date: '2026-10-02');
         $this->persistDocument('NO-PROJECT', operations: [[$rent, '1.00']], date: '2026-10-03');
 
-        self::assertSame(['Укажите статью ОПиУ в каждой строке документа.', 'Документ по валютной оплате: проведите его вручную.', 'Укажите проект документа ОПиУ.'], array_column($this->documents(), 'issue'));
+        self::assertSame(['Укажите статью ОПиУ в каждой строке документа.', null, 'Укажите проект документа ОПиУ.'], array_column($this->documents(), 'issue'));
+        self::assertStringContainsString('валютной оплате: проведите его вручную', (string) $this->documents()[1]->manual);
     }
 
     public function testPagesContinueAfterTheLastDocument(): void
@@ -146,10 +147,11 @@ final class AccrualDocumentsTest extends IntegrationTestCase
         $document = $this->documents()[0];
         if ($supported) {
             self::assertNull($document->issue);
+            self::assertNull($document->manual);
             self::assertTrue($document->lines[0]->inProfit);
         } else {
-            self::assertStringContainsString('входит в прибыль не полной суммой', (string) $document->issue);
-            self::assertSame([], $document->lines);
+            self::assertStringContainsString('входит в прибыль не полной суммой', (string) $document->manual);
+            self::assertSame('-100.00', $document->lines[0]->effect);
         }
     }
 

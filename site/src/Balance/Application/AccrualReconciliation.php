@@ -17,7 +17,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * Полнота начислений: каждый документ ОПиУ с месяца начала проведён в Балансе с теми же строками.
  *
- * @phpstan-type AccrualReport array{from:string,date:string,total:int,missing:int,matched:bool,ready:list<string>,issues:array<string,string>,cost:string,manualProfit:int,digest:string}
+ * @phpstan-type AccrualReport array{from:string,date:string,total:int,missing:int,matched:bool,ready:list<string>,issues:array<string,string>,cost:string,manualProfit:int,manual:int,manualSum:string,manualIssues:array<string,string>,digest:string}
  */
 final readonly class AccrualReconciliation
 {
@@ -45,7 +45,9 @@ final readonly class AccrualReconciliation
         hash_update($hash, json_encode([$companyId, $from, $date, $settings['revision'], $closed], \JSON_THROW_ON_ERROR));
         $total = $missing = 0;
         $cost = '0.00';
-        $ready = $retry = $issues = $counted = [];
+        $ready = $retry = $issues = $counted = $byHand = $manualIssues = [];
+        $manual = 0;
+        $manualSum = '0.00';
         $last = null;
         do {
             $documents = array_column($this->finance->accrualDocuments($companyId, $from, $date, after: $last, limit: self::BATCH), null, 'id');
@@ -60,6 +62,21 @@ final readonly class AccrualReconciliation
                 // отметит очередь (`due`), смену правил и формул ОПиУ прошлое не повторяет.
                 if (isset($state['fingerprint']) && !isset($state['due']) && !isset($state['failure'])
                     && $document->date <= $closed && ($state['operation_date'] ?? $document->date) <= $closed) {
+                    continue;
+                }
+                // Сервис такой документ не проведёт: предупреждаем, но месяц закрыть не мешаем.
+                // Прежняя проводка требует отмены и остаётся расхождением.
+                if (null !== $document->manual && !isset($state['document_id']) && !isset($state['due'])) {
+                    $byHand[$id] = true;
+                    if ($document->date > $closed) {
+                        ++$manual;
+                        $effect = AccrualPosting::effect($document);
+                        $manualSum = bcadd($manualSum, $effect, 2);
+                        hash_update($hash, json_encode([$id, $document->date, $document->manual, $effect], \JSON_THROW_ON_ERROR));
+                        if (count($manualIssues) < 100) {
+                            $manualIssues[$id] = $document->date.' · '.$document->manual;
+                        }
+                    }
                     continue;
                 }
                 $issue = match (true) {
@@ -97,7 +114,7 @@ final readonly class AccrualReconciliation
             $active = [] === $pending ? [] : array_column($this->finance->accrualDocuments($companyId, $from, $date, array_keys($pending)), 'id', 'id');
             foreach ($pending as $id => $state) {
                 $cursor = $id;
-                if (isset($counted[$id]) || (!isset($active[$id]) && (null === $state['operation_date'] || $state['operation_date'] > $date))) {
+                if (isset($counted[$id]) || (isset($byHand[$id]) && null === $state['due']) || (!isset($active[$id]) && (null === $state['operation_date'] || $state['operation_date'] > $date))) {
                     continue;
                 }
                 ++$missing;
@@ -111,7 +128,7 @@ final readonly class AccrualReconciliation
             }
         } while (self::BATCH === count($pending));
         // Прибыль, введённая руками за те же месяцы, — вероятный двойной учёт: показываем, решает владелец.
-        $manual = $this->db->fetchFirstColumn(<<<'SQL'
+        $profitOperations = $this->db->fetchFirstColumn(<<<'SQL'
             SELECT DISTINCT o.id FROM balance_operations o
             JOIN balance_operation_lines l ON l.company_id=o.company_id AND l.operation_id=o.id
             JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id
@@ -120,9 +137,9 @@ final readonly class AccrualReconciliation
               AND NOT EXISTS (SELECT 1 FROM balance_operations r WHERE r.company_id=o.company_id AND r.original_operation_id=o.id AND r.status='posted')
             ORDER BY o.id
             SQL, [$companyId, AccrualCalculator::PROFIT_ACCOUNT, $from, $date]);
-        hash_update($hash, json_encode($manual, \JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode($profitOperations, \JSON_THROW_ON_ERROR));
 
-        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => array_slice([...$ready, ...$retry], 0, self::BATCH), 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($manual), 'digest' => hash_final($hash)];
+        return ['from' => $from, 'date' => $date, 'total' => $total, 'missing' => $missing, 'matched' => 0 === $missing, 'ready' => array_slice([...$ready, ...$retry], 0, self::BATCH), 'issues' => $issues, 'cost' => $cost, 'manualProfit' => count($profitOperations), 'manual' => $manual, 'manualSum' => $manualSum, 'manualIssues' => $manualIssues, 'digest' => hash_final($hash)];
     }
 
     /** Ставит в очередь проверенные документы; возвращает их число. */

@@ -10,6 +10,7 @@ use App\Finance\Application\DTO\AccrualLine;
 use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\PLDocumentSource;
 use App\Finance\Enum\PlNature;
 use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLCategoryRepository;
@@ -38,7 +39,7 @@ final readonly class AccrualDocuments
             /** @var list<PLCategory> $tree */
             $tree = $this->categories->findBy(['company' => $companyId]);
             $profit = ProfitCategories::of($tree);
-            $rates = $this->valuation->forDocuments([]);
+            $rates = $this->valuation->forDocuments($documents);
 
             return array_map(fn (Document $document): AccrualDocument => $this->document($document, $profit, $rates), $documents);
         });
@@ -66,11 +67,22 @@ final readonly class AccrualDocuments
         $lines = [];
         $issue = match (true) {
             null === $profit => 'В дереве ОПиУ нет статьи с кодом NET_PROFIT: состав прибыли не определён.',
+            default => null,
+        };
+        $priced = !DocumentRubRates::isForeign($document) || null !== $rates->rateFor($document);
+        $manual = match (true) {
+            PLDocumentSource::DEALS === $document->getSource() => 'Реализация по сделке проводится вручную.',
+            !$priced => 'Документ по валютной оплате: проведите его вручную. На дату оплаты нет курса, в сумму он не вошёл.',
             DocumentRubRates::isForeign($document) => 'Документ по валютной оплате: проведите его вручную.',
             default => null,
         };
-        foreach (null === $issue ? $document->getOperations() : [] as $operation) {
+        // Такой документ сервис не проведёт и после исправления строк: неполные пропускаем.
+        $skipIncomplete = null !== $manual;
+        foreach (null === $issue && $priced ? $document->getOperations() : [] as $operation) {
             $category = $operation->getPlCategory();
+            if ($skipIncomplete && (null === $category || null === ($operation->getProjectDirection() ?? $document->getProjectDirection()))) {
+                continue;
+            }
             if (null === $category) {
                 $issue = 'Укажите статью ОПиУ в каждой строке документа.';
                 break;
@@ -86,8 +98,7 @@ final readonly class AccrualDocuments
             }
             $whole = $profit[(string) $category->getId()] ?? null;
             if (false === $whole && !self::isCostOfGoods($category)) {
-                $issue = sprintf('Статья «%s» входит в прибыль не полной суммой: проверьте формулы и веса ОПиУ или проведите документ вручную.', $category->getName());
-                break;
+                $manual ??= sprintf('Статья «%s» входит в прибыль не полной суммой: проверьте формулы и веса ОПиУ или проведите документ вручную.', $category->getName());
             }
             $lines[] = new AccrualLine(
                 (string) $category->getId(),
@@ -106,6 +117,7 @@ final readonly class AccrualDocuments
             $document->getCashTransaction()?->getId(),
             $issue,
             null === $issue ? $lines : [],
+            null === $issue ? $manual : null,
         );
     }
 
