@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Finance;
+
+use App\Cash\Enum\Transaction\CashDirection;
+use App\Company\Entity\Company;
+use App\Company\Entity\ProjectDirection;
+use App\Company\Enum\BusinessProfile;
+use App\Finance\Application\Action\EnsureDefaultPLTreeAction;
+use App\Finance\Application\DTO\AccrualDocument;
+use App\Finance\Application\DTO\AccrualLine;
+use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentStatus;
+use App\Finance\Enum\DocumentType;
+use App\Finance\Facade\FinanceFacade;
+use App\Tests\Support\Kernel\IntegrationTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/** Документы ОПиУ как начисления: знак, как в регистре, и участие в прибыли по формулам самой компании. */
+final class AccrualDocumentsTest extends IntegrationTestCase
+{
+    use DocumentListFixturesTrait;
+
+    private Company $company;
+    private ProjectDirection $project;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->company = $this->persistCompany(81);
+        $this->project = $this->persistProject($this->company, 'Основной');
+    }
+
+    #[DataProvider('profiles')]
+    public function testProfitLinesRepeatNetProfitAndDistribution(BusinessProfile $profile): void
+    {
+        $this->tree($profile);
+        $outside = [];
+        /** @var PLCategory $category */
+        foreach ($this->em->getRepository(PLCategory::class)->findBy(['company' => $this->company, 'type' => 'LEAF_INPUT']) as $category) {
+            $this->persistDocument((string) $category->getCode(), project: $this->project, operations: [[$category, '10.00']]);
+        }
+        foreach ($this->documents() as $document) {
+            foreach ($document->lines as $line) {
+                if (!$line->inProfit) {
+                    $outside[] = $line->categoryCode;
+                }
+            }
+        }
+        sort($outside);
+
+        self::assertSame(BusinessProfile::MARKETPLACE === $profile ? ['REV_SPP_RETURNS', 'REV_SPP_SALES'] : [], $outside);
+    }
+
+    /** @return iterable<string, array{BusinessProfile}> */
+    public static function profiles(): iterable
+    {
+        yield 'маркетплейсы' => [BusinessProfile::MARKETPLACE];
+        yield 'базовый' => [BusinessProfile::UNIVERSAL];
+    }
+
+    public function testSignFollowsTheRegister(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $sales = $this->category('REV_SALES');
+        $this->persistDocument('RENT', project: $this->project, operations: [[$rent, '100.00']], date: '2026-10-01');
+        $this->persistDocument('SALE', project: $this->project, operations: [[$sales, '900.00']], date: '2026-10-02');
+        $this->persistDocument('RENT-BACK', project: $this->project, operations: [[$rent, '30.00']], currency: 'RUB', date: '2026-10-03', direction: CashDirection::INFLOW);
+        $this->persistDocument('MP', project: $this->project, operations: [[$sales, '500.00'], [$rent, '-40.00'], [$rent, '15.00']], type: DocumentType::MARKETPLACE_PL, date: '2026-10-04');
+
+        $effects = array_map(static fn (AccrualDocument $document): array => array_map(static fn (AccrualLine $line): string => $line->effect, $document->lines), $this->documents());
+        sort($effects[3]);
+
+        self::assertSame([['-100.00'], ['900.00'], ['30.00'], ['-40.00', '15.00', '500.00']], $effects);
+    }
+
+    public function testCostOfGoodsIsMarked(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $this->persistDocument('COGS', project: $this->project, operations: [[$this->category('COGS_PRODUCT_REV'), '10.00'], [$this->category('COGS_DELIVERY'), '5.00']]);
+
+        $marked = [];
+        foreach ($this->documents()[0]->lines as $line) {
+            $marked[(string) $line->categoryCode] = $line->costOfGoods;
+        }
+        ksort($marked);
+
+        self::assertSame(['COGS_DELIVERY' => false, 'COGS_PRODUCT_REV' => true], $marked);
+    }
+
+    public function testOnlyActiveDocumentsOfTheCompanyInsideThePeriod(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $kept = $this->persistDocument('KEEP', project: $this->project, operations: [[$rent, '1.00']], date: '2026-10-31');
+        $this->persistDocument('LATE', project: $this->project, operations: [[$rent, '1.00']], date: '2026-11-01');
+        $this->persistDocument('DRAFT', project: $this->project, operations: [[$rent, '1.00']])->setStatus(DocumentStatus::DRAFT);
+        $this->em->flush();
+        $other = $this->persistCompany(82);
+        $foreign = $this->persistDocument('OTHER', company: $other);
+
+        self::assertSame([$kept->getId()], array_column($this->documents('2026-10-31'), 'id'));
+        self::assertSame([], $this->facade()->accrualDocuments((string) $this->company->getId(), '2026-10-01', '2026-10-31', [(string) $foreign->getId()]));
+    }
+
+    public function testUnusableDocumentKeepsItsReason(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        $this->persistDocument('NO-CATEGORY', project: $this->project, operations: [[null, '1.00']], date: '2026-10-01');
+        $this->persistDocument('USD', project: $this->project, operations: [[$rent, '1.00']], currency: 'USD', date: '2026-10-02');
+        $this->persistDocument('NO-PROJECT', operations: [[$rent, '1.00']], date: '2026-10-03');
+
+        self::assertSame(['Укажите статью ОПиУ в каждой строке документа.', 'Документ по валютной оплате: проведите его вручную.', 'Укажите проект документа ОПиУ.'], array_column($this->documents(), 'issue'));
+    }
+
+    public function testPagesContinueAfterTheLastDocument(): void
+    {
+        $this->tree(BusinessProfile::UNIVERSAL);
+        $rent = $this->category('OVERHEAD_PROD_RENT');
+        foreach (['2026-10-01', '2026-10-01', '2026-10-02'] as $number => $date) {
+            $this->persistDocument((string) $number, project: $this->project, operations: [[$rent, '1.00'], [$rent, '2.00']], date: $date);
+        }
+        $companyId = (string) $this->company->getId();
+        $first = $this->facade()->accrualDocuments($companyId, '2026-10-01', '2026-10-31', limit: 2);
+        $second = $this->facade()->accrualDocuments($companyId, '2026-10-01', '2026-10-31', after: $first[1], limit: 2);
+
+        self::assertCount(2, $first);
+        self::assertSame(array_column($this->documents(), 'id'), array_column([...$first, ...$second], 'id'));
+        self::assertCount(2, $first[0]->lines);
+    }
+
+    private function tree(BusinessProfile $profile): void
+    {
+        (self::getContainer()->get(EnsureDefaultPLTreeAction::class))((string) $this->company->getId(), profile: $profile);
+    }
+
+    private function category(string $code): PLCategory
+    {
+        $category = $this->em->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'code' => $code]);
+        self::assertInstanceOf(PLCategory::class, $category);
+
+        return $category;
+    }
+
+    /** @return list<AccrualDocument> */
+    private function documents(string $to = '2026-12-31'): array
+    {
+        return $this->facade()->accrualDocuments((string) $this->company->getId(), '2026-10-01', $to);
+    }
+
+    private function facade(): FinanceFacade
+    {
+        return self::getContainer()->get(FinanceFacade::class);
+    }
+}

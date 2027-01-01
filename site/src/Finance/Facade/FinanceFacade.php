@@ -15,8 +15,10 @@ use App\Finance\Application\Command\CreatePLDocumentCommand;
 use App\Finance\Application\Command\CreatePLDocumentOperationCommand;
 use App\Finance\Application\CreatePLDocumentAction;
 use App\Finance\Application\DeletePLDocumentAction;
+use App\Finance\Application\DTO\AccrualDocument;
 use App\Finance\Application\DTO\PlPreviewColumn;
 use App\Finance\Application\DTO\PlPreviewResult;
+use App\Finance\Application\Service\AccrualDocuments;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\Document;
@@ -66,7 +68,21 @@ final class FinanceFacade
         private readonly CompanyFacade $companyFacade,
         private readonly PlFactMonthlyAmountsQuery $plFactMonthlyAmounts,
         private readonly PLDailyTotalRepository $dailyTotals,
+        private readonly AccrualDocuments $accruals,
     ) {
+    }
+
+    /**
+     * Действующие документы ОПиУ периода (границы включительно) как начисления, по дате и id. Только чтение.
+     *
+     * @param list<string>|null    $ids   null — все документы
+     * @param AccrualDocument|null $after последний документ прошлой порции
+     *
+     * @return list<AccrualDocument>
+     */
+    public function accrualDocuments(string $companyId, string $from, string $to, ?array $ids = null, ?AccrualDocument $after = null, ?int $limit = null): array
+    {
+        return $this->accruals->read($companyId, $from, $to, $ids, $after, $limit);
     }
 
     /** @return list<array{id:string,day:string,amount:string,currency:string}> */
@@ -195,13 +211,13 @@ final class FinanceFacade
     /**
      * Создаёт документ ОПиУ с набором строк.
      *
-     * @param string $companyId UUID компании
-     * @param PLDocumentSource $source Источник данных (WB, Ozon, manual...)
-     * @param PLDocumentStream $stream Поток (revenue, costs, storno)
-     * @param string $periodFrom Начало периода (Y-m-d)
-     * @param string $periodTo Конец периода (Y-m-d)
-     * @param array $entries Массив PLEntryDTO[]
-     * @param string|null $projectDirectionId UUID проекта ОПиУ для документа и строк (nullable)
+     * @param string           $companyId          UUID компании
+     * @param PLDocumentSource $source             Источник данных (WB, Ozon, manual...)
+     * @param PLDocumentStream $stream             Поток (revenue, costs, storno)
+     * @param string           $periodFrom         Начало периода (Y-m-d)
+     * @param string           $periodTo           Конец периода (Y-m-d)
+     * @param array            $entries            Массив PLEntryDTO[]
+     * @param string|null      $projectDirectionId UUID проекта ОПиУ для документа и строк (nullable)
      *
      * @return string documentId (UUID созданного документа)
      */
@@ -284,8 +300,8 @@ final class FinanceFacade
      * PlPreviewResult::$unplaced.
      *
      * @param list<PlPreviewColumn> $columns
-     * @param string|null $natureBaseColumn колонка-итог: знак статьи по ней, остальные колонки —
-     *                                      линейные доли, складываются в итог
+     * @param string|null           $natureBaseColumn колонка-итог: знак статьи по ней, остальные колонки —
+     *                                                линейные доли, складываются в итог
      */
     public function calculatePlPreview(
         string $companyId,

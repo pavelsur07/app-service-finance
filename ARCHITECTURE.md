@@ -906,6 +906,12 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 (`?reverse=1`). Данные документа собирает `Infrastructure/Query/DocumentPageQuery`. Форма повторяет правила
 проведения только как подсказку: остаток ниже нуля предупреждает, решает сервис.
 
+### Balance: расчёт начислений ОПиУ
+
+`AccrualPosting` строит проводку документа ОПиУ: прибыль против счёта расчётов. Счёт строки — связанная оплата, затем
+`accrual:source:<площадка>`, затем `accrual:category:<статья>`. Документ проводится целиком либо остаётся на разборе с причиной.
+Себестоимость и статьи вне прибыли не проводятся, документы сделок — только вручную. Запись в журнал пока не подключена.
+
 ### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
 
 Автономный учет: финансовые провайдеры Cash/Funds и старые ссылки не используются.
@@ -3302,6 +3308,14 @@ findTreeEntitiesByCompanyId(string $companyId): array
 findByIdAndCompany(string $categoryId, string $companyId): ?PLCategoryDTO
 ```
 `PLCategoryDTO`: `id`, `name`, `level`, `parentId`, `sortOrder`, `code`, `type` (`PLCategoryType`), `flow` (`PLFlow`), `isVisible`.
+
+### Finance: документы ОПиУ как начисления
+
+`FinanceFacade::accrualDocuments(companyId, from, to, ids?, after?, limit?): list<AccrualDocument>` — действующие документы
+по дате и id, только чтение. `AccrualLine.effect` — изменение прибыли в рублях со знаком регистра (`DocumentPlContribution`).
+`inProfit` определяет `ProfitCategories` по формулам дерева компании от кодов `NET_PROFIT` и `PROFIT_DISTR_TOTAL`: справочная
+«Выручка с СПП» не входит. `costOfGoods` — ветка `COGS_PRODUCT`. Строка без статьи или проекта, валютная оплата и дерево без
+`NET_PROFIT` дают `issue` без строк.
 
 ### `FinanceFacade` (`src/Finance/Facade/FinanceFacade.php`)
 

@@ -56,6 +56,55 @@ class DocumentRepository extends ServiceEntityRepository
         return $rows;
     }
 
+    /**
+     * Действующие документы по дате и id; строки, статьи и оплата — вместе с ними.
+     *
+     * @param list<string>|null $ids null — все документы периода
+     *
+     * @return list<Document>
+     */
+    public function findActiveForAccruals(string $companyId, string $from, string $to, ?array $ids, ?string $afterDate, ?string $afterId, ?int $limit): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+        $filter = null === $ids ? '' : ' AND d.id IN (:ids)';
+        $parameters = ['company' => $companyId, 'start' => $from, 'end' => $to];
+        if (null !== $ids) {
+            $parameters['ids'] = $ids;
+        }
+        if (null !== $afterDate && null !== $afterId) {
+            $filter .= ' AND (d.date::date, d.id) > (:afterDate, :afterId)';
+            $parameters += ['afterDate' => $afterDate, 'afterId' => $afterId];
+        }
+        $page = null === $limit ? '' : ' LIMIT '.max(1, $limit);
+        // LIMIT по документам: у выборки с присоединёнными строками он отсёк бы часть строк последнего документа.
+        $found = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            "SELECT d.id FROM documents d WHERE d.company_id = :company AND d.deleted_at IS NULL AND d.status = 'ACTIVE' AND d.date >= :start::date AND d.date < :end::date + 1{$filter} ORDER BY d.date::date, d.id{$page}",
+            $parameters,
+            null === $ids ? [] : ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING],
+        );
+        if ([] === $found) {
+            return [];
+        }
+        /** @var list<Document> $documents */
+        $documents = $this->createQueryBuilder('d')
+            ->addSelect('o', 'c', 't')
+            ->leftJoin('d.operations', 'o')
+            ->leftJoin('o.category', 'c')
+            ->leftJoin('d.cashTransaction', 't')
+            ->where('d.company = :company')
+            ->andWhere('d.id IN (:ids)')
+            ->setParameter('company', $companyId)
+            ->setParameter('ids', $found)
+            ->getQuery()
+            ->getResult();
+        $order = array_flip($found);
+        usort($documents, static fn (Document $a, Document $b): int => $order[$a->getId()] <=> $order[$b->getId()]);
+
+        return $documents;
+    }
+
     /** @param string[] $categoryIds */
     public function hasDealFlowConflict(string $companyId, array $categoryIds): bool
     {

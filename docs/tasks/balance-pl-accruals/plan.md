@@ -86,7 +86,7 @@ Baseline: `docker compose run --rm --no-deps site-php-cli php vendor/bin/phpunit
 
 ## Stage 1: расчёт начислений без записи в журнал
 Risk: HIGH-LOCAL
-stage_base_commit: <записать перед 1.1>
+stage_base_commit: 7027112557f5aa4b571724049bb73df3b80ff979
 Definition of Done:
 - `FinanceFacade` отдаёт DTO источников начислений: дата, источник, строки со статьёй, знаком и признаком участия в прибыли, связанная оплата.
   Каждый запрос ограничен `companyId`, знак общий с `PLRegisterUpdater`.

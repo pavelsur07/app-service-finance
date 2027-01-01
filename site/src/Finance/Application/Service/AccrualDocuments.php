@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Finance\Application\Service;
+
+use App\Finance\Application\DTO\AccrualDocument;
+use App\Finance\Application\DTO\AccrualLine;
+use App\Finance\Application\DTO\DocumentRubRates;
+use App\Finance\Entity\Document;
+use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\PlNature;
+use App\Finance\Repository\DocumentRepository;
+use App\Finance\Repository\PLCategoryRepository;
+
+/** Документы ОПиУ как начисления. Суммы и знак — те же, что у регистра (DocumentPlContribution). */
+final readonly class AccrualDocuments
+{
+    private const string COST_OF_GOODS = 'COGS_PRODUCT';
+
+    public function __construct(
+        private DocumentRepository $documents,
+        private PLCategoryRepository $categories,
+        private DocumentPlContribution $contribution,
+        private DocumentRubValuation $valuation,
+    ) {
+    }
+
+    /**
+     * @param list<string>|null $ids
+     *
+     * @return list<AccrualDocument>
+     */
+    public function read(string $companyId, string $from, string $to, ?array $ids, ?AccrualDocument $after, ?int $limit): array
+    {
+        $documents = $this->documents->findActiveForAccruals($companyId, $from, $to, $ids, $after?->date, $after?->id, $limit);
+        if ([] === $documents) {
+            return [];
+        }
+        /** @var list<PLCategory> $tree */
+        $tree = $this->categories->findBy(['company' => $companyId]);
+        $profit = ProfitCategories::of($tree);
+        $rates = $this->valuation->forDocuments([]);
+
+        return array_map(fn (Document $document): AccrualDocument => $this->document($document, $profit, $rates), $documents);
+    }
+
+    /** @param array<string, true>|null $profit */
+    private function document(Document $document, ?array $profit, DocumentRubRates $rates): AccrualDocument
+    {
+        $lines = [];
+        $issue = match (true) {
+            null === $profit => 'В дереве ОПиУ нет статьи с кодом NET_PROFIT: состав прибыли не определён.',
+            DocumentRubRates::isForeign($document) => 'Документ по валютной оплате: проведите его вручную.',
+            default => null,
+        };
+        foreach (null === $issue ? $document->getOperations() : [] as $operation) {
+            $category = $operation->getPlCategory();
+            if (null === $category) {
+                $issue = 'Укажите статью ОПиУ в каждой строке документа.';
+                break;
+            }
+            // Строку без проекта регистр не учитывает: начислять то, чего нет в отчёте, нельзя.
+            if (null === ($operation->getProjectDirection() ?? $document->getProjectDirection())) {
+                $issue = 'Укажите проект документа ОПиУ.';
+                break;
+            }
+            $part = $this->contribution->forOperation($operation, $rates);
+            if (null === $part || 0 === bccomp($part['amount'], '0', 2)) {
+                continue;
+            }
+            $lines[] = new AccrualLine(
+                (string) $category->getId(),
+                $category->getCode(),
+                $category->getName(),
+                PlNature::INCOME->value === $part['nature'] ? $part['amount'] : bcmul($part['amount'], '-1', 2),
+                isset($profit[(string) $category->getId()]),
+                self::isCostOfGoods($category),
+            );
+        }
+
+        return new AccrualDocument(
+            (string) $document->getId(),
+            $document->getDate()->format('Y-m-d'),
+            $document->getSource(),
+            $document->getCashTransaction()?->getId(),
+            $issue,
+            null === $issue ? $lines : [],
+        );
+    }
+
+    private static function isCostOfGoods(PLCategory $category): bool
+    {
+        for ($node = $category; null !== $node; $node = $node->getParent()) {
+            if (self::COST_OF_GOODS === $node->getCode()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
