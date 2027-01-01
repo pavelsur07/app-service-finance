@@ -21,7 +21,7 @@ final class AccrualPosting
     /**
      * @param array<string, string> $rules
      * @param array<string, BalancePostingAccount> $accounts доступные счета расчётов по id
-     * @param list<string>|null $payment счета расчётов связанной оплаты; null — оплаты в книге нет, [] — счёт ей не назначен
+     * @param array<string, string>|null $payment счёт расчётов связанной оплаты => изменение прибыли, которое её закроет; null — оплаты в книге нет, [] — счёт ей не назначен
      *
      * @return list<array{accountId:string,direction:string,amount:string}> пусто — на прибыль документ не влияет
      */
@@ -48,6 +48,14 @@ final class AccrualPosting
             }
             $effects[$account] = bcadd($effects[$account] ?? '0', $line->effect, 2);
             $total = bcadd($total, $line->effect, 2);
+        }
+
+        if (null !== $payment && count($payment) > 1) {
+            foreach ($effects as $account => $effect) {
+                if (0 !== bccomp($effect, $payment[$account], 2)) {
+                    throw new BalanceLedgerException('Оплата разнесена на разные счета. Суммы документа должны совпасть с частями оплаты.');
+                }
+            }
         }
 
         $lines = [];
@@ -91,7 +99,7 @@ final class AccrualPosting
 
     /**
      * @param array<string, string> $rules
-     * @param list<string>|null $payment
+     * @param array<string, string>|null $payment
      */
     private static function account(AccrualDocument $document, AccrualLine $line, array $rules, ?array $payment): string
     {
@@ -100,8 +108,8 @@ final class AccrualPosting
         if (null !== $payment) {
             return match (true) {
                 [] === $payment => throw new BalanceLedgerException('Сначала назначьте счёт связанной оплате.'),
-                1 === count($payment) => $payment[0],
-                null !== $rule && in_array($rule, $payment, true) => $rule,
+                1 === count($payment) => (string) array_key_first($payment),
+                null !== $rule && array_key_exists($rule, $payment) => $rule,
                 default => throw new BalanceLedgerException('Оплата разнесена на разные счета. Назначьте статье один из них.'),
             };
         }

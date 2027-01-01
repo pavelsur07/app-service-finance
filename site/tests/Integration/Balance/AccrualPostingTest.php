@@ -276,25 +276,24 @@ final class AccrualPostingTest extends IntegrationTestCase
         $this->enable();
         $document = $this->salary('100.00', '2024-01-31');
         $this->handle($document);
-        $db = $this->createStub(\Doctrine\DBAL\Connection::class);
-        $db->method('fetchFirstColumn')->willReturnCallback($this->connection->fetchFirstColumn(...));
-        $changed = false;
-        // Сверка уже прочитала отметки порции, и в этот момент документ правят.
-        $db->method('fetchAllAssociativeIndexed')->willReturnCallback(function (string $sql, array $params = [], array $types = []) use (&$changed, $document): array {
-            $rows = $this->connection->fetchAllAssociativeIndexed($sql, $params, $types);
-            if (!$changed) {
-                $changed = true;
-                $this->connection->update('document_operations', ['amount' => '70.00'], ['document_id' => $document->getId()]);
-            }
+        $report = $this->reconciliation($this->changing(fn () => $this->connection->update('document_operations', ['amount' => '70.00'], ['document_id' => $document->getId()])))->report($this->id, '2024-01-31');
 
-            return $rows;
-        });
-        $report = $this->reconciliation($db)->report($this->id, '2024-01-31');
-
-        self::assertTrue($changed);
         self::assertNotNull($report);
         self::assertFalse($report['matched']);
         self::assertSame([(string) $document->getId() => '2024-01-31 · Ожидает обработки'], $report['issues']);
+    }
+
+    public function testDocumentMovedIntoThePeriodDuringTheReportIsNoticed(): void
+    {
+        $this->enable();
+        $this->handle($this->salary('100.00', '2024-01-31'));
+        $moved = $this->salary('30.00', '2024-02-28');
+        $this->handle($moved);
+        $report = $this->reconciliation($this->changing(fn () => $this->connection->update('documents', ['date' => '2024-01-15'], ['id' => $moved->getId()])))->report($this->id, '2024-01-31');
+
+        self::assertNotNull($report);
+        self::assertFalse($report['matched']);
+        self::assertSame([(string) $moved->getId()], array_keys($report['issues']));
     }
 
     public function testRefusedDocumentsDoNotCrowdOutNewOnes(): void
@@ -321,8 +320,14 @@ final class AccrualPostingTest extends IntegrationTestCase
         $catalog = self::getContainer()->get(CashPresetCatalog::class);
         self::assertSame($this->accounts['ACC_SERVICES'], $catalog->accruals($this->id)['suggestions'][$key]);
 
-        $this->cashSettings->save($this->id, $this->actor, 0, ['category:out:'.$payment->getId() => $this->accounts['ACC_AP_SUPPLIERS']]);
+        $paymentKey = 'category:out:'.$payment->getId();
+        self::assertSame($this->accounts['ACC_SERVICES'], $catalog->build($this->id)['suggestions'][$paymentKey]);
+
+        $revision = $this->cashSettings->save($this->id, $this->actor, 0, [$paymentKey => $this->accounts['ACC_AP_SUPPLIERS']]);
         self::assertSame($this->accounts['ACC_AP_SUPPLIERS'], $catalog->accruals($this->id)['suggestions'][$key]);
+
+        $this->cashSettings->save($this->id, $this->actor, $revision, [$paymentKey => '', $key => $this->accounts['ACC_AP_SUPPLIERS']]);
+        self::assertSame($this->accounts['ACC_AP_SUPPLIERS'], $catalog->build($this->id)['suggestions'][$paymentKey]);
     }
 
     public function testHistoryIsTransferredByCheckedDigest(): void
@@ -616,6 +621,24 @@ final class AccrualPostingTest extends IntegrationTestCase
         $c = self::getContainer();
 
         return new AccrualReconciliation($db ?? $this->connection, $this->access, $this->cashSettings, $c->get(\App\Balance\Infrastructure\Query\LedgerQuery::class), $c->get(FinanceFacade::class), $c->get(\App\Balance\Application\AccrualCalculator::class));
+    }
+
+    /** Соединение сверки: `$change` срабатывает сразу после того, как она прочитала отметки порции. */
+    private function changing(\Closure $change): \Doctrine\DBAL\Connection
+    {
+        $db = $this->createStub(\Doctrine\DBAL\Connection::class);
+        $db->method('fetchFirstColumn')->willReturnCallback($this->connection->fetchFirstColumn(...));
+        $db->method('fetchAllAssociativeIndexed')->willReturnCallback(function (string $sql, array $params = [], array $types = []) use (&$change): array {
+            $rows = $this->connection->fetchAllAssociativeIndexed($sql, $params, $types);
+            if (null !== $change) {
+                $change();
+                $change = null;
+            }
+
+            return $rows;
+        });
+
+        return $db;
     }
 
     private function closeJanuary(): void

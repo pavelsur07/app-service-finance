@@ -40,8 +40,8 @@ final class AccrualPostingTest extends TestCase
 
     public function testLinkedPaymentAccountWinsOverTheCategoryRule(): void
     {
-        self::assertSame('supplier', $this->lines([$this->line('rent', '-5.00')], payment: ['supplier'])[0]['accountId']);
-        self::assertSame('services', $this->lines([$this->line('rent', '-5.00')], payment: ['supplier', 'services'])[0]['accountId']);
+        self::assertSame('supplier', $this->lines([$this->line('rent', '-5.00')], payment: ['supplier' => '-9.00'])[0]['accountId']);
+        self::assertSame('services', $this->lines([$this->line('rent', '-5.00')], payment: ['supplier' => '-4.00', 'services' => '-5.00'])[0]['accountId']);
     }
 
     public function testReferenceAndCostLinesAreLeftOut(): void
@@ -66,7 +66,7 @@ final class AccrualPostingTest extends TestCase
         ], $this->lines([$this->line('salary', '-5.00'), $this->line('rent', '5.00')]));
     }
 
-    /** @param list<string>|null $payment */
+    /** @param array<string, string>|null $payment */
     #[DataProvider('rejected')]
     public function testWholeDocumentWaitsForReview(AccrualDocument $document, ?array $payment, string $message): void
     {
@@ -75,20 +75,21 @@ final class AccrualPostingTest extends TestCase
         AccrualPosting::calculate($document, self::RULES, self::accounts(), self::accounts()['retained'], $payment);
     }
 
-    /** @return iterable<string, array{AccrualDocument, ?list<string>, string}> */
+    /** @return iterable<string, array{AccrualDocument, array<string, string>|null, string}> */
     public static function rejected(): iterable
     {
         $rent = new AccrualLine('rent', null, 'Аренда', '-5.00', true, false);
         yield 'нет правила одной строки' => [new AccrualDocument('d', '2026-10-01', null, null, null, [$rent, new AccrualLine('new', null, 'Новая', '-1.00', true, false)]), null, 'Выберите счёт расчётов для статьи «Новая».'];
         yield 'оплата не разобрана' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), [], 'Сначала назначьте счёт связанной оплате.'];
-        yield 'оплата на других счетах' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), ['supplier', 'wb'], 'Оплата разнесена на разные счета.'];
+        yield 'оплата на других счетах' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), ['supplier' => '-3.00', 'wb' => '-2.00'], 'Оплата разнесена на разные счета.'];
+        yield 'строка больше своей части оплаты' => [new AccrualDocument('d', '2026-10-01', null, 'cash', null, [$rent]), ['services' => '-3.00', 'payroll' => '-2.00'], 'Суммы документа должны совпасть с частями оплаты.'];
         yield 'сделка' => [new AccrualDocument('d', '2026-10-01', PLDocumentSource::DEALS, null, null, [$rent]), null, 'Реализация по сделке проводится вручную.'];
         yield 'причина ОПиУ' => [new AccrualDocument('d', '2026-10-01', null, null, 'Нет статьи.', []), null, 'Нет статьи.'];
     }
 
     /**
      * @param list<AccrualLine> $lines
-     * @param list<string>|null $payment
+     * @param array<string, string>|null $payment
      *
      * @return list<array{accountId:string,direction:string,amount:string}>
      */

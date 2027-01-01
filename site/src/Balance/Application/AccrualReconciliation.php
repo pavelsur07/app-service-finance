@@ -48,11 +48,11 @@ final readonly class AccrualReconciliation
         $ready = $retry = $issues = $counted = [];
         $last = null;
         do {
-            $documents = $this->finance->accrualDocuments($companyId, $from, $date, after: $last, limit: self::BATCH);
+            $documents = array_column($this->finance->accrualDocuments($companyId, $from, $date, after: $last, limit: self::BATCH), null, 'id');
             $last = end($documents) ?: null;
-            $states = $this->states($companyId, array_column($documents, 'id'));
-            foreach ($this->calculator->calculate($companyId, $documents, $book, $settings, $choices) as $id => $lines) {
-                $document = $documents[$total % self::BATCH];
+            $states = $this->states($companyId, array_keys($documents));
+            foreach ($this->calculator->calculate($companyId, array_values($documents), $book, $settings, $choices) as $id => $lines) {
+                $document = $documents[$id];
                 ++$total;
                 $state = $states[$id] ?? null;
                 $cost = bcadd($cost, AccrualPosting::excludedCost($document), 2);
@@ -87,22 +87,23 @@ final readonly class AccrualReconciliation
                     $issues[$id] = $document->date.' · '.$issue;
                 }
             }
-        } while (self::BATCH === count($documents));
+            // Неполная порция не последняя: её документ могли удалить во время чтения.
+        } while ([] !== $documents);
         // Удалённый или перенесённый документ в выборку ОПиУ не попадёт, а проводка ещё стоит.
         // Очередь читается последней: правка и удаление, совершённые во время сверки, уже видны здесь.
         $cursor = '00000000-0000-0000-0000-000000000000';
         do {
-            $pending = $this->pending($companyId, $date, $cursor);
+            $pending = $this->pending($companyId, $cursor);
             $active = [] === $pending ? [] : array_column($this->finance->accrualDocuments($companyId, $from, $date, array_keys($pending)), 'id', 'id');
             foreach ($pending as $id => $state) {
                 $cursor = $id;
-                if (isset($counted[$id]) || (!isset($active[$id]) && null === $state['operation_date'])) {
+                if (isset($counted[$id]) || (!isset($active[$id]) && (null === $state['operation_date'] || $state['operation_date'] > $date))) {
                     continue;
                 }
                 ++$missing;
                 hash_update($hash, json_encode([$id, $state], \JSON_THROW_ON_ERROR));
                 if (count($issues) < 100) {
-                    $issues[$id] = ($state['operation_date'] ?? $date).' · '.($state['failure'] ?? 'Ожидает обработки');
+                    $issues[$id] = min($state['operation_date'] ?? $date, $date).' · '.($state['failure'] ?? 'Ожидает обработки');
                 }
                 if (null === $state['due'] && !isset($active[$id]) && $state['operation_date'] > $closed && count($retry) < self::BATCH) {
                     $retry[] = $id;
@@ -156,13 +157,13 @@ final readonly class AccrualReconciliation
     }
 
     /** @return array<string, array<string, mixed>> порция неразобранных проводок после `$cursor` */
-    private function pending(string $companyId, string $date, string $cursor): array
+    private function pending(string $companyId, string $cursor): array
     {
         /** @var array<string, array<string, mixed>> $rows */
         $rows = $this->db->fetchAllAssociativeIndexed('SELECT s.source_id,s.failure,s.due,o.operation_date FROM balance_accrual_sources s
             LEFT JOIN balance_operations o ON o.company_id=s.company_id AND o.id=s.document_id
-            WHERE s.company_id=? AND s.source_id>? AND (o.id IS NULL OR o.operation_date<=?) AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
-            ORDER BY s.source_id LIMIT '.self::BATCH, [$companyId, $cursor, $date]);
+            WHERE s.company_id=? AND s.source_id>? AND (s.failure IS NOT NULL OR s.due IS NOT NULL)
+            ORDER BY s.source_id LIMIT '.self::BATCH, [$companyId, $cursor]);
 
         return $rows;
     }

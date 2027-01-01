@@ -26,7 +26,7 @@ export function CreateDocumentDialog({ api, id, paidAt, onCreated, onClose }: Cr
     const create = (): void => {
         setBusy(true);
         setError(null);
-        api.createFrom(id, warning !== null, month === paidMonth ? null : month).then((result) => {
+        api.createFrom(id, warning !== null, month).then((result) => {
             if (result.needs_confirmation) {
                 setWarning(result.warning_message ?? '');
                 setBusy(false);

@@ -34,6 +34,7 @@ final readonly class CashPresetCatalog
         $template = $this->preset->read($profile)['rules'];
         $choices = $this->settings->choices($companyId);
         $rules = $this->settings->read($companyId)['rules'];
+        $accrued = $this->accrualAccounts($companyId, $profile, $rules);
         $counters = array_column($choices['counter'], 'id', 'code');
         $money = array_column($choices['money'], 'id', 'code');
         $existing = array_column($this->query->accounts($companyId), 'id', 'code');
@@ -68,7 +69,12 @@ final readonly class CashPresetCatalog
                 // Рекомендуем только первый счёт шаблона: замена другим разведёт оплату и начисление. Поступления
                 // маркетплейса не предлагаем: выплата площадки ушла бы в авансы покупателей.
                 $recommended = $known ? ($counters[$template[$code][0] ?? ''] ?? null) : null;
-                if (!isset($rules[$key]) && null !== $recommended && $recommended === ($options[0] ?? null)
+                if ($known && array_key_exists((string) $code, $accrued)) {
+                    $recommended = in_array($accrued[$code], $options, true) ? $accrued[$code] : null;
+                } elseif ($recommended !== ($options[0] ?? null)) {
+                    $recommended = null;
+                }
+                if (!isset($rules[$key]) && null !== $recommended
                     && !(BusinessProfile::MARKETPLACE === $profile && 'OP_IN_CUSTOMERS' === $code)) {
                     $suggestions[$key] = $recommended;
                 }
@@ -127,6 +133,33 @@ final readonly class CashPresetCatalog
             $account = $rules['category:'.(str_contains($payment, '_IN_') ? 'in:' : 'out:').$category['id']] ?? null;
             if (null !== $account) {
                 $result += array_fill_keys($template['payments'][$payment] ?? [], in_array($account, $counters, true) ? $account : null);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Обратное: счета, уже выбранные начислениям, — для оплат, которые их закрывают.
+     *
+     * @param array<string,string> $rules
+     *
+     * @return array<string,?string> код статьи ДДС => счёт; null — начисления идут на разные счета, выбирают вручную
+     */
+    private function accrualAccounts(string $companyId, BusinessProfile $profile, array $rules): array
+    {
+        $chosen = [];
+        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
+            $account = $rules['accrual:category:'.$category->id] ?? null;
+            if (null !== $account && null !== $category->code) {
+                $chosen[$category->code] = $account;
+            }
+        }
+        $result = [];
+        foreach ($this->preset->read($profile)['payments'] as $payment => $accruals) {
+            $accounts = array_unique(array_intersect_key($chosen, array_flip($accruals)));
+            if ([] !== $accounts) {
+                $result[$payment] = 1 === count($accounts) ? reset($accounts) : null;
             }
         }
 

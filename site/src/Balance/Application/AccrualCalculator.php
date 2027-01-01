@@ -70,7 +70,7 @@ final readonly class AccrualCalculator
      * @param array<string, string> $rules
      * @param Choices $choices
      *
-     * @return array<string, list<string>>
+     * @return array<string, array<string, string>> id оплаты => счёт => изменение прибыли, которое закроет оплату
      */
     private function payments(string $companyId, array $documents, array $book, array $rules, array $choices): array
     {
@@ -89,15 +89,16 @@ final readonly class AccrualCalculator
                 continue;
             }
             $accounts = [];
-            foreach (CashPostingSettings::keys($source) as $keys) {
+            foreach (CashPostingSettings::keys($source) as $index => $keys) {
                 $key = CashPostingRules::match($keys, $rules);
                 if (null === $key || !isset($choices['counter'][$rules[$key]])) {
                     $accounts = [];
                     break;
                 }
-                $accounts[$rules[$key]] = true;
+                $amount = $source['parts'][$index]['amount'];
+                $accounts[$rules[$key]] = bcadd($accounts[$rules[$key]] ?? '0', $source['inflow'] ? $amount : bcmul($amount, '-1', 2), 2);
             }
-            $result[$source['id']] = array_map(strval(...), array_keys($accounts));
+            $result[$source['id']] = $accounts;
         }
 
         return $result;

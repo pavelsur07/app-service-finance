@@ -44,23 +44,23 @@ final class LedgerQuery
     }
 
     /**
-     * Счета расчётов действующих проводок ДДС: без денежных счетов.
+     * Счета расчётов действующих проводок ДДС: изменение прибыли в рублях, которое закроет оплату.
      *
      * @param list<string> $ids
      *
-     * @return array<string, list<string>> id операции ДДС => счета
+     * @return array<string, array<string, string>> id операции ДДС => счёт => сумма со знаком
      */
     public function paymentAccounts(string $companyId, array $ids): array
     {
         $result = [];
         foreach ($this->db->fetchAllAssociative(<<<'SQL'
-            SELECT DISTINCT s.source_id,l.account_id FROM balance_cash_sources s
+            SELECT s.source_id,l.account_id,(SUM(CASE WHEN (c.type='asset')=(l.direction='increase') THEN -l.amount::numeric ELSE l.amount::numeric END)/100)::numeric(20,2)::text AS amount FROM balance_cash_sources s
             JOIN balance_operation_lines l ON l.company_id=s.company_id AND l.operation_id=s.document_id
             JOIN balance_accounts a ON a.company_id=l.company_id AND a.id=l.account_id
             JOIN balance_articles c ON c.company_id=a.company_id AND c.id=a.article_id
-            WHERE s.company_id=? AND s.source_id IN (?) AND c.code NOT IN (?) ORDER BY s.source_id,l.account_id
+            WHERE s.company_id=? AND s.source_id IN (?) AND c.code NOT IN (?) GROUP BY s.source_id,l.account_id ORDER BY s.source_id,l.account_id
             SQL, [$companyId, $ids, CashPostingSettings::MONEY_ARTICLES], [ParameterType::STRING, ArrayParameterType::STRING, ArrayParameterType::STRING]) as $row) {
-            $result[(string) $row['source_id']][] = (string) $row['account_id'];
+            $result[(string) $row['source_id']][(string) $row['account_id']] = (string) $row['amount'];
         }
 
         return $result;
