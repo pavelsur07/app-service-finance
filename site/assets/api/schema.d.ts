@@ -748,6 +748,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/accounts/{id}/target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Остаток на дату и версия журнала */
+        get: operations["get_api_balance_account_target"];
+        put?: never;
+        /** Установить остаток, суммы в минорных единицах */
+        post: operations["post_api_balance_account_target_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/accounts/rebuild": {
         parameters: {
             query?: never;
@@ -4728,6 +4746,25 @@ export interface components {
         BalanceRebuildRequest: {
             /** @default  */
             reason: string;
+        };
+        TargetLine: {
+            accountId: string;
+            /** @enum {string} */
+            direction: "increase" | "decrease";
+            amount: string;
+        };
+        TargetRequest: {
+            date: string;
+            target: string;
+            reason: string;
+            lines: components["schemas"]["TargetLine"][];
+            requestKey: string;
+            journalVersion: number;
+            post: boolean;
+            /** @default null */
+            documentId: string | null;
+            /** @default null */
+            documentVersion: number | null;
         };
         BalanceCashRuleChange: {
             key: string;
@@ -12843,6 +12880,68 @@ export interface operations {
                 content?: never;
             };
             /** @description Счёт использован в документах */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_account_target: {
+        parameters: {
+            query?: {
+                date?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Остаток в минорных единицах и journalVersion */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_account_target_save: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Идентификатор корректировки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Версия изменилась или ключ занят */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка расчёта или проведения */
             422: {
                 headers: {
                     [name: string]: unknown;

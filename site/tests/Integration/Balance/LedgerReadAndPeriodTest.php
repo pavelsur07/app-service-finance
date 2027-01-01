@@ -50,7 +50,9 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
             foreach ([$first, $second] as $db) {
                 $db->executeStatement("SET search_path TO {$schema},public");
             }
-            $first->insert('balance_books', $this->connection->fetchAssociative('SELECT * FROM balance_books WHERE company_id=?', [$this->company]));
+            $book = $this->connection->fetchAssociative('SELECT * FROM balance_books WHERE company_id=?', [$this->company]);
+            self::assertIsArray($book);
+            $first->insert('balance_books', $book);
             $second->executeStatement("SET lock_timeout='100ms'");
             $close = function (Connection $db): void {
                 $checks = new \App\Balance\Application\PeriodChecks($db, new LedgerQuery($db), self::getContainer()->get(\App\Balance\Application\CashReconciliation::class));
@@ -180,6 +182,7 @@ final class LedgerReadAndPeriodTest extends IntegrationTestCase
         $result = $checks->inspect($this->company, '2026-01-01', '2026-01-01');
         self::assertFalse($result['checks']['states']);
         self::assertTrue($result['checks']['equal']);
+        self::assertNotNull($result['error']);
         $this->expectExceptionMessage($result['error']);
         (new BalancePeriodAction($this->connection, $this->access, new \App\Balance\Application\PeriodChecks($this->connection, $this->query, self::getContainer()->get(\App\Balance\Application\CashReconciliation::class))))($this->company, $this->actor, '2026-01-01', true, 'Проверка');
     }

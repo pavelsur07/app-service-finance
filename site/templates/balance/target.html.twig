@@ -1,19 +1,28 @@
 {% extends 'balance/layout.html.twig' %}
-{% form_theme form 'bootstrap_5_layout.html.twig' %}
+{% block title %}Установить остаток{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('balance_target_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('balance_target_page') }}
+{% endblock %}
+
 {% block balance_content %}
-    {% set title = (document ? 'Обновить расчет остатка' : 'Установить остаток') ~ ': ' ~ account.name %}
+    {% set title = "Установить остаток · " ~ account.name %}
     <div class="vf-page-head">
         <div class="vf-page-head__title">
             {% include 'balance/_path.html.twig' %}
             <h1 class="page-title d-block">{{ title }}</h1>
         </div>
     </div>
-    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div><div class="card-body">
-        <p>Текущий остаток: {{ account.balance|vf_minor(vf_currency_digits(currency))|vf_money(vf_currency_digits(currency), currency) }}. Разница на выбранную дату станет строкой корректировки. Укажите остальные изменения самостоятельно.</p>{{ form_start(form) }}{{ form_errors(form) }}{{ form_row(form.date) }}{{ form_row(form.target) }}{{ form_row(form.reason) }}
-        <h2 class="card-title">Остальные строки корректировки</h2>
-        <p>Предварительные итоги ниже относятся только к введенным строкам. Изменение выбранного счета будет рассчитано при сохранении.</p>
-        {% include 'balance/_document_lines.html.twig' %}
-        {{ form_rest(form) }}
-        <button class="btn btn-primary">Подготовить корректировку</button>{{ form_end(form) }}
-    </div></section>
+    {% set props = props|merge({csrfToken: csrf_token('balance_api')}) %}
+    <section class="card vf-card mb-4"><div class="card-header">{% include 'balance/_nav.html.twig' %}</div>
+    <div data-island="balance-target" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="vf-ops-empty" role="status">Загрузка…</div>
+    </div>
+    </section>
 {% endblock %}

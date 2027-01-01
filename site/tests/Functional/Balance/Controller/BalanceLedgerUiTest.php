@@ -25,6 +25,94 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class BalanceLedgerUiTest extends WebTestCaseBase
 {
+    public function testTargetSplitAcrossSidesWithoutFractionAndDateGuards(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        $db = $this->em()->getConnection();
+        $db->update('balance_books', ['currency' => 'JPY'], ['company_id' => $companyId]);
+        [$asset,$passive] = $this->accounts($companyId);
+        $article = $db->fetchOne('SELECT article_id FROM balance_accounts WHERE company_id=? AND id=?', [$companyId, $asset]);
+        $other = BalanceAccountBuilder::aBalanceAccount()->withCompanyId($companyId)->withArticleId($article)->withCode('OTHER')->withName('Касса')->build();
+        $this->em()->persist($other);
+        $this->em()->flush();
+        $cash = $other->getId();
+        $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '10'], [$cash, 'increase', '20'], [$passive, 'increase', '30']]);
+        $url = '/api/balance/accounts/'.strtoupper($asset).'/target';
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->documentProps($client)['csrfToken']];
+        $version = $this->api($client, $url.'?date=2026-08-02')['journalVersion'];
+        $body = ['requestKey' => Uuid::uuid7()->toString(), 'date' => '2026-08-02', 'target' => '17', 'reason' => 'Исправление', 'journalVersion' => $version, 'post' => true, 'lines' => [['accountId' => $cash, 'direction' => 'decrease', 'amount' => '3'], ['accountId' => $passive, 'direction' => 'increase', 'amount' => '4']]];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        foreach ([$asset => '17', $cash => '17', $passive => '34'] as $id => $expected) {
+            self::assertSame($expected, $this->api($client, '/api/balance/accounts/'.$id.'/target?date=2026-08-02')['balance']);
+        }
+        $client->jsonRequest('POST', '/api/balance/periods/2026-08-01/close', [], $headers);
+        self::assertResponseIsSuccessful();
+        $body['journalVersion'] = $this->api($client, $url.'?date=2026-09-01')['journalVersion'];
+        $body['requestKey'] = Uuid::uuid7()->toString();
+        foreach (['2026-07-31', '2026-08-12', '2099-01-01'] as $date) {
+            foreach (['GET', 'POST'] as $method) {
+                $body['date'] = $date;
+                $client->jsonRequest($method, $url.'?date='.$date, $body, $headers);
+                self::assertResponseStatusCodeSame(422);
+                self::assertArrayHasKey('date', json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['error']['fields']);
+            }
+        }
+    }
+
+    public function testTargetRequiresBothPermissionsAndRejectsForeignAccount(): void
+    {
+        $client = static::createClient();
+        $companyId = $this->loginOwner($client);
+        $this->configure($client);
+        [$asset,$passive] = $this->accounts($companyId);
+        $this->postDocument($client, 'opening', '2026-08-01', [[$asset, 'increase', '10.00'], [$passive, 'increase', '10.00']]);
+        $url = '/api/balance/accounts/'.$asset.'/target';
+        $snapshot = $this->api($client, $url.'?date=2026-08-02');
+        $otherCompany = Uuid::uuid7()->toString();
+        $article = BalanceCategoryBuilder::aBalanceCategory()->withIndex(9)->withCompanyId($otherCompany)->build();
+        $other = BalanceAccountBuilder::aBalanceAccount()->withCompanyId($otherCompany)->withArticleId($article->getId())->build();
+        $this->em()->persist($article);
+        $this->em()->persist($other);
+        $this->em()->flush();
+        $foreign = $other->getId();
+        $client->request('GET', '/api/balance/accounts/'.$foreign.'/target');
+        self::assertResponseStatusCodeSame(404);
+        $client->request('GET', '/balance/accounts/'.$foreign.'/target');
+        self::assertResponseStatusCodeSame(404);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->documentProps($client)['csrfToken']];
+        $body = ['requestKey' => Uuid::uuid7()->toString(), 'date' => '2026-08-02', 'target' => '500', 'reason' => 'Исправление', 'journalVersion' => $snapshot['journalVersion'], 'post' => true, 'lines' => [['accountId' => $foreign, 'direction' => 'decrease', 'amount' => '500']]];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(404);
+        $body['lines'][0]['accountId'] = $passive;
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame('500', $this->api($client, $url.'?date=2026-08-02')['balance']);
+        $body['requestKey'] = Uuid::uuid7()->toString();
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(409);
+        $company = $this->em()->find(Company::class, $companyId);
+        $user = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('prepare-target@example.test')->build();
+        $role = new CompanyRole(Uuid::uuid7()->toString(), 'Финансы', ['finance' => 'write'], $company);
+        self::assertInstanceOf(Company::class, $company);
+        $member = CompanyMemberBuilder::aMember()->withCompany($company)->withUser($user)->withAccessRole($role)->build();
+        foreach ([$user, $role, $member] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->em()->getConnection()->insert('balance_access_grants', ['id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'user_id' => $user->getId(), 'can_prepare' => true]);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $companyId);
+        $client->request('GET', '/balance/accounts/'.$asset.'/target');
+        self::assertResponseIsSuccessful();
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-target"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertFalse($props['canPost']);
+        $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testPeriodCheckAndClosingWithDraft(): void
     {
         $client = static::createClient();
@@ -606,23 +694,33 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         [$asset, $passive] = $this->accounts($companyId);
         self::assertSame('posted', $this->saveDocument($client, 'opening', '2026-08-01', [], ['post' => true, 'confirmZero' => true])['status']);
         $client->request('GET', '/balance/accounts/'.$asset.'/target');
-        $values = $client->getCrawler()->selectButton('Подготовить корректировку')->form()->getPhpValues();
-        $values['balance_target']['target'] = '100.00';
-        $values['balance_target']['reason'] = 'Корректировка остатка';
-        $values['balance_target']['lines'] = [['accountId' => $passive, 'direction' => 'increase', 'amount' => '100.00']];
-        $client->request('POST', '/balance/accounts/'.$asset.'/target', $values);
-        self::assertResponseRedirects();
-        $location = $client->getResponse()->headers->get('Location');
-        $document = $this->documentProps($client, (string) $location)['document'];
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-target"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertNull($props['target']);
+        self::assertSame([], $props['lines']);
+        $url = '/api/balance/accounts/'.$asset.'/target';
+        $snapshot = $this->api($client, $url.'?date=2026-08-03');
+        $headers = ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']];
+        $values = ['date' => '2026-08-03', 'target' => '10000', 'reason' => 'Корректировка остатка', 'requestKey' => $props['requestKey'], 'post' => false, 'journalVersion' => $snapshot['journalVersion'], 'lines' => [['accountId' => $passive, 'direction' => 'increase', 'amount' => '10000']]];
+        $client->jsonRequest('POST', $url, $values, $headers);
+        self::assertResponseIsSuccessful();
+        $saved = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $location = '/balance/documents/'.$saved['id'];
+        $document = $this->documentProps($client, $location)['document'];
         self::assertSame(['accountId' => $asset, 'balance' => '10000'], $document['target']);
         self::assertSame(['correction', 'draft'], [$document['kind'], $document['status']]);
         // «Обновите расчёт» ведёт на прежнюю страницу с введёнными значениями.
         $client->request('GET', '/balance/accounts/'.$asset.'/target?document='.$document['id']);
         self::assertResponseIsSuccessful();
-        self::assertInputValueSame('balance_target[target]', '100.00');
-        self::assertInputValueSame('balance_target[lines][0][amount]', '100.00');
-        $client->submitForm('Подготовить корректировку');
-        self::assertResponseRedirects($location);
+        $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-target"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('10000', $props['target']);
+        self::assertSame('10000', $props['lines'][0]['amount']);
+        $values['requestKey'] = $props['requestKey'];
+        $values['documentId'] = $props['documentId'];
+        $values['documentVersion'] = $props['documentVersion'];
+        $client->jsonRequest('POST', $url, $values, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame($document['id'], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['id']);
+        self::assertSame(2, $this->documentProps($client, $location)['document']['version']);
         self::assertSame(2, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_operations WHERE company_id=?', [$companyId]));
     }
 
@@ -729,13 +827,11 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         $companyId = $this->loginOwner($client);
         $this->configure($client);
         [$accountId, $otherAccountId] = $this->accounts($companyId);
-        foreach ([$accountId => '12345', $otherAccountId => '67890'] as $id => $balance) {
-            $this->em()->getConnection()->insert('balance_account_states', ['id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'account_id' => $id, 'balance' => $balance, 'journal_version' => 0, 'updated_at' => '2026-08-01 00:00:00']);
-        }
+        $this->postDocument($client, 'opening', '2026-08-01', [[$accountId, 'increase', '123.45'], [$otherAccountId, 'increase', '123.45']]);
         $client->request('GET', '/balance/accounts/'.$accountId.'/target');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-balance-root] h1', 'Основной счет');
-        self::assertInputValueSame('balance_target[target]', '123.45');
+        self::assertSame('12345', $this->api($client, '/api/balance/accounts/'.$accountId.'/target?date=2026-08-01')['balance']);
     }
 
     public function testForeignCompanyAccountIsNotExposed(): void

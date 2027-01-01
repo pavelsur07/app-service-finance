@@ -35,6 +35,27 @@ require_once dirname(__DIR__, 3).'/migrations/Version20260914120000.php';
 
 final class BalanceLedgerServiceTest extends IntegrationTestCase
 {
+    public function testTargetPostUpdatesDraftAtomically(): void
+    {
+        $this->opening();
+        $version = (int) $this->connection->fetchOne('SELECT version FROM balance_books WHERE company_id=?', [$this->companyId]);
+        $args = [$this->companyId, $this->actorId, 'target', $this->accounts['money'], '2025-01-02', '110000', 'Уточнение', $version];
+        $events = fn () => $this->connection->fetchOne('SELECT COUNT(*) FROM balance_audit_events WHERE company_id=?', [$this->companyId]);
+        $before = $events();
+        try {
+            $this->ledger->postTargetCorrection(...[...$args, $this->lineInput(['equity' => '1'])]);
+            self::fail('Неравные изменения сторон проведены');
+        } catch (BalanceLedgerException) {
+            self::assertSame($before, $events());
+            self::assertFalse($this->connection->fetchOne("SELECT id FROM balance_operations WHERE company_id=? AND request_key='target'", [$this->companyId]));
+        }
+        $id = $this->ledger->prepareTargetCorrection(...[...$args, $this->lineInput(['equity' => '1'])]);
+        $post = [...$args, $this->lineInput(['equity' => '10000']), $id, 1];
+        self::assertSame($id, $this->ledger->postTargetCorrection(...$post));
+        self::assertSame($id, $this->ledger->postTargetCorrection(...$post));
+        self::assertSame('11000000', $this->balance('money'));
+    }
+
     private BalanceLedgerService $ledger;
     private string $companyId;
     private string $actorId;

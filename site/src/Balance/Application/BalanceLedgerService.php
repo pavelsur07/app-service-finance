@@ -310,13 +310,13 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
     }
 
     /** @param list<array{accountId: string, direction: string, amount: string}> $otherLines */
-    public function postTargetCorrection(string $companyId, string $actorId, string $requestKey, string $accountId, string $date, string $target, string $reason, int $journalVersion, array $otherLines): string
+    public function postTargetCorrection(string $companyId, string $actorId, string $requestKey, string $accountId, string $date, string $target, string $reason, int $journalVersion, array $otherLines, ?string $id = null, ?int $version = null): string
     {
-        return $this->connection->transactional(function () use ($companyId, $actorId, $requestKey, $accountId, $date, $target, $reason, $journalVersion, $otherLines): string {
+        return $this->connection->transactional(function () use ($companyId, $actorId, $requestKey, $accountId, $date, $target, $reason, $journalVersion, $otherLines, $id, $version): string {
             $book = $this->lockBook($companyId, $actorId, 'post');
             $this->access->require($companyId, $actorId, 'prepare');
-            $id = $this->targetDraftLocked($companyId, $actorId, $book, $requestKey, $accountId, $date, $target, $reason, $journalVersion, $otherLines);
-            $this->postLocked($companyId, $actorId, $id, $book, 1);
+            $id = $this->targetDraftLocked($companyId, $actorId, $book, $requestKey, $accountId, $date, $target, $reason, $journalVersion, $otherLines, $id, $version, true);
+            $this->postLocked($companyId, $actorId, $id, $book, ($version ?? 0) + 1);
 
             return $id;
         });
@@ -399,14 +399,27 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
      * @param array<string, mixed> $book
      * @param list<array{accountId: string, direction: string, amount: string}> $otherLines
      */
-    private function targetDraftLocked(string $companyId, string $actorId, array $book, string $requestKey, string $accountId, string $date, string $target, string $reason, int $journalVersion, array $otherLines, ?string $id = null, ?int $version = null): string
+    private function targetDraftLocked(string $companyId, string $actorId, array $book, string $requestKey, string $accountId, string $date, string $target, string $reason, int $journalVersion, array $otherLines, ?string $id = null, ?int $version = null, bool $post = false): string
     {
         $this->account($companyId, $accountId);
         LedgerAmount::date($date);
         $targetMinor = $this->signedMinor($target, (string) $book['currency']);
         usort($otherLines, static fn (array $a, array $b): int => strcmp($a['accountId'], $b['accountId']));
         $hash = hash('sha256', json_encode([$accountId, $date, $targetMinor, $reason, $journalVersion, $otherLines], \JSON_THROW_ON_ERROR));
-        if (null === $id) {
+        $revision = null;
+        if (null !== $id) {
+            $document = $this->operation($companyId, $id);
+            $last = $this->connection->fetchOne("SELECT changes FROM balance_audit_events WHERE company_id=? AND object_type='operation' AND object_id=? AND action='target_prepared' ORDER BY created_at DESC,id DESC LIMIT 1", [$companyId, $id]);
+            $previous = $last ? json_decode($last, true, flags: \JSON_THROW_ON_ERROR) : [];
+            if (($previous['accountId'] ?? null) !== $accountId) {
+                throw new BalanceLedgerException('Корректировка этого счёта не найдена.', 404);
+            }
+            $revision = hash('sha256', json_encode([$requestKey, $hash, $version, $post], \JSON_THROW_ON_ERROR));
+            if (($previous['revision'] ?? null) === $revision && (int) $document['version'] === $version + ($post ? 2 : 1)) {
+                return $id;
+            }
+            $this->assertDraftVersion($document, $version);
+        } else {
             $existing = $this->connection->fetchAssociative('SELECT id, request_hash FROM balance_operations WHERE company_id = :company AND request_key = :key', ['company' => $companyId, 'key' => $requestKey]);
             if (false !== $existing) {
                 if ($existing['request_hash'] !== $hash) {
@@ -419,6 +432,9 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
         if ((int) $book['version'] !== $journalVersion) {
             throw new BalanceLedgerException('Остатки изменились. Обновите расчет корректировки.', 409);
         }
+        if (!$book['initialized'] || $date < $book['start_date'] || $date > CashPostingSettings::today() || $this->connection->fetchOne('SELECT 1 FROM balance_periods WHERE company_id=? AND month=? AND is_closed', [$companyId, substr($date, 0, 7).'-01'])) {
+            throw new \App\Balance\Exception\BalanceFieldsException(['date' => 'Выберите дату в открытом периоде от начала учёта до сегодня.']);
+        }
         $current = $this->connection->fetchOne("SELECT COALESCE(SUM(CASE WHEN l.direction = 'increase' THEN l.amount ELSE -l.amount END), 0) FROM balance_operation_lines l JOIN balance_operations o ON o.id = l.operation_id AND o.company_id = l.company_id WHERE l.company_id = :company AND l.account_id = :account AND o.status = 'posted' AND o.operation_date <= :date", ['company' => $companyId, 'account' => $accountId, 'date' => $date]);
         $delta = bcsub($targetMinor, (string) $current, 0);
         LedgerAmount::assertRange(ltrim($delta, '-'));
@@ -427,7 +443,7 @@ SQL, ['company' => $companyId, 'maximum' => (string) \PHP_INT_MAX, 'minimum' => 
         }
         $otherLines[] = ['accountId' => $accountId, 'direction' => str_starts_with($delta, '-') ? 'decrease' : 'increase', 'amount' => Money::fromMinor((int) ltrim($delta, '-'), (string) $book['currency'])->toDecimalString()];
         $id = $this->writeDraft($companyId, $actorId, $book, $requestKey, 'correction', $date, $reason, $otherLines, $id, $version, requestHash: $hash);
-        $this->audit($companyId, $actorId, 'operation', $id, 'target_prepared', ['accountId' => $accountId, 'date' => $date, 'target' => $targetMinor, 'delta' => $delta, 'journalVersion' => $journalVersion]);
+        $this->audit($companyId, $actorId, 'operation', $id, 'target_prepared', ['accountId' => $accountId, 'date' => $date, 'target' => $targetMinor, 'delta' => $delta, 'journalVersion' => $journalVersion] + (null === $revision ? [] : ['revision' => $revision]));
 
         return $id;
     }
