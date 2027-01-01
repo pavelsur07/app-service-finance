@@ -7,7 +7,13 @@ import type { FinancialCard } from './financial';
 import { Action, Field, Money, Currency } from './FinancialAction';
 import type { FinancialPanelProps as Props } from './FinancialPanel';
 
-export function Payments({ data, save, canWrite }: { data: FinancialCard; save: Props['save']; canWrite: boolean }): JSX.Element {
+interface PaymentsProps {
+    data: FinancialCard;
+    save: Props['save'];
+    canWrite: boolean;
+}
+
+export function Payments({ data, save, canWrite }: PaymentsProps): JSX.Element {
     const [ready, setReady] = useState(false);
     const choices = canWrite ? data.choices : undefined;
     const displayed = new Set<string>();
@@ -58,9 +64,14 @@ export function Payments({ data, save, canWrite }: { data: FinancialCard; save: 
     </>;
 }
 
-function Refund({ available, choices, extra, save }: {
-    available: string; choices: FinancialCard['choices']; extra: Body; save: Props['save'];
-}): JSX.Element {
+interface RefundProps {
+    available: string;
+    choices: FinancialCard['choices'];
+    extra: Body;
+    save: Props['save'];
+}
+
+function Refund({ available, choices, extra, save }: RefundProps): JSX.Element {
     const payments = choices?.outflows.filter(o => units(o.amount, 2) <= units(available, 2)) ?? [];
     return <div className="mt-2">
         {extra.paymentId ? 'Свободный аванс' : 'К возврату покупателю'} · <Money value={available} />

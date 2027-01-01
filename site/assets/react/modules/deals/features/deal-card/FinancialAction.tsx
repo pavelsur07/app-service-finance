@@ -8,11 +8,19 @@ import { financialBody } from './financial';
 import type { Breakdown, Choice } from './financial';
 import type { FinancialPanelProps as Props } from './FinancialPanel';
 
-export function Money({ value }: { value?: string | null }): JSX.Element {
+interface MoneyProps {
+    value?: string | null;
+}
+
+export function Money({ value }: MoneyProps): JSX.Element {
     return value == null ? <>—</> : <Amount value={value} currency="₽" />;
 }
 
-export function Metrics({ entries }: { entries: [string, string | null][] }): JSX.Element {
+interface MetricsProps {
+    entries: [string, string | null][];
+}
+
+export function Metrics({ entries }: MetricsProps): JSX.Element {
     return <dl className="row g-3 mb-3">{entries.map(([label, amount]) => (
         <div className="col-6 col-md-4 col-xl-3 text-break" key={label}>
             <dt className="text-secondary fw-normal">{label}</dt>
@@ -21,9 +29,16 @@ export function Metrics({ entries }: { entries: [string, string | null][] }): JS
     ))}</dl>;
 }
 
-export function Field({ name, label, value, options, optional, date }: {
-    name: string; label: string; value?: string | null; options?: Choice[]; optional?: boolean; date?: boolean;
-}): JSX.Element {
+interface FieldProps {
+    name: string;
+    label: string;
+    value?: string | null;
+    options?: Choice[];
+    optional?: boolean;
+    date?: boolean;
+}
+
+export function Field({ name, label, value, options, optional, date }: FieldProps): JSX.Element {
     return <label className="col-12 col-md-6 col-lg-4">
         <span className="form-label">{label}</span>
         {options ? <select className="form-select" name={name} defaultValue={value ?? ''} required={!optional}>
@@ -33,12 +48,18 @@ export function Field({ name, label, value, options, optional, date }: {
     </label>;
 }
 
-export function Action({ path, label, children, extra, save, preview, disabled, serialize = financialBody }: {
+interface ActionProps {
     serialize?: (values: FormData) => Body;
     disabled?: boolean;
     preview?: Props['preview'];
-    path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
-}): JSX.Element {
+    path: string;
+    label: string;
+    children: ReactNode;
+    extra?: Body;
+    save: Props['save'];
+}
+
+export function Action({ path, label, children, extra, save, preview, disabled, serialize = financialBody }: ActionProps): JSX.Element {
     const [key] = useState(creationKey);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);

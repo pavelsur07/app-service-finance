@@ -1,5 +1,5 @@
 import { formatDateRu } from '@/react/shared/period/periodPresets';
-import { amendmentBody, excessAdvance, lineRemainder, decimal } from './financial';
+import { amendmentBody, excessAdvance, lineRemainder } from './financial';
 import type { Choice, FinancialCard } from './financial';
 import { Action, Field, Money, Metrics } from './FinancialAction';
 import type { FinancialPanelProps as Props } from './FinancialPanel';

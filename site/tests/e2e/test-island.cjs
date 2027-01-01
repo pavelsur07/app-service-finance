@@ -1,6 +1,8 @@
-// Из site/ после npm run build, например для бюджета:
+// Из site/ после npm run build, для каждого доступного сценария:
+// for scenario in tests/e2e/*-react.e2e.cjs; do
 // docker run --rm --network none -e NODE_PATH=/usr/src/app/node_modules -v "$PWD/public/build:/site/public/build:ro" \
-//   -v "$PWD/tests/e2e:/site/tests/e2e:ro" --entrypoint node zenika/alpine-chrome:with-puppeteer /site/tests/e2e/budget-react.e2e.cjs
+//   -v "$PWD/tests/e2e:/site/tests/e2e:ro" --entrypoint node zenika/alpine-chrome:with-puppeteer "/site/$scenario" || exit 1
+// done
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
