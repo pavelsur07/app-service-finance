@@ -15,6 +15,7 @@ use App\Finance\Application\Command\CreatePLDocumentCommand;
 use App\Finance\Application\Command\CreatePLDocumentOperationCommand;
 use App\Finance\Application\CreatePLDocumentAction;
 use App\Finance\Application\DeletePLDocumentAction;
+use App\Finance\Application\DTO\AccrualCategory;
 use App\Finance\Application\DTO\AccrualDocument;
 use App\Finance\Application\DTO\PlPreviewColumn;
 use App\Finance\Application\DTO\PlPreviewResult;
@@ -83,6 +84,12 @@ final class FinanceFacade
     public function accrualDocuments(string $companyId, string $from, string $to, ?array $ids = null, ?AccrualDocument $after = null, ?int $limit = null): array
     {
         return $this->accruals->read($companyId, $from, $to, $ids, $after, $limit);
+    }
+
+    /** @return list<AccrualCategory> статьи ввода, строки которых начисляются */
+    public function accrualCategories(string $companyId): array
+    {
+        return $this->accruals->categories($companyId);
     }
 
     /** @return list<array{id:string,day:string,amount:string,currency:string}> */

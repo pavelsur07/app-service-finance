@@ -59,10 +59,10 @@ final readonly class CashPresetAction
         }
 
         $settlement = $this->catalog->settlementCodes($companyId);
-        $negative = [];
+        $denied = [];
         foreach ($this->query->accounts($companyId) as $row) {
             if (in_array($row['id'], $changes, true) && !$row['allow_negative'] && in_array($row['code'], $settlement, true)) {
-                $negative[$row['id']] = $row['name'];
+                $denied[$row['id']] = $row['name'];
             }
         }
 
@@ -88,7 +88,7 @@ final readonly class CashPresetAction
                 $openings[] = ['name' => $opening->accountName, 'cash' => $opening->openingBalance, 'book' => '' === $id ? null : $actual];
             }
         }
-        hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $negative, $today], \JSON_THROW_ON_ERROR));
+        hash_update($hash, json_encode([$companyId, $settings['revision'], $plan, $changes, $assignments, $book, $closed, $ledger, $openings, $denied, $today], \JSON_THROW_ON_ERROR));
         $outside = $ready = $missing = $posted = $transfers = 0;
         $inflow = $outflow = '0.00';
         $effects = $issues = [];
@@ -148,12 +148,12 @@ final readonly class CashPresetAction
         } while (500 === count($batch));
         $digest = hash_final($hash);
 
-        return compact('outside', 'digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues', 'negative');
+        return compact('outside', 'digest', 'changes', 'assignments', 'openings', 'ready', 'posted', 'missing', 'transfers', 'inflow', 'outflow', 'effects', 'issues', 'denied');
     }
 
     /**
      * @param array<string,string> $changes
-     * @param list<string> $allowNegative счета из `negative` предпросмотра, которым пользователь разрешил минус; отмена шаблона его не снимает
+     * @param list<string> $allowNegative счета из `denied` предпросмотра, которым пользователь разрешил минус; отмена шаблона его не снимает
      */
     public function apply(string $companyId, string $actor, int $revision, array $changes, string $digest, array $allowNegative = []): int
     {
@@ -162,7 +162,7 @@ final readonly class CashPresetAction
             throw new BalanceLedgerException('Данные изменились. Повторите предпросмотр.', 409);
         }
 
-        if ([] !== array_diff($allowNegative, array_keys($preview['negative']))) {
+        if ([] !== array_diff($allowNegative, array_keys($preview['denied']))) {
             throw new BalanceLedgerException('Отрицательный остаток можно разрешить только счетам расчётов из предпросмотра.');
         }
 

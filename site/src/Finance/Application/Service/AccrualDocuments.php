@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Application\Service;
 
+use App\Finance\Application\DTO\AccrualCategory;
 use App\Finance\Application\DTO\AccrualDocument;
 use App\Finance\Application\DTO\AccrualLine;
 use App\Finance\Application\DTO\DocumentRubRates;
@@ -43,6 +44,22 @@ final readonly class AccrualDocuments
         $rates = $this->valuation->forDocuments([]);
 
         return array_map(fn (Document $document): AccrualDocument => $this->document($document, $profit, $rates), $documents);
+    }
+
+    /** @return list<AccrualCategory> статьи ввода, которые начисляются; пусто — состав прибыли не определён */
+    public function categories(string $companyId): array
+    {
+        /** @var list<PLCategory> $tree */
+        $tree = $this->categories->findBy(['company' => $companyId], ['sortOrder' => 'ASC', 'name' => 'ASC']);
+        $profit = ProfitCategories::of($tree) ?? [];
+        $result = [];
+        foreach ($tree as $category) {
+            if (isset($profit[(string) $category->getId()]) && !self::isCostOfGoods($category)) {
+                $result[] = new AccrualCategory((string) $category->getId(), $category->getCode(), $category->getName());
+            }
+        }
+
+        return $result;
     }
 
     /** @param array<string, true>|null $profit */

@@ -925,6 +925,8 @@ JSON API раздела — `/api/balance/*` (`Controller/Api/`): права `Ba
 Шаблон профиля (`config/balance/cash_posting_templates`) сводит оплату ДДС и начисление ОПиУ одной статьи на один счёт;
 `CashPresetAction` применяет их вместе и по подтверждению разрешает минус счетам расчётов (`BalanceStructureService::allowNegative()`).
 Отмена шаблона убирает правила, но разрешённый минус не снимает.
+API: `GET /api/balance/accruals` — состояние и правила, `POST …/automation` — месяц начала или остановка, `GET|POST …/transfer` — сверка
+и передача прошлых документов. Правила пишет общий `PUT /api/balance/cash/rules`.
 `AccrualReconciliation::report()` сверяет каждый документ ОПиУ с проводкой, `transfer()` ставит в очередь до 500 проверенных по
 `digest`. При включённых начислениях неполная сверка запрещает закрытие месяца; себестоимость и ручная прибыль — только показ.
 
@@ -3326,6 +3328,9 @@ findByIdAndCompany(string $categoryId, string $companyId): ?PLCategoryDTO
 `PLCategoryDTO`: `id`, `name`, `level`, `parentId`, `sortOrder`, `code`, `type` (`PLCategoryType`), `flow` (`PLFlow`), `isVisible`.
 
 ### Finance: документы ОПиУ как начисления
+
+`FinanceFacade::accrualCategories(companyId): list<AccrualCategory>` — статьи ввода, строки которых начисляются: входят в прибыль и
+не относятся к себестоимости.
 
 `FinanceFacade::accrualDocuments(companyId, from, to, ids?, after?, limit?): list<AccrualDocument>` — действующие документы
 по дате и id, только чтение. `AccrualLine.effect` — изменение прибыли в рублях со знаком регистра (`DocumentPlContribution`).

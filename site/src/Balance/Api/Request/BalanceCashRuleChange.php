@@ -16,7 +16,7 @@ final readonly class BalanceCashRuleChange
      * @param string|null $accountId счёт, `create` — создать отдельный, null — убрать
      */
     public function __construct(
-        #[Assert\Regex(pattern: '/^(?:money|category|party):[a-z0-9:-]+$/D', message: 'Проверьте правило.')]
+        #[Assert\Regex(pattern: '/^(?:money|category|party|accrual):[a-z0-9_:-]+$/D', message: 'Проверьте правило.')]
         public string $key,
         public ?string $accountId,
     ) {

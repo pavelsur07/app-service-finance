@@ -444,7 +444,7 @@ final class AccrualPostingTest extends IntegrationTestCase
         self::assertSame($this->accounts['ACC_PAYROLL'], $changes[$this->key()]);
         self::assertSame($this->accounts['ACC_AR_WB'], $changes['accrual:source:marketplace_wb']);
         $preview = $action->preview($this->id, $changes);
-        self::assertSame([$this->accounts['ACC_PAYROLL'] => 'Зарплата к выплате'], $preview['negative']);
+        self::assertSame([$this->accounts['ACC_PAYROLL'] => 'Зарплата к выплате'], $preview['denied']);
         try {
             $action->apply($this->id, $this->actor, 0, $changes, $preview['digest'], [$this->accounts['ACC_MAIN_BANK']]);
             self::fail('Минус разрешён счёту вне предпросмотра.');

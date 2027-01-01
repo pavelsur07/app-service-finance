@@ -76,7 +76,7 @@ Baseline: `docker compose run --rm --no-deps site-php-cli php vendor/bin/phpunit
 | Метод и путь | Право | Запрос | Ответ | Ошибки |
 |---|---|---|---|---|
 | GET `/api/balance/accruals` | manage | — | состояние, группы без счёта, не входящие суммы | 404, 422 |
-| GET, PUT `/api/balance/accruals/rules` | manage | `revision`, пачка правил | правила, новая `revision` | 409, 422 `fields` |
+| PUT `/api/balance/cash/rules` (существующий) | manage | + ключи `accrual:*` | новая `revision` | 409, 422 `fields` |
 | POST `/api/balance/accruals/automation` | manage | `revision`, `enabled`, `from` (месяц) | состояние | 409, 422 |
 | GET `/api/balance/accruals/transfer?through=` | manage | дата | предпросмотр, `digest` | 422 |
 | POST `/api/balance/accruals/transfer` | manage | `digest`, `through` | число поставленных в очередь | 409, 422 |

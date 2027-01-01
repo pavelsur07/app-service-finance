@@ -74,6 +74,8 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'api_balance_accounts_restore' => ['balance-manage', 'App\Balance\Controller\Api\Account\RestoreBalanceAccountController::__invoke'],
         'api_balance_accounts_delete' => ['balance-manage', 'App\Balance\Controller\Api\Account\DeleteBalanceAccountController::__invoke'],
         'api_balance_accounts_rebuild' => ['balance-manage', 'App\Balance\Controller\Api\Account\RebuildBalanceAccountsController::__invoke'],
+        'api_balance_accruals_automation' => ['balance-manage', 'App\Balance\Controller\Api\Accrual\SetBalanceAccrualAutomationController::__invoke'],
+        'api_balance_accruals_transfer' => ['balance-manage', 'App\Balance\Controller\Api\Accrual\TransferBalanceAccrualsController::__invoke'],
         'api_balance_cash_assign' => ['balance-manage', 'App\Balance\Controller\Api\Cash\AssignBalanceCashAccountController::__invoke'],
         'api_balance_cash_automation' => ['balance-manage', 'App\Balance\Controller\Api\Cash\SetBalanceCashAutomationController::__invoke'],
         'api_balance_cash_preset_apply' => ['balance-manage', 'App\Balance\Controller\Api\Cash\ApplyBalanceCashPresetController::__invoke'],
