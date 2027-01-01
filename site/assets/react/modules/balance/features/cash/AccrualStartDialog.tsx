@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
 import { startMonths } from './accrualModel';
@@ -46,7 +47,7 @@ export function AccrualStartDialog({ view, today, empty, onStart, onClose }: Acc
         >
             <label className="form-label" htmlFor={id}>Начислять документы с месяца</label>
             <input id={id} type="month" className="form-control" min={min} max={max} value={month} disabled={busy} onChange={(event) => setMonth(event.target.value)} data-autofocus />
-            {!valid && <div className="invalid-feedback d-block" role="alert">Выберите месяц от начала учёта до текущего.</div>}
+            {!valid && <FieldError role="alert">Выберите месяц от начала учёта до текущего.</FieldError>}
             <ul className="mt-3 mb-0">
                 <li>Если за этот месяц прибыль уже внесена в баланс вручную, выберите следующий: иначе она учтётся дважды.</li>
                 <li>Долги на начало месяца — зарплата, налоги, услуги, расчёты с площадками — должны быть в балансе.</li>

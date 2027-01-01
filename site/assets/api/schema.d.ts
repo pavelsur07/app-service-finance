@@ -7325,12 +7325,18 @@ export interface components {
             marketplaces: boolean;
             create: boolean;
         };
+        BalanceCashPartyOffer: {
+            key: string;
+            name: string;
+            accountId: string;
+        };
         BalanceCashRules: {
             revision: number;
             profile: string;
             single: number;
             rows: components["schemas"]["BalanceCashRule"][];
             accounts: components["schemas"]["BalanceCashAccount"][];
+            parties: components["schemas"]["BalanceCashPartyOffer"][];
         };
         BalanceCashPresetOpening: {
             name: string;

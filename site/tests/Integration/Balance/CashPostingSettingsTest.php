@@ -119,7 +119,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
             $this->em->persist($entity);
         }
         $this->em->flush();
-        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection), self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection), self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class), self::getContainer()->get(\App\Company\Facade\CounterpartyFacade::class));
         $plan = $catalog->build($this->id);
         $key = 'category:in:'.$typed->getId();
         $other = 'category:in:'.$custom->getId();
@@ -144,7 +144,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         }
         $this->em->flush();
         $query = new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection);
-        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query, self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query, self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class), self::getContainer()->get(\App\Company\Facade\CounterpartyFacade::class));
         $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
         $changes = $catalog->build($this->id)['suggestions'];
         $preview = $action->preview($this->id, $changes);
@@ -217,7 +217,7 @@ final class CashPostingSettingsTest extends IntegrationTestCase
         }
         $this->em->flush();
         $query = new \App\Balance\Infrastructure\Query\LedgerQuery($this->connection);
-        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query, self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class));
+        $catalog = new \App\Balance\Application\CashPresetCatalog(self::getContainer()->get(CompanyFacade::class), $this->cash, new \App\Balance\Application\CashPreset(dirname(__DIR__, 3).'/config'), $this->settings, $query, self::getContainer()->get(\App\Finance\Facade\PLCategoryFacade::class), self::getContainer()->get(\App\Company\Facade\CounterpartyFacade::class));
         $action = new \App\Balance\Application\CashPresetAction($catalog, $this->settings, $this->cash, $query);
         $key = 'money:'.$money->getId();
         $changes = [$key => 'create'];

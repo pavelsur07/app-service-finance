@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Balance\Controller;
 
 use App\Balance\Application\ProcessAccrualAction;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Company\Entity\Company;
 use App\Finance\Application\Action\EnsureDefaultPLTreeAction;
 use App\Finance\Entity\PLCategory;
+use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Integration\Finance\DocumentListFixturesTrait;
 use App\Tests\Support\Balance\BalanceCashApi;
 use App\Tests\Support\Kernel\WebTestCaseBase;
@@ -87,5 +89,25 @@ final class BalanceAccrualApiTest extends WebTestCaseBase
         $apply = ['revision' => 2, 'digest' => $this->ok($client, 'POST', self::CASH.'/preset/preview', ['revision' => 2, 'changes' => $changes])['digest']] + $apply;
         $this->ok($client, 'POST', self::CASH.'/preset/apply', $apply + ['allowNegative' => [$accounts['ACC_PAYROLL']]]);
         self::assertTrue((bool) $this->em()->getConnection()->fetchOne('SELECT allow_negative FROM balance_accounts WHERE id=?', [$accounts['ACC_PAYROLL']]));
+    }
+
+    public function testPresetOffersMarketplacePartiesByInn(): void
+    {
+        [$client, $company, $accounts] = $this->cashStarted();
+        $sales = $this->category($company, 'Выручка', PaymentPlanType::INFLOW, 'OP_IN_CUSTOMERS');
+        $ozon = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid7()->toString())->withCompany($this->managed($company))->withName('Интернет Решения')->withInn('7704217370')->build();
+        $buyer = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid7()->toString())->withCompany($this->managed($company))->withName('Покупатель')->withInn('7700000000')->build();
+        $this->em()->persist($ozon);
+        $this->em()->persist($buyer);
+        $this->em()->flush();
+        $key = 'party:'.$ozon->getId().':in:'.$sales->getId();
+        $offer = ['key' => $key, 'name' => 'Выручка · Интернет Решения', 'accountId' => $accounts['ACC_AR_OZON']];
+        self::assertSame([$offer], $this->ok($client, 'GET', self::CASH.'/rules')['parties']);
+
+        $changes = [['key' => $key, 'accountId' => $accounts['ACC_AR_OZON']]];
+        $preview = $this->ok($client, 'POST', self::CASH.'/preset/preview', ['revision' => 0, 'changes' => $changes]);
+        $this->ok($client, 'POST', self::CASH.'/preset/apply', ['revision' => 0, 'changes' => $changes, 'digest' => $preview['digest']]);
+        self::assertSame([$key => $accounts['ACC_AR_OZON']], $this->savedRules($company));
+        self::assertSame([], $this->ok($client, 'GET', self::CASH.'/rules')['parties']);
     }
 }

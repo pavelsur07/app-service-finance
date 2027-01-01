@@ -24,7 +24,7 @@ final readonly class CashPresetAction
     public function preview(string $companyId, array $changes): array
     {
         $plan = $this->catalog->build($companyId);
-        $plan['rows'] += $this->catalog->accruals($companyId)['rows'];
+        $plan['rows'] += $this->catalog->marketplaceParties($companyId, $plan['rows']) + $this->catalog->accruals($companyId)['rows'];
         $book = $this->query->book($companyId) ?? throw new BalanceLedgerException('Книга не настроена.');
         $currency = $book['currency'];
         $today = CashPostingSettings::today();

@@ -31,6 +31,7 @@ export function TemplateDialog({ api, rules, enabled, money, onStop, onReload, o
     const payments = presetRows(rules.rows);
     const rows: PresetLine[] = [
         ...payments.map(({ rule, accountId }) => ({ key: rule.key, accountId, title: SECTIONS[rule.section] + rule.name, hint: rule.hint })),
+        ...rules.parties.map(({ key, name, accountId }) => ({ key, accountId, title: `Выплаты площадки · ${name}`, hint: false })),
         ...(accruals.data?.rules ?? []).flatMap(({ key, kind, name, accountId, suggested }) => (accountId === null && suggested !== null ? [{ key, accountId: suggested, title: `${kind === 'source' ? 'Начисления площадки' : 'Начисление'} · ${name}`, hint: false }] : [])),
     ];
     // Предложенное шаблоном отмечено сразу, совпадения по названию — нет; храним только отличия от этого.

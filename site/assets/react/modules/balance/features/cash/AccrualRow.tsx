@@ -1,4 +1,5 @@
 import { cn } from '@/react/shared/lib/cn';
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { AccountPicker } from '../common/AccountPicker';
 import { PAGES } from './cash.api';
 import type { AccrualRule, CashAccount } from './cash.types';
@@ -41,7 +42,7 @@ export function AccrualRow({ rule, accounts, edits, error, disabled, onEdit }: A
                     create={{ href: PAGES.newAccount, onOpen: () => undefined }}
                     onSelect={onEdit}
                 />
-                {error !== undefined && <div id={`rule-${rule.key}`} className="invalid-feedback d-block" role="alert">{error}</div>}
+                {error !== undefined && <FieldError id={`rule-${rule.key}`} role="alert">{error}</FieldError>}
             </td>
             <td className="vf-bk-r-src"><span className={`badge vf-status ${tone}`}>{text}</span></td>
             <td className="vf-bk-r-act">

@@ -9,13 +9,17 @@ use App\Balance\Infrastructure\Query\LedgerQuery;
 use App\Cash\Facade\CashFacade;
 use App\Company\Enum\BusinessProfile;
 use App\Company\Facade\CompanyFacade;
+use App\Company\Facade\CounterpartyFacade;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLDocumentSource;
 use App\Finance\Facade\PLCategoryFacade;
 
 final readonly class CashPresetCatalog
 {
-    public function __construct(private CompanyFacade $companies, private CashFacade $cash, private CashPreset $preset, private CashPostingSettings $settings, private LedgerQuery $query, private PLCategoryFacade $categories)
+    /** Юрлица площадок. Ozon — docs.ozon.ru, ООО «РВБ» (Wildberries) — декларация на digital.mchs.gov.ru. */
+    private const array MARKETPLACE_INNS = ['7704217370' => 'ACC_AR_OZON', '9714053621' => 'ACC_AR_WB'];
+
+    public function __construct(private CompanyFacade $companies, private CashFacade $cash, private CashPreset $preset, private CashPostingSettings $settings, private LedgerQuery $query, private PLCategoryFacade $categories, private CounterpartyFacade $parties)
     {
     }
 
@@ -104,6 +108,35 @@ final readonly class CashPresetCatalog
         }
 
         return compact('rows', 'suggestions');
+    }
+
+    /**
+     * Исключения для выплат площадок: контрагент узнаётся по ИНН, счёт — расчёты с этой площадкой.
+     *
+     * @param array<string,array{name:string,options:list<string>,hint:bool,create:bool}> $rows строки `build()`
+     *
+     * @return array<string,array{name:string,options:list<string>,hint:bool,create:bool}> без уже заданных правил
+     */
+    public function marketplaceParties(string $companyId, array $rows): array
+    {
+        $counters = array_column($this->settings->choices($companyId)['counter'], 'id', 'code');
+        $rules = $this->settings->read($companyId)['rules'];
+        $parties = $this->parties->activeByInns($companyId, array_map(strval(...), array_keys(self::MARKETPLACE_INNS)));
+        $result = [];
+        foreach ($rows as $key => $row) {
+            if (!str_starts_with($key, 'category:in:')) {
+                continue;
+            }
+            foreach ($parties as $id => $party) {
+                $account = $counters[self::MARKETPLACE_INNS[$party['inn']]] ?? null;
+                $exception = 'party:'.$id.':'.substr($key, strlen('category:'));
+                if (null !== $account && in_array($account, $row['options'], true) && !isset($rules[$exception])) {
+                    $result[$exception] = ['name' => $row['name'].' · '.$party['name'], 'options' => [$account], 'hint' => false, 'create' => false];
+                }
+            }
+        }
+
+        return $result;
     }
 
     /** @return list<string> коды счетов расчётов, которые обязаны пережить минус */
