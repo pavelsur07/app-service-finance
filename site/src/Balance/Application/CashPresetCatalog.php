@@ -23,7 +23,7 @@ final readonly class CashPresetCatalog
             throw new BalanceLedgerException('Сначала настройте книгу.');
         }
         $profile = $this->companies->getBusinessProfile($companyId);
-        $template = $this->preset->read($profile);
+        $template = $this->preset->read($profile)['rules'];
         $choices = $this->settings->choices($companyId);
         $rules = $this->settings->read($companyId)['rules'];
         $counters = array_column($choices['counter'], 'id', 'code');

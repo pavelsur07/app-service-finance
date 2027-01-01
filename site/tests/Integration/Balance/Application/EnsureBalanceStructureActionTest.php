@@ -23,7 +23,7 @@ final class EnsureBalanceStructureActionTest extends IntegrationTestCase
         self::assertFalse($ensure($companyId));
         self::assertSame(34, $this->articleCount($companyId));
         self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND object_type='book' AND action='system_seed'", [$companyId]));
-        self::assertCount(28, $this->connection->fetchFirstColumn('SELECT code FROM balance_accounts WHERE company_id=? ORDER BY code', [$companyId]));
+        self::assertCount(32, $this->connection->fetchFirstColumn('SELECT code FROM balance_accounts WHERE company_id=? ORDER BY code', [$companyId]));
     }
 
     public function testExistingStructureWithoutAccountsGetsStandardChartLazily(): void
@@ -33,7 +33,7 @@ final class EnsureBalanceStructureActionTest extends IntegrationTestCase
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
 
         self::assertFalse(self::getContainer()->get(EnsureBalanceStructureAction::class)($companyId));
-        self::assertSame(28, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
+        self::assertSame(32, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
     }
 
     public function testDoesNotTouchCompanyWithInitializedBook(): void

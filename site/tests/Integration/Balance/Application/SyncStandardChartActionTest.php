@@ -15,7 +15,7 @@ use Ramsey\Uuid\Uuid;
 /** Типовой справочник счетов: добор недостающих статей и счетов по коду, однократно на версию шаблона. */
 final class SyncStandardChartActionTest extends IntegrationTestCase
 {
-    private const STANDARD_ACCOUNTS = 28;
+    private const STANDARD_ACCOUNTS = 32;
 
     public function testNewCompanyGetsStandardChartOnce(): void
     {
@@ -96,7 +96,7 @@ final class SyncStandardChartActionTest extends IntegrationTestCase
         $companyId = $this->createCompany();
         self::assertTrue((self::getContainer()->get(SeedBalanceStructureAction::class))($companyId, profile: BusinessProfile::UNIVERSAL));
 
-        self::assertSame(24, (self::getContainer()->get(SyncStandardChartAction::class))($companyId, profile: BusinessProfile::MARKETPLACE));
+        self::assertSame(28, (self::getContainer()->get(SyncStandardChartAction::class))($companyId, profile: BusinessProfile::MARKETPLACE));
         self::assertSame([], $this->connection->fetchFirstColumn("SELECT code FROM balance_articles WHERE company_id=? AND code IN ('AR_MARKETPLACES', 'INV_MARKETPLACE')", [$companyId]));
     }
 

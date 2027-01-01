@@ -3,6 +3,9 @@
 # Читается BalanceStructureTemplateReader; статьи применяет SeedBalanceStructureAction,
 # недостающие статьи и счета у существующих компаний — SyncStandardChartAction.
 #
+# Версия 5 (2027-01): счета расчётов для начислений ОПиУ — услуги, проценты, собственник, депозиты.
+# У расчётных счетов новой компании разрешён минус: оплата и начисление приходят в любом порядке.
+#
 # Версия 4 (2026-11): типовой справочник счетов (как у маркетплейсного, без счетов маркетплейсов),
 # статья INV_FULFILLMENT «Склады ФФ (фулфилмент)».
 #
@@ -23,7 +26,7 @@
 #   - profile — профиль бизнеса, для которого написан шаблон; согласие с реестром
 #     держит TemplateRegistryTest;
 #   - идентификаторы компании и статей в файле не хранятся.
-version: 4
+version: 5
 profile: UNIVERSAL
 articles:
     - code: CURRENT_ASSETS
@@ -142,6 +145,8 @@ articles:
             accounts:
                 - code: ACC_LOANS_GIVEN
                   name: Выданные займы
+                - code: ACC_DEPOSITS
+                  name: Депозиты
     - code: EQUITY
       name: Капитал
       type: passive
@@ -189,6 +194,7 @@ articles:
                   accounts:
                       - code: ACC_ADVANCES_RECEIVED
                         name: Авансы полученные
+                        allow_negative: true
                 - code: TAX_PAYABLE
                   name: Налоги и взносы
                   type: passive
@@ -196,6 +202,7 @@ articles:
                   accounts:
                       - code: ACC_TAX_PAYABLE
                         name: Налоги к уплате
+                        allow_negative: true
                 - code: PAYROLL_PAYABLE
                   name: Зарплата сотрудникам
                   type: passive
@@ -203,6 +210,7 @@ articles:
                   accounts:
                       - code: ACC_PAYROLL
                         name: Зарплата к выплате
+                        allow_negative: true
                 - code: SHORT_LOANS
                   name: Кредиты и займы до года
                   type: passive
@@ -217,6 +225,15 @@ articles:
                   accounts:
                       - code: ACC_AP_OTHER
                         name: Прочая кредиторская
+                      - code: ACC_SERVICES
+                        name: Расчёты по услугам
+                        allow_negative: true
+                      - code: ACC_INTEREST
+                        name: Расчёты по процентам
+                        allow_negative: true
+                      - code: ACC_OWNER
+                        name: Расчёты с собственником
+                        allow_negative: true
           - code: LONG_LIABILITIES
             name: Долгосрочные обязательства
             type: passive

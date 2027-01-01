@@ -714,7 +714,7 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
 
         $client->request('GET', '/balance/accounts');
         self::assertResponseIsSuccessful();
-        self::assertSame(28, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
+        self::assertSame(32, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id=?', [$companyId]));
     }
 
     public function testReadScreensRenderWithoutAnyAccounts(): void

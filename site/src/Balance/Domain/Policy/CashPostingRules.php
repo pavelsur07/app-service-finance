@@ -82,7 +82,7 @@ final class CashPostingRules
     public static function eligible(string $article, bool $asset): bool
     {
         return in_array($article, $asset
-            ? ['AR_MARKETPLACES', 'AR_BUYERS', 'ADVANCES_PAID', 'AR_OTHER', 'TAX_RECEIVABLE', 'LONG_INVESTMENTS']
+            ? ['AR_MARKETPLACES', 'AR_BUYERS', 'ADVANCES_PAID', 'AR_OTHER', 'TAX_RECEIVABLE', 'LONG_INVESTMENTS', 'FIXED_ASSETS']
             : ['AP_SUPPLIERS', 'ADVANCES_RECEIVED', 'TAX_PAYABLE', 'PAYROLL_PAYABLE', 'SHORT_LOANS', 'AP_OTHER', 'LONG_LOANS', 'LONG_OTHER', 'CONTRIBUTED_CAPITAL'], true);
     }
 }
