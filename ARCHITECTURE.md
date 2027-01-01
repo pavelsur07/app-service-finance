@@ -494,6 +494,8 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 В `site/assets/react` стандартные острова с `data-props` запускает `shared/lib/mountIsland`. Адреса API и страниц сделок собраны в `features/common/dealRoutes.api.ts` и файлах `*.api.ts` соответствующих экранов. Для коррекции страницы очереди разнесения, сделок и счетов 1С `usePageCorrection` использует только завершённый ответ текущего адреса (`useResource.currentData`).
 
+В `site/assets/react/shared/ui` шапки `vf-ops-head`, пустые состояния, загрузку и ошибки полей отображают `PageHeader`, `EmptyState`, `LoadingState` и `FieldError`. В модулях ESLint проверяет повторение статической разметки. Примеры — [общие компоненты](docs/workflow/react-shared-ui.md).
+
 ## API Documentation
 
 **URL:** `https://app.vashfindir.ru/api/doc` (требует авторизации `ROLE_USER`)
