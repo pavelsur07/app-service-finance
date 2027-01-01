@@ -126,7 +126,7 @@ function Skeleton(): JSX.Element {
     );
 }
 
-/** Сетка «статьи × 12 месяцев» (BUDGET-SPEC §5, refs 10, 11, 16–18). Только разметка: состояние и клавиатура — в BudgetGridWidget. */
+/** Сетка «статьи × 12 месяцев» (BUDGET-SPEC §5, refs 10, 11, 16–18). Только разметка: ввод и выбор ячейки — в useCellEditing и useGridNavigation. */
 export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
     const { months, rows, active, editing } = props;
     const canEdit = props.canEdit && !props.outdated;

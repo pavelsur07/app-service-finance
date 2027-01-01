@@ -48,13 +48,14 @@ testIsland(api, async ({ page, open, clickText }) => {
   assert.deepEqual(saves[0], [{ plCategoryId: 'a', month: months[0], projectDirectionId: 'p', responsibilityCenterId: 'c', amount: '123.00', comment: null }]);
   assert.deepEqual(saves[1], saves[0]);
   await page.click(cell);
+  const pasted = page.waitForResponse(response => response.url().endsWith('/cells'));
   await page.evaluate(() => {
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', '200\t250');
     document.querySelector('[data-report-scroll]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
   });
   await page.waitForSelector('[data-budget-paste-message]');
-  await page.waitForResponse(response => response.url().endsWith('/cells'));
+  await pasted;
   await page.waitForSelector('[data-budget-save="saved"]');
   assert.deepEqual(saves[2].map(c => [c.month, c.amount]), [[months[0], '200.00'], [months[1], '250.00']]);
   await page.click(toggle);
