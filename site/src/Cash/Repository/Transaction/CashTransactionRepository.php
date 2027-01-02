@@ -420,6 +420,27 @@ SQL,
     }
 
     /**
+     * @param list<string> $moneyAccountIds
+     *
+     * @return array<string, string>
+     */
+    public function lastOperationDatesFromOtherSources(string $companyId, string $source, array $moneyAccountIds): array
+    {
+        if ([] === $moneyAccountIds) {
+            return [];
+        }
+
+        return $this->getEntityManager()->getConnection()->fetchAllKeyValue(
+            'SELECT money_account_id, MAX(occurred_at) FROM cash_transaction
+             WHERE company_id = :company AND money_account_id IN (:accounts) AND occurred_at <= :today
+                AND deleted_at IS NULL AND import_source IS DISTINCT FROM :source
+             GROUP BY money_account_id',
+            ['company' => $companyId, 'accounts' => $moneyAccountIds, 'today' => new \DateTimeImmutable('today')->format('Y-m-d'), 'source' => $source],
+            ['accounts' => ArrayParameterType::STRING],
+        );
+    }
+
+    /**
      * Какие из внешних идентификаторов источника уже загружены, включая удалённые
      * пользователем строки: уникальный индекс `uniq_cashflow_import` удалённые тоже держит.
      *

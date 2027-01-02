@@ -42,7 +42,7 @@ use OpenApi\Attributes as OA;
             type: 'object',
         )),
         new OA\Property(property: 'bank_accounts', type: 'array', items: new OA\Items(
-            required: ['id', 'number', 'bank_name', 'currency', 'present', 'money_account_id'],
+            required: ['id', 'number', 'bank_name', 'currency', 'present', 'money_account_id', 'import_from'],
             properties: [
                 new OA\Property(property: 'id', type: 'string', format: 'uuid'),
                 new OA\Property(property: 'number', type: 'string'),
@@ -50,16 +50,18 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'currency', type: 'string'),
                 new OA\Property(property: 'present', type: 'boolean'),
                 new OA\Property(property: 'money_account_id', description: 'null — не привязан, выписка не загружается', type: 'string', format: 'uuid', nullable: true),
+                new OA\Property(property: 'import_from', description: 'Операции раньше этой даты не создаются; null — без ограничения', type: 'string', format: 'date', nullable: true),
             ],
             type: 'object',
         )),
         new OA\Property(property: 'money_accounts', description: 'Активные денежные счета компании. Привязка доступна только при совпадении валют.', type: 'array', items: new OA\Items(
-            required: ['id', 'name', 'currency', 'number'],
+            required: ['id', 'name', 'currency', 'number', 'last_operation_date'],
             properties: [
                 new OA\Property(property: 'id', type: 'string', format: 'uuid'),
                 new OA\Property(property: 'name', type: 'string'),
                 new OA\Property(property: 'currency', type: 'string'),
                 new OA\Property(property: 'number', description: 'Только цифры номера', type: 'string', nullable: true),
+                new OA\Property(property: 'last_operation_date', description: 'Последняя операция не из 1С, без будущих дат; null — таких нет', type: 'string', format: 'date', nullable: true),
             ],
             type: 'object',
         )),
@@ -74,7 +76,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'parts_received', type: 'integer'),
                 new OA\Property(property: 'state', description: 'receiving — ждём остальные части, pending — результата ещё нет', type: 'string', enum: ['receiving', 'pending', 'processed', 'failed']),
                 new OA\Property(property: 'error', type: 'string', nullable: true),
-                new OA\Property(property: 'result', description: 'applied и cancelled — счета, created…unlinked — выписки', required: ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period'], properties: [
+                new OA\Property(property: 'result', description: 'applied и cancelled — счета, created…unlinked — выписки', required: ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period', 'before_start'], properties: [
                     new OA\Property(property: 'applied', type: 'integer'),
                     new OA\Property(property: 'cancelled', type: 'integer'),
                     new OA\Property(property: 'created', type: 'integer'),
@@ -83,6 +85,7 @@ use OpenApi\Attributes as OA;
                     new OA\Property(property: 'unlinked', type: 'integer'),
                     new OA\Property(property: 'errors', type: 'integer'),
                     new OA\Property(property: 'closed_period', description: 'Входит в errors: операции закрытого периода не созданы', type: 'integer'),
+                    new OA\Property(property: 'before_start', description: 'Входит в skipped: операции раньше даты начала загрузки', type: 'integer'),
                 ], type: 'object', nullable: true),
                 new OA\Property(property: 'warnings', type: 'array', items: new OA\Items(type: 'string')),
                 new OA\Property(property: 'parts', description: 'Первые части пакета для скачивания сырья', type: 'array', items: new OA\Items(
@@ -102,12 +105,13 @@ use OpenApi\Attributes as OA;
 )]
 final readonly class OneCConnectionCardResponse
 {
-    private const COUNTERS = ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period'];
+    private const COUNTERS = ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period', 'before_start'];
 
     /**
      * @param list<OneCOrganization> $organizations
      * @param list<OneCBankAccount> $banks
      * @param list<StatementLinkCandidate> $moneyAccounts
+     * @param array<string, string> $lastOperationDates по id денежного счёта
      * @param list<PackageSummary> $packages
      */
     public function __construct(
@@ -115,6 +119,7 @@ final readonly class OneCConnectionCardResponse
         private array $organizations,
         private array $banks,
         private array $moneyAccounts,
+        private array $lastOperationDates,
         private array $packages,
         private \DateTimeImmutable $now,
     ) {
@@ -153,12 +158,14 @@ final readonly class OneCConnectionCardResponse
                 'currency' => $item->currency,
                 'present' => $item->present,
                 'money_account_id' => $item->moneyAccountId,
+                'import_from' => $item->importFrom?->format('Y-m-d'),
             ], $this->banks),
-            'money_accounts' => array_map(static fn (StatementLinkCandidate $item): array => [
+            'money_accounts' => array_map(fn (StatementLinkCandidate $item): array => [
                 'id' => $item->moneyAccountId,
                 'name' => $item->name,
                 'currency' => $item->currency,
                 'number' => $item->accountNumberDigits,
+                'last_operation_date' => $this->lastOperationDates[$item->moneyAccountId] ?? null,
             ], $this->moneyAccounts),
             'packages' => array_map(static fn (PackageSummary $item): array => [
                 'package_id' => $item->packageId,

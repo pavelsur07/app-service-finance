@@ -12,6 +12,8 @@ use App\BankSync\Exception\BankAccountNotFoundException;
 use App\BankSync\Exception\MoneyAccountAlreadyLinkedException;
 use App\BankSync\Exception\MoneyAccountNotLinkableException;
 use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Facade\CashFacade;
 use App\Company\Entity\Company;
 use App\Tests\Builders\BankSync\BankAccountBuilder;
@@ -65,6 +67,54 @@ final class LinkBankAccountTest extends IntegrationTestCase
         $set = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
         $this->expectException(\DomainException::class);
         $set($connection, $this->id($this->company), $guid, $this->id($foreign), $actor);
+    }
+
+    public function testOneCLinkRequiresStartDateWhenAccountHasOperationsFromOtherSources(): void
+    {
+        [$connection, $guid, $actor] = $this->oneCAccount();
+        $this->operation('2026-11-20', 'file');
+        $this->operation('2026-11-25', null);
+        $this->operation('2026-11-28', 'onec');
+        $deleted = $this->operation('2026-11-29', 'file');
+        $this->em->flush();
+        $this->em->getConnection()->executeStatement('UPDATE cash_transaction SET deleted_at = now() WHERE id = ?', [$deleted]);
+        $set = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
+        $link = fn (?string $target, ?string $from) => $set($connection, $this->id($this->company), $guid, $target, $actor, null === $from ? null : new \DateTimeImmutable($from));
+        $target = $this->id($this->moneyAccount);
+
+        try {
+            $link($target, null);
+            self::fail('Привязка счёта с чужой историей без даты должна быть отклонена.');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('25.11.2026', $e->getMessage());
+        }
+        self::getContainer()->get('doctrine')->resetManager();
+        self::assertSame([null, null], $this->oneCLink($connection));
+
+        $link($target, '2026-11-26');
+        self::assertSame([$target, '2026-11-26'], $this->oneCLink($connection));
+        $link($target, '2026-11-10');
+        self::assertSame([$target, '2026-11-10'], $this->oneCLink($connection), 'Дату можно изменить у действующей привязки.');
+        $link(null, '2026-11-10');
+        self::assertSame([null, null], $this->oneCLink($connection), 'Дата снимается вместе с привязкой.');
+
+        $changes = $this->em->getConnection()->fetchFirstColumn("SELECT diff->>'import_from' FROM audit_log WHERE entity_id = ? AND diff->>'bank_account' IS NOT NULL ORDER BY created_at, id", [$connection]);
+        self::assertCount(3, $changes);
+    }
+
+    /** @return list<string|null> */
+    private function oneCLink(string $connection): array
+    {
+        return array_values((array) $this->em->getConnection()->fetchAssociative('SELECT money_account_id, import_from FROM onec_bank_account WHERE connection_id = ?', [$connection]));
+    }
+
+    private function operation(string $date, ?string $source): string
+    {
+        $operation = new CashTransaction(Uuid::uuid7()->toString(), $this->company, $this->moneyAccount, CashDirection::INFLOW, '10.00', 'RUB', new \DateTimeImmutable($date));
+        $operation->setImportSource($source)->setExternalId(null === $source ? null : Uuid::uuid7()->toString());
+        $this->em->persist($operation);
+
+        return (string) $operation->getId();
     }
 
     /** @return array{string,string,string} */

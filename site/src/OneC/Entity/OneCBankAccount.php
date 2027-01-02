@@ -39,4 +39,8 @@ class OneCBankAccount
 
     #[ORM\Column(type: 'guid', nullable: true)]
     public ?string $moneyAccountId = null;
+
+    /** Операции раньше этой даты не создаются; NULL — без ограничения. Задаётся вместе с привязкой. */
+    #[ORM\Column(type: 'date_immutable', nullable: true)]
+    public ?\DateTimeImmutable $importFrom = null;
 }

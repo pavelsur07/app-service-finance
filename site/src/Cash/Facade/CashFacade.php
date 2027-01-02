@@ -240,6 +240,19 @@ final readonly class CashFacade
     }
 
     /**
+     * Дата последней операции счёта не из указанного источника, `Y-m-d`; будущие даты не учитываются.
+     * Счёта без таких операций в ответе нет.
+     *
+     * @param list<string> $moneyAccountIds
+     *
+     * @return array<string, string>
+     */
+    public function lastOperationDatesFromOtherSources(string $companyId, string $source, array $moneyAccountIds): array
+    {
+        return $this->cashTransactionRepository->lastOperationDatesFromOtherSources($companyId, $source, $moneyAccountIds);
+    }
+
+    /**
      * Отметить, что выписка в счёт приходит из банка по API. Только внутри транзакции
      * вызывающего: счёт перечитывается под `FOR UPDATE` (в памяти мог остаться прежний
      * признак), коммитит вызывающий (BankSync, в транзакции привязки).

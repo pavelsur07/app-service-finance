@@ -44,7 +44,8 @@ final class SetBankAccountLinkController extends AbstractController
         SetBankAccountLinkAction $setLink,
     ): JsonResponse {
         try {
-            $setLink($id, (string) $activeCompany->getActiveCompany()->getId(), $guid, $request->moneyAccountId, (string) $user->getId());
+            $setLink($id, (string) $activeCompany->getActiveCompany()->getId(), $guid, $request->moneyAccountId, (string) $user->getId(),
+                null === $request->importFrom ? null : new \DateTimeImmutable($request->importFrom));
         } catch (\DomainException $e) {
             return $this->json(['error' => ['code' => 'link_rejected', 'message' => $e->getMessage()]], 422);
         }

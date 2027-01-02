@@ -29,7 +29,7 @@ final readonly class ImportStatementsAction
         $company = $message->companyId;
         $db = $this->em->getConnection();
         $accounts = $db->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT guid, organization_guid, money_account_id, currency, number FROM onec_bank_account
+            SELECT guid, organization_guid, money_account_id, currency, number, import_from FROM onec_bank_account
             WHERE connection_id = ? AND present AND organization_guid IN
                 (SELECT CAST(jsonb_array_elements_text(CAST(? AS jsonb)) AS uuid)) ORDER BY money_account_id FOR SHARE
             SQL, [$message->connectionId, $header['organization_guids']]);
@@ -49,7 +49,7 @@ final readonly class ImportStatementsAction
             }
         }
         $log = $this->cash->startStatementImportLog($company, 'onec');
-        $created = $duplicates = $errors = $closed_period = $skipped = $unlinked = 0;
+        $created = $duplicates = $errors = $closed_period = $skipped = $before_start = $unlinked = 0;
         $matched = \count(array_filter(array_column($accounts, 'money_account_id')));
         try {
             $this->em->flush();
@@ -105,6 +105,11 @@ final readonly class ImportStatementsAction
                         ++$duplicates;
                         continue;
                     }
+                    if (null !== $account['import_from'] && $doc->date < $account['import_from']) {
+                        ++$skipped;
+                        ++$before_start;
+                        continue;
+                    }
                     $days[$target][$doc->date][] = new BankStatementLineInput(
                         $externalId, 'inflow' === $doc->direction,
                         bcadd($doc->amount, '0', 2), $doc->currency ?? $account['currency'],
@@ -152,7 +157,7 @@ final readonly class ImportStatementsAction
             ];
         }
 
-        return compact('reconciliation', 'created', 'duplicates', 'errors', 'closed_period', 'skipped', 'unlinked', 'matched', 'issues');
+        return compact('reconciliation', 'created', 'duplicates', 'errors', 'closed_period', 'skipped', 'before_start', 'unlinked', 'matched', 'issues');
     }
 
     /** @param array<string,mixed> $previous */

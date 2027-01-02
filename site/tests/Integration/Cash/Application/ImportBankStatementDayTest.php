@@ -96,6 +96,49 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
         self::assertNotEmpty($this->em->getConnection()->fetchOne("SELECT counterparty_id FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$this->companyId()]));
     }
 
+    public function testOneCSkipsOperationsBeforeTheStartDateOfTheLink(): void
+    {
+        $id = Uuid::uuid7()->toString();
+        $actor = (string) $this->company->getUser()?->getId();
+        $token = self::getContainer()->get(\App\OneC\Application\CreateConnectionAction::class)($id, $this->companyId(), $actor, 'БП');
+        $handshake = (string) file_get_contents(__DIR__.'/../../../../src/OneC/Contract/v1/examples/handshake_request.json');
+        self::getContainer()->get(\App\OneC\Application\HandshakeAction::class)($token, $handshake);
+        $body = json_decode($handshake, true, flags: \JSON_THROW_ON_ERROR);
+        $org = $body['organizations'][0]['guid'];
+        $bank = $body['organizations'][0]['bank_accounts'][0]['guid'];
+        self::getContainer()->get(\App\OneC\Application\SetOrganizationExportAction::class)($id, $this->companyId(), $org, true, $actor);
+        $link = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
+        [$before, $start, $after] = [new \DateTimeImmutable('-3 days'), new \DateTimeImmutable('-2 days'), new \DateTimeImmutable('-1 day')];
+        // История из файла: та же операция, что придёт из 1С.
+        $this->importDay($this->accountId(), 'file', new BankStatementDayInput($before, [new BankStatementLineInput('file-1', true, '100.00', 'RUB', $before, null)]));
+        $link($id, $this->companyId(), $bank, $this->accountId(), $actor, $start);
+        $documents = array_map(static fn (\DateTimeImmutable $date): array => [
+            'guid' => Uuid::uuid7()->toString(), 'organization_guid' => $org, 'bank_account_guid' => $bank, 'direction' => 'inflow',
+            'posted' => true, 'deletion_mark' => false, 'bank_confirmed' => true, 'date' => $date->format('Y-m-d'), 'amount' => '100.00',
+        ], [$before, $start, $after]);
+        $import = function () use ($id, $token, $body, $org, $bank, $before, $after, $documents): array {
+            $package = Uuid::uuid7()->toString();
+            $json = json_encode([
+                'package_id' => $package, 'base_id' => $body['base_id'], 'processor_version' => '1.0', 'organization_guids' => [$org],
+                'kind' => 'bank_statements', 'period_from' => $before->format('Y-m-d'), 'period_to' => $after->format('Y-m-d'),
+                'part' => 1, 'parts_total' => 1, 'snapshot_at' => date(\DATE_ATOM),
+                'balances' => [['bank_account_guid' => $bank, 'opening' => '0.00', 'closing' => '300.00']], 'documents' => $documents,
+            ], \JSON_THROW_ON_ERROR);
+            self::getContainer()->get(\App\OneC\Application\ReceivePackageAction::class)($token, static fn (): string => $json);
+            self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($this->companyId(), $id, $package));
+            $result = json_decode($this->em->getConnection()->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ? AND part = 1', [$package]), true, flags: \JSON_THROW_ON_ERROR);
+
+            return [$result['created'], $result['duplicates'], $result['skipped'], $result['before_start'], $result['errors'], $result['reconciliation'][$bank]['closing_delta']];
+        };
+
+        self::assertSame([2, 0, 1, 1, 0, '0.00'], $import(), 'Операция до даты начала не задвоила историю из файла.');
+        self::assertSame(3, $this->countTransactions());
+        self::assertSame([0, 2, 1, 1, 0, '0.00'], $import());
+
+        $link($id, $this->companyId(), $bank, $this->accountId(), $actor, $after);
+        self::assertSame([0, 2, 1, 1, 0, '0.00'], $import(), 'Уже загруженная операция остаётся повтором и после сдвига даты вперёд.');
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
