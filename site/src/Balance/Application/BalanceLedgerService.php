@@ -41,8 +41,26 @@ final readonly class BalanceLedgerService
                 throw new BalanceLedgerException('Удалите черновики перед изменением валюты учета.', 409);
             }
             $this->connection->update('balance_books', ['currency' => $currency, 'start_date' => $startDate, 'updated_at' => $now], ['company_id' => $companyId]);
+            if ($currency !== ($book['currency'] ?? CashPreset::DEFAULT_CURRENCY)) {
+                $this->releaseMoneyRules($companyId, $actorId, (string) $book['id']);
+            }
             $this->audit($companyId, $actorId, 'book', (string) $book['id'], 'configure', ['currency' => $currency, 'startDate' => $startDate]);
         });
+    }
+
+    /** Правила денежных счетов прежней валюты не видны в новой, но занимали бы её счета баланса. */
+    private function releaseMoneyRules(string $companyId, string $actorId, string $bookId): void
+    {
+        $json = $this->connection->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$companyId]);
+        $settings = $json ? json_decode($json, true, flags: \JSON_THROW_ON_ERROR) : ['rules' => []];
+        $rules = array_filter($settings['rules'], static fn (string $key): bool => !str_starts_with($key, 'money:'), \ARRAY_FILTER_USE_KEY);
+        if ($rules !== $settings['rules']) {
+            $released = array_diff_key($settings['rules'], $rules);
+            unset($settings['undo']);
+            $settings = ['rules' => $rules, 'revision' => $settings['revision'] + 1] + $settings;
+            $this->connection->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
+            $this->audit($companyId, $actorId, 'book', $bookId, 'cash_settings', ['revision' => $settings['revision'], 'before' => ['rules' => $released], 'after' => ['rules' => []]]);
+        }
     }
 
     /** @param list<array{accountId: string, direction: string, amount: string}> $lines */

@@ -23,12 +23,19 @@ final readonly class CashPresetCatalog
     {
     }
 
-    /** @return array{profile:string,version:int,rows:array<string,array{name:string,options:list<string>,hint:bool,create:bool}>,suggestions:array<string,string>} */
-    public function build(string $companyId): array
+    /**
+     * @param string|null $currency валюта, пока книга не настроена; иначе — валюта книги
+     *
+     * @return array{profile:string,version:int,rows:array<string,array{name:string,options:list<string>,hint:bool,create:bool}>,suggestions:array<string,string>}
+     */
+    public function build(string $companyId, ?string $currency = null): array
     {
-        $book = $this->query->book($companyId);
-        if (!$book || !$book['currency'] || !$book['start_date']) {
-            throw new BalanceLedgerException('Сначала настройте книгу.');
+        if (null === $currency) {
+            $book = $this->query->book($companyId);
+            if (!$book || !$book['currency'] || !$book['start_date']) {
+                throw new BalanceLedgerException('Сначала настройте книгу.');
+            }
+            $currency = (string) $book['currency'];
         }
         $profile = $this->companies->getBusinessProfile($companyId);
         $template = $this->preset->read($profile)['rules'];
@@ -39,7 +46,7 @@ final readonly class CashPresetCatalog
         $money = array_column($choices['money'], 'id', 'code');
         $existing = array_column($this->query->accounts($companyId), 'id', 'code');
         $available = array_values(array_diff(array_keys($choices['money']), $rules));
-        $accounts = $this->cash->listMoneyAccounts($companyId, true, $book['currency']);
+        $accounts = $this->cash->listMoneyAccounts($companyId, true, $currency);
         $types = array_count_values(array_map(static fn ($account) => $account->type->value, $accounts));
         $rows = $suggestions = [];
         foreach ($accounts as $account) {

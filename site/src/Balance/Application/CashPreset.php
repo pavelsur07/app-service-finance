@@ -11,6 +11,8 @@ use Symfony\Component\Yaml\Yaml;
 final readonly class CashPreset
 {
     public const VERSION = 2;
+    /** Валюта денежных счетов новой компании: до настройки книги правила ставятся для неё. */
+    public const DEFAULT_CURRENCY = 'RUB';
 
     public function __construct(#[Autowire('%kernel.project_dir%/config')] private string $config)
     {
