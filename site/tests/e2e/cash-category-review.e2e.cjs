@@ -61,9 +61,9 @@ const API = '/api/cash/category-review';
     button.click();
   }, scope, text);
   const pick = async (scope, name) => {
-    await p.click(`${scope} .vf-review-pick`);
-    await p.waitForSelector(`${scope} .vf-ops-pop input`);
-    await p.type(`${scope} .vf-ops-pop input`, name);
+    await p.click(`${scope} .vf-reference-cell > button`);
+    await p.waitForSelector(`.vf-reference-window input`);
+    await p.type(`.vf-reference-window input`, name);
     await p.keyboard.press('Enter');
   };
   const progress = async () => (await $text('.vf-review-progress')).match(/\d+/g).map(Number);
@@ -283,11 +283,11 @@ const API = '/api/cash/category-review';
     await open();
     onVerdict = () => 500;
     await press(row(id), 'Верно');
-    await p.click('.vf-review-groups__row .vf-review-pick');
-    await p.waitForSelector('.vf-review-groups__row .vf-ops-pop input');
+    await p.click('.vf-review-groups__row .vf-reference-cell > button');
+    await p.waitForSelector('.vf-reference-window input');
     await decided(id);
     onVerdict = null;
-    return p.evaluate(() => document.activeElement.matches('.vf-review-groups__row input') || document.activeElement.outerHTML.slice(0, 200));
+    return p.evaluate(() => document.activeElement.matches('.vf-reference-window input') || document.activeElement.outerHTML.slice(0, 200));
   });
 
   await t('ИИ-перепроверка: пустой успешный ответ — «Запрос принят»', async () => {
@@ -317,7 +317,7 @@ const API = '/api/cash/category-review';
     await open('?show=all');
     closedElsewhere = true;
     await press('.vf-review-row:not(.vf-review-row--decided)', 'В');
-    if (await p.$('.vf-ops-pop input')) await p.keyboard.type(first.name).then(() => p.keyboard.press('Enter'));
+    if (await p.$('.vf-reference-window input')) await p.keyboard.type(first.name).then(() => p.keyboard.press('Enter'));
     await p.waitForSelector('.vf-review-empty');
     closedElsewhere = false;
     return (await $text('.vf-review-empty')).includes('проверен') || (await $text('.vf-review-empty'));

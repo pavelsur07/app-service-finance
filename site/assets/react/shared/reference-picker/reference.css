@@ -84,9 +84,6 @@
     flex: auto;
     padding: 4px;
 }
-.vf-reference-window .vf-reference-list {
-    max-height: none;
-}
 .vf-reference-row {
     display: flex;
     align-items: center;
@@ -149,6 +146,9 @@
     .vf-reference-mobile {
         display: flex;
     }
+    .vf-reference-window .vf-reference-list {
+        max-height: none;
+    }
     .vf-reference-window {
         --vf-ref-row: 48px;
         border-radius: 0;
@@ -162,11 +162,14 @@
     gap: var(--vf-ref-gap);
     max-width: 856px;
 }
-.vf-reference-window .vf-reference-list {
-    max-height: 360px;
-}
 .vf-reference-cell button {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+/* В строке с другими контролами поле переносится целиком на следующую строку. */
+.row > .vf-reference-column {
+    flex: 1 1 calc(var(--vf-ref-m) + var(--tblr-gutter-x, 1rem));
+    min-width: 0;
 }

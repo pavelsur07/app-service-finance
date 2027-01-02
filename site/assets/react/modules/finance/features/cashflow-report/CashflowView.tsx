@@ -62,7 +62,15 @@ export function ReportFilters({ query, projects, centers, rubSwitch, resetUrl, h
                         const caption = label + ' · ' + (ids?.length ?? 'Все');
 
                         return (
-                            <ReferencePill key={key} label={caption} items={items} disabled={!items.length} selectedIds={ids??items.map(i=>i.id)} selectAll onApply={values=>window.location.assign(href({[key]:picked(values,items.length)}))}/>
+                            <ReferencePill
+                                key={key}
+                                label={caption}
+                                items={items}
+                                disabled={!items.length}
+                                selectedIds={ids ?? items.map((i) => i.id)}
+                                selectAll
+                                onApply={(values) => window.location.assign(href({ [key]: picked(values, items.length) }))}
+                            />
                         );
                     })}
                     {resetUrl && <a className="btn btn-link" href={resetUrl}>Сбросить фильтры</a>}

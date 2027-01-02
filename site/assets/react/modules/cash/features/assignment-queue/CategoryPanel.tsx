@@ -32,7 +32,11 @@ export function CategoryPanel({ tree, suggested, recent, flow, disabled, onChoos
             <legend className="visually-hidden">Статья для выбранных операций</legend>
             {quick('Подходящие', suggested)}
             {quick('Недавние', recent)}
-            <ReferencePanel tree items={treeItems(tree,false,flowOk)} onSelect={(picked) => picked && onChoose(picked.id)} />
+            <ReferencePanel
+                tree
+                items={treeItems(tree, false, flowOk)}
+                onSelect={(picked) => picked && onChoose(picked.id)}
+            />
             {flow !== null && (
                 <label className={`form-check ${styles.flow}`}>
                     <input type="checkbox" className="form-check-input" checked={allFlows} onChange={(event) => setAllFlows(event.target.checked)} />

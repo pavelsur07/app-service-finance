@@ -191,7 +191,15 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
                                     ))}
                                 </div>
                                 <div>
-                                    {row('responsibilityCenterId', 'auto-rule-center', <ReferenceField buttonProps={attrs('responsibilityCenterId','auto-rule-center')} items={options.responsibility_centers.map(o=>({id:o.value,label:o.label}))} dictionary="centers" value={state.responsibility_center_id} placeholder="Не выбран" allLabel="Не выбран" onChange={responsibility_center_id=>props.onField({responsibility_center_id})}/>)}
+                                    {row('responsibilityCenterId', 'auto-rule-center', <ReferenceField
+                                        buttonProps={attrs('responsibilityCenterId', 'auto-rule-center')}
+                                        items={options.responsibility_centers.map((o) => ({ id: o.value, label: o.label }))}
+                                        dictionary="centers"
+                                        value={state.responsibility_center_id}
+                                        placeholder="Не выбран"
+                                        allLabel="Не выбран"
+                                        onChange={(responsibility_center_id) => props.onField({ responsibility_center_id })}
+                                    />)}
                                 </div>
                             </div>
                             <fieldset className="mb-3">

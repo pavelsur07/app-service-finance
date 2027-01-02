@@ -8,13 +8,13 @@ const KEYS = ['Escape', 'ArrowDown', 'ArrowUp'];
  * `.dropdown-menu` слушателем document в фазе захвата — раньше React — и падает, не найдя
  * кнопки `data-bs-toggle`. Поэтому слушаем window в фазе захвата и дальше событие не пускаем.
  */
-export function useMenuKeys(open: boolean, rootRef: RefObject<HTMLElement>, onKey: (event: KeyboardEvent) => void): void {
+export function useMenuKeys(open: boolean, rootRef: RefObject<HTMLElement>, onKey: (event: KeyboardEvent) => void, portalRef?: RefObject<HTMLElement>): void {
     useEffect(() => {
         if (!open) {
             return undefined;
         }
         const listener = (event: KeyboardEvent): void => {
-            if (!KEYS.includes(event.key) || !(rootRef.current?.contains(event.target as Node) ?? false)) {
+            if (!KEYS.includes(event.key) || (!rootRef.current?.contains(event.target as Node) && !portalRef?.current?.contains(event.target as Node))) {
                 return;
             }
             // Поле-combobox (дерево статей) само ведёт курсор стрелками; Bootstrap стрелки из полей
@@ -28,5 +28,5 @@ export function useMenuKeys(open: boolean, rootRef: RefObject<HTMLElement>, onKe
         window.addEventListener('keydown', listener, true);
 
         return () => window.removeEventListener('keydown', listener, true);
-    }, [open, rootRef, onKey]);
+    }, [open, rootRef, onKey, portalRef]);
 }

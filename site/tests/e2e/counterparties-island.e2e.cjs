@@ -146,7 +146,7 @@ const RAW = `ООО "${NOTE}"`;
     await open(LIST, own);
     await p.click(`${own} .vf-actions button`);
     await shot('cp4-menu.png');
-    await press('В архив', `${own} .dropdown-menu.show`);
+    await press('В архив', `.dropdown-menu.show`);
     await p.waitForSelector('.modal.show');
     await shot('cp5-confirm.png');
     await press('В архив', '.modal.show');
@@ -164,7 +164,7 @@ const RAW = `ООО "${NOTE}"`;
     for (const [item, button, result] of [['Вернуть из архива', 'Вернуть', 'возвращён из архива'], ['В архив', 'В архив', 'отправлен в архив']]) {
       await until((row, label) => document.querySelector(row)?.textContent.includes(label) && document.querySelector('.modal.show') === null && document.querySelector('[inert]') === null, own, item === 'В архив' ? 'Активен' : 'В архиве');
       await p.click(`${own} .vf-actions button`);
-      await press(item, `${own} .dropdown-menu.show`);
+      await press(item, `.dropdown-menu.show`);
       await p.waitForSelector('.modal.show');
       await press(button, '.modal.show');
       await notice(result);

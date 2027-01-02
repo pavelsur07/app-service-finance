@@ -76,7 +76,12 @@ export function MerchantAliasesView(props: MerchantAliasesViewProps): JSX.Elemen
                                         <div className="form-label required">Контрагент</div>
                                         {/* Поиск контрагента — как пилюля «Контрагент» в «Операциях ДДС». TODO(ds): поле-пикер формы вместо пилюли фильтра. */}
                                         <div>
-                                            <DirectoryReference value={props.counterparty?.id??''} valueLabel={props.counterparty?.label} placeholder="Выберите контрагента" onParty={props.onCounterparty}/>
+                                            <DirectoryReference
+                                                value={props.counterparty?.id ?? ''}
+                                                valueLabel={props.counterparty?.label}
+                                                placeholder="Выберите контрагента"
+                                                onParty={props.onCounterparty}
+                                            />
                                         </div>
                                     </div>
                                 </div>

@@ -99,6 +99,14 @@ function CheckList({ title, icon, empty, items, selected, onChange }: CheckListP
     const label = title + ' · ' + (selected === null ? 'Все' : selected.length);
 
     return (
-        <ReferencePill label={items.length?label:empty} disabled={!items.length} icon={icon} items={items} selectedIds={selected??items.map(i=>i.id)} selectAll onApply={ids=>onChange(ids.length===items.length?null:ids)}/>
+        <ReferencePill
+            label={items.length ? label : empty}
+            disabled={!items.length}
+            icon={icon}
+            items={items}
+            selectedIds={selected ?? items.map((i) => i.id)}
+            selectAll
+            onApply={(ids) => onChange(ids.length === items.length ? null : ids)}
+        />
     );
 }

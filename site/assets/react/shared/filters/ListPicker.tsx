@@ -20,6 +20,7 @@ export interface PickerSearch {
     /** Поиск на сервере; без него — по названию в `items`. */
     load?: (query: string, signal: AbortSignal) => Promise<PickerItem[]>;
     minQuery?: number;
+    limit?: number;
     /** Подсказка до ввода (серверный поиск). */
     hint?: string;
 }

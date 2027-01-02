@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { indexItems, rowsFor, toggleSelection } from './model';
+import { compactSelection, indexItems, rowsFor, toggleSelection } from './model';
 
 const data = indexItems([
     { id: 'g', name: 'Счёт' },
@@ -13,4 +13,12 @@ it('ищет по пути и коду в закрытой ветке', () => {
 it('сворачивает полную группу и раскрывает частичный выбор', () => {
     expect(toggleSelection(data, ['a'], 'b')).toEqual(['g']);
     expect(toggleSelection(data, ['g'], 'a')).toEqual(['b']);
+});
+
+it('не возвращает одновременно группу и её потомков при выборе всех', () => {
+    expect(compactSelection(data, new Set(['g', 'a', 'b']))).toEqual(['g']);
+});
+it('не даёт выбрать отключённое значение, не теряя исходную подпись', () => {
+    const archived = indexItems([{ id: 'old', label: 'Старый', archived: true }]);
+    expect(archived.map.get('old')).toMatchObject({ name: 'Старый', selectable: false });
 });

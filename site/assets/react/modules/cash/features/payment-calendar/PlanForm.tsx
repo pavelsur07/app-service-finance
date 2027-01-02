@@ -98,7 +98,12 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <div className="mb-3">
                     <span className="form-label">Контрагент</span>
-                    <DirectoryReference value={party.id} valueLabel={party.label} placeholder="Без контрагента" onParty={item=>setParty(item??{id:'',label:''})}/>
+                    <DirectoryReference
+                        value={party.id}
+                        valueLabel={party.label}
+                        placeholder="Без контрагента"
+                        onParty={(item) => setParty(item ?? { id: '', label: '' })}
+                    />
                 </div>
                 <div className="vf-cal-pair mb-3">
                     <label className="form-label">
@@ -140,11 +145,37 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <div className="mb-3">
                     <span className="form-label">Статья</span>
-                    <ReferenceField tree dictionary="dds" items={treeItems(treeFromFlat(props.categories),false,x=>x.flow==='both'||x.flow===(type==='INFLOW'?'in':'out'))} value={category} placeholder="Выберите статью" onChange={setCategory}/>
+                    <ReferenceField
+                        tree
+                        dictionary="dds"
+                        items={treeItems(
+                            treeFromFlat(props.categories),
+                            false,
+                            (x) => x.flow === 'both' || x.flow === (type === 'INFLOW' ? 'in' : 'out'),
+                        )}
+                        value={category}
+                        placeholder="Выберите статью"
+                        onChange={setCategory}
+                    />
                 </div>
                 <label className="form-label mb-3">
                     Счёт
-                    <ReferenceField dictionary="accounts" items={Object.entries(data.accounts).map(([id,name])=>({id,name,hint:data.accountCurrencies[id]}))} value={account} onChange={id=>{setAccount(id); setFreeCurrency(fiat.includes(currency)?currency:'RUB');confirm(false);}} placeholder="Любой счёт" allLabel="Любой счёт"/>
+                    <ReferenceField
+                        dictionary="accounts"
+                        items={Object.entries(data.accounts).map(([id, name]) => ({
+                            id,
+                            name,
+                            hint: data.accountCurrencies[id],
+                        }))}
+                        value={account}
+                        onChange={(id) => {
+                            setAccount(id);
+                            setFreeCurrency(fiat.includes(currency) ? currency : 'RUB');
+                            confirm(false);
+                        }}
+                        placeholder="Любой счёт"
+                        allLabel="Любой счёт"
+                    />
                 </label>
                 {!account && (
                     <label className="form-label mb-3">

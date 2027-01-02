@@ -60,14 +60,17 @@ function Trigger({
     const title =
         label ??
         current?.name ??
-        (selectedId || (selectedIds?.length ? 'Выбрано: ' + selectedIds.length : (placeholder ?? 'Выберите значение')));
-    const reason = current?.disabledReason ?? (current?.archived ? 'В архиве' : selectedId && !current ? 'Недоступно' : '');
+        (selectedId ? 'Недоступное значение' : selectedIds?.length ? 'Выбрано: ' + selectedIds.length : (placeholder ?? 'Выберите значение'));
+    const reason =
+        current?.disabledReason ??
+        (current?.archived ? 'В архиве' : '');
     return (
         <div className={'vf-reference-' + variant} data-size={size}>
             {name && <input type="hidden" name={name} value={selectedId ?? ''} />}
             <button
                 {...buttonProps}
                 type="button"
+                value={selectedId}
                 disabled={disabled}
                 ref={button}
                 className={

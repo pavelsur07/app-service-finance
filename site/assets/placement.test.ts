@@ -47,3 +47,8 @@ it('перекрывает поле при нехватке пяти строк 
     expect(placePopover({ anchor: anchor(180, 90, 500), height: 440, width: 400, fixedWidth: true, minHeight: 280, viewport: { ...viewport, height: 400 } }))
         .toMatchObject({ top: 8, maxHeight: 384, width: 400 });
 });
+
+it('оставляет обычному меню место для результата запроса над кнопкой', () => {
+    const p = placePopover({ anchor: anchor(640, 200), height: 60, width: 300, viewport, grow: true });
+    expect(p).toMatchObject({ up: true, bottom: 64, maxHeight: 628 });
+});

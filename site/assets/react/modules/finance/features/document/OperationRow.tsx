@@ -87,10 +87,35 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
             <div className="vf-docform-op__type">
                 <span className="vf-docform-flow" data-flow={nature ?? ''}>{nature === null ? '—' : NATURES[nature]}{refund && ', возврат'}</span>
             </div>
-            {cell('categoryId', <CategoryReference cell categories={categories} value={row.categoryId} placeholder="Выберите категорию" direction={null} dialogLabel="Выбор категории ОПиУ" clearLabel="Без категории" onChange={(id) => onPatch({ categoryId: id })} buttonProps={attrs('categoryId')} />, path !== '' && <div className="dds-field__path dds-field__path--below"><span>{path}</span></div>)}
-            {cell('projectDirectionId', <DirectoryReference cell projects={projects} value={row.projectId} placeholder="—" onChange={(id) => onPatch({ projectId: id })} buttonProps={attrs('projectDirectionId')} />, mark('projectId', 'projectDirectionId'))}
+            {cell('categoryId', <CategoryReference
+                cell
+                categories={categories}
+                value={row.categoryId}
+                placeholder="Выберите категорию"
+                direction={null}
+                dialogLabel="Выбор категории ОПиУ"
+                clearLabel="Без категории"
+                onChange={(id) => onPatch({ categoryId: id })}
+                buttonProps={attrs('categoryId')}
+            />, path !== '' && <div className="dds-field__path dds-field__path--below"><span>{path}</span></div>)}
+            {cell('projectDirectionId', <DirectoryReference
+                cell
+                projects={projects}
+                value={row.projectId}
+                placeholder="—"
+                onChange={(id) => onPatch({ projectId: id })}
+                buttonProps={attrs('projectDirectionId')}
+            />, mark('projectId', 'projectDirectionId'))}
             {cell('responsibilityCenterId', (
-                <ReferenceCell dictionary="centers" items={centers} buttonProps={attrs('responsibilityCenterId')} value={row.centerId} placeholder="Не указан" allLabel="Не указан" onChange={centerId=>onPatch({centerId})}/>
+                <ReferenceCell
+                    dictionary="centers"
+                    items={centers}
+                    buttonProps={attrs('responsibilityCenterId')}
+                    value={row.centerId}
+                    placeholder="Не указан"
+                    allLabel="Не указан"
+                    onChange={(centerId) => onPatch({ centerId })}
+                />
             ), <>{row.centerId === '' && <div className="dds-field__note">Без ЦФО операция не попадёт в разрез по ЦФО</div>}{mark('centerId', 'responsibilityCenterId')}</>)}
             {cell('amount', (
                 <input

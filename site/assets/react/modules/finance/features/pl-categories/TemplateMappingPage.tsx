@@ -100,7 +100,14 @@ function MappingForm({ mapping, canWrite, saving, onSave }: { mapping: TemplateM
                                             {row.candidates.length === 0
                                                 ? <span className="text-secondary">нет статей этого типа без кода — шаблон её добавит</span>
                                                 : (
-                                                    <ReferenceCell items={row.candidates.map(item=>byPath(item.id,item.path))} buttonProps={{'aria-label':`Ваша статья для ${row.path}`}} value={valueOf(row)} placeholder="Не сопоставлять, шаблон добавит" allLabel="Не сопоставлять, шаблон добавит" onChange={id=>setPicked(current=>({...current,[row.code]:id}))}/>
+                                                    <ReferenceCell
+                                                        items={row.candidates.map((item) => byPath(item.id, item.path))}
+                                                        buttonProps={{ 'aria-label': `Ваша статья для ${row.path}` }}
+                                                        value={valueOf(row)}
+                                                        placeholder="Не сопоставлять, шаблон добавит"
+                                                        allLabel="Не сопоставлять, шаблон добавит"
+                                                        onChange={(id) => setPicked((current) => ({ ...current, [row.code]: id }))}
+                                                    />
                                                 )}
                                         </td>
                                     </tr>

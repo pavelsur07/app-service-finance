@@ -132,7 +132,7 @@ function ConditionRow({ form, version, condition: c, number, counterpartyLabels,
                     </select>
                 ), 'col-12 col-md-2')}
                 {/* Ровно один набор значения; без оператора «Значение» растягивается само. */}
-                <div className="col-12 col-md">
+                <div className={kind.control === 'money_account' || kind.control === 'counterparty' ? 'vf-reference-column' : 'col-12 col-md'}>
                     <div className="d-flex gap-2">
                         {kind.control === 'counterparty' && cell('counterparty', (
                             <DirectoryReference
@@ -144,7 +144,15 @@ function ConditionRow({ form, version, condition: c, number, counterpartyLabels,
                             />
                         ), 'flex-fill')}
                         {kind.control === 'money_account' && cell('moneyAccount', (
-                            <ReferenceField buttonProps={attrs('moneyAccount')} dictionary="accounts" items={options.money_accounts.map(o=>({id:o.value,label:o.label}))} value={c.money_account_id} placeholder={labels.moneyAccount?.placeholder??'Выберите счёт'} allLabel="Без счёта" onChange={money_account_id=>onChange(c.key,{money_account_id})}/>
+                            <ReferenceField
+                                buttonProps={attrs('moneyAccount')}
+                                dictionary="accounts"
+                                items={options.money_accounts.map((o) => ({ id: o.value, label: o.label }))}
+                                value={c.money_account_id}
+                                placeholder={labels.moneyAccount?.placeholder ?? 'Выберите счёт'}
+                                allLabel="Без счёта"
+                                onChange={(money_account_id) => onChange(c.key, { money_account_id })}
+                            />
                         ), 'flex-fill')}
                         {kind.control === 'phrases' && cell('value', (
                             <textarea {...control('value')} rows={3} placeholder={kind.placeholder} maxLength={255} value={c.value} onChange={(e) => onChange(c.key, { value: e.target.value })} />

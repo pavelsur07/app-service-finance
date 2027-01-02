@@ -5,7 +5,7 @@ import type { TreeNode } from '@/dds_tree_rows.js';
 import { Modal } from '@/react/shared/ui/Modal';
 import { eligible } from './assignment';
 import type { Assignment, Target, TransactionRow, TransactionsPageProps, Value } from './transactions.types';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
+import { counterpartySearch } from '@/react/shared/lib/searchCounterparties';
 
 interface CategoryButtonProps {
     row?: TransactionRow;
@@ -19,7 +19,16 @@ export function CategoryButton({ row, tree, busy, onChoose }: CategoryButtonProp
     const label = row ? 'Не распределено' : 'Назначить статью';
 
     return (
-        <ReferenceCell label={label} buttonProps={{'aria-label':row?`Назначить статью: ${label}`:label}} disabled={busy} tree items={treeItems(tree,false,leaf=>!row||leaf.flow==='both'||leaf.flow===direction)} dictionary="dds" value={row?.category_id??''} onChange={onChoose}/>
+        <ReferenceCell
+            label={label}
+            buttonProps={{ 'aria-label': row ? `Назначить статью: ${label}` : label }}
+            disabled={busy}
+            tree
+            items={treeItems(tree, false, (leaf) => !row || leaf.flow === 'both' || leaf.flow === direction)}
+            dictionary="dds"
+            value={row?.category_id ?? ''}
+            onChange={onChoose}
+        />
     );
 }
 
@@ -47,13 +56,31 @@ export function AssignmentControls(props: SelectionProps): JSX.Element {
                 : <button type="button" className="btn btn-link vf-ops-all" disabled={busy} onClick={props.selectFound}>Выбрать все найденные ({foundCount})</button>)}
             {targets.length > rows.length && <span>При назначении пропускаются разбитые операции ({targets.length - rows.length})</span>}
             <CategoryButton tree={props.tree} busy={busy || eligible(targets).length === 0} onChoose={(id) => props.chooseCategory(id)} />
-            <ReferenceCell label="Контрагент" disabled={disabled} items={props.counterparties}
-search={{placeholder:'Название или ИНН',ariaLabel:'Найти контрагента',emptyText:'Контрагент не найден',load:searchCounterparties}}
-onSelect={item=>{if(item)props.assign('counterparty',item.id,item.label,rows);}}/>
-            <ReferenceCell label="Проект" disabled={disabled} items={projects} onChange={id=>{
-const pair=projectPairs.find(p=>p.project_id+'/'+p.center_id===id);
-if(pair)props.assign('project',{project_id:pair.project_id,center_id:pair.center_id},pair.label,rows);
-}}/>
+            <ReferenceCell
+                label="Контрагент"
+                disabled={disabled}
+                items={props.counterparties}
+                dictionary="counterparties"
+                search={counterpartySearch}
+                onSelect={(item) => {
+                    if (item) props.assign('counterparty', item.id, item.label, rows);
+                }}
+            />
+            <ReferenceCell
+                label="Проект"
+                disabled={disabled}
+                items={projects}
+                onChange={(id) => {
+                    const pair = projectPairs.find((p) => p.project_id + '/' + p.center_id === id);
+                    if (pair)
+                        props.assign(
+                            'project',
+                            { project_id: pair.project_id, center_id: pair.center_id },
+                            pair.label,
+                            rows,
+                        );
+                }}
+            />
         </>
     );
 }

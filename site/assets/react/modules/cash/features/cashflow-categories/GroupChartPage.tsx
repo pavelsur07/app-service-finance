@@ -111,7 +111,14 @@ function BindForm({ item, codes, busy, onBind }: { item: { path: string }; codes
 
     return (
         <form className="d-flex gap-2" onSubmit={(event) => { event.preventDefault(); if (code !== '') onBind(code); }}>
-            <ReferenceCell items={codes.map(f=>byPath(f.code,f.path))} disabled={busy} buttonProps={{'aria-label':`Статья эталона для «${item.path}»`}} placeholder="Выберите статью эталона" value={code} onChange={setCode}/>
+            <ReferenceCell
+                items={codes.map((f) => ({ ...byPath(f.code, f.path), code: f.code }))}
+                disabled={busy}
+                buttonProps={{ 'aria-label': `Статья эталона для «${item.path}»` }}
+                placeholder="Выберите статью эталона"
+                value={code}
+                onChange={setCode}
+            />
             <button type="submit" className="btn" disabled={busy || code === ''}>Привязать</button>
         </form>
     );

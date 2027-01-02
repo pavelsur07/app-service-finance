@@ -68,6 +68,10 @@ export function toggleSelection(data: Index, selected: readonly string[], id: st
         if (remove) next.delete(key);
         else next.add(key);
     }
+    return compactSelection(data, next);
+}
+
+export function compactSelection(data: Index, next: ReadonlySet<string>): string[] {
     const result = new Set(next);
     for (const item of data.all) {
         if (!item.selectable || !data.groups.has(item.id)) continue;

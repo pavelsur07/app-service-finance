@@ -103,7 +103,14 @@ export function FillRow({ item, accounts, from, weekend, edit }: Props): JSX.Ele
                         </label>
                         <label>
                             Счёт
-                            <ReferenceCell items={accounts.filter(a=>a.currency===currency)} dictionary="accounts" placeholder="Без счёта" allLabel="Без счёта" value={item.account??''} onChange={id=>edit({account:id||null})}/>
+                            <ReferenceCell
+                                items={accounts.filter((a) => a.currency === currency)}
+                                dictionary="accounts"
+                                placeholder="Без счёта"
+                                allLabel="Без счёта"
+                                value={item.account ?? ''}
+                                onChange={(id) => edit({ account: id || null })}
+                            />
                         </label>
                     </div>
                     {weekend && date !== item.date && <small>Перенос на {label(date, true)}</small>}

@@ -71,9 +71,11 @@ let page = null;
   const has = async (...parts) => { const text = await body(); return parts.filter((s) => !text.includes(s)).join(' | ') || true; };
   const waitText = (s) => p.waitForFunction((x) => document.body.textContent.replace(/\u00a0/g, ' ').includes(x), {}, s);
   const file = (name, text) => { const f = path.join(os.tmpdir(), name); fs.writeFileSync(f, text); return f; };
+  const { options, chooseAccount } = require('./reference-picker.cjs');
+  const accountField = '.vf-reference-field > button';
   const upload = async (url, f, account) => {
     await open(url, 'input[type=file]');
-    if (account) await p.select('select', account);
+    if (account) await chooseAccount(p, accountField, account);
     await (await p.$('input[type=file]')).uploadFile(f);
     await press('Далее');
   };
@@ -89,7 +91,10 @@ let page = null;
 
   // Файл → колонки.
   await open('/cash/import/file', 'input[type=file]');
-  const account = await p.$$eval('select option', (n) => n.map((o) => [o.value, o.textContent]).find(([id, name]) => id && name.includes('Альфа'))?.[0] ?? n[1].value);
+  await p.click(accountField);
+  await p.waitForSelector(options);
+  const account = await p.$$eval(options, (nodes) => (nodes.find((o) => o.textContent.includes('Альфа')) ?? nodes[0]).value);
+  await p.keyboard.press('Escape');
   await t('file: template link', async () => same(await p.$$eval('a[download]', (n) => n.map((a) => a.getAttribute('href')).join()), '/cash/import/file/template'));
   await shot('i01-file-1440.png');
   if (PART !== 'rest') {
@@ -159,7 +164,7 @@ let page = null;
   const other = await browser.newPage();
   await other.goto('http://localhost/cash/import/file', { waitUntil: 'networkidle0' });
   await other.waitForSelector('input[type=file]');
-  await other.select('select', account);
+  await chooseAccount(other, accountField, account);
   await (await other.$('input[type=file]')).uploadFile(file('e2e-3.csv', `${HEAD}\n${day(3)};7;${NOTE} чужой;9\n`));
   await Promise.all([other.waitForNavigation({ waitUntil: 'networkidle0' }), other.$eval('form.card button[type=submit]', (n) => n.click())]);
   await other.close();

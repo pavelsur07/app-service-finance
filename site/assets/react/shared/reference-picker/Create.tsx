@@ -70,6 +70,7 @@ export function Create({ project, token, items, back, pick }: Props): JSX.Elemen
     if (choosing)
         return (
             <ReferencePanel
+                close={() => choose(false)}
                 items={items.map((i) => ({ ...i, disabled: false, selectable: true }))}
                 tree
                 selectedId={parent?.id}

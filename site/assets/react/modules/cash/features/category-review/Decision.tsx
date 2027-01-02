@@ -44,7 +44,17 @@ export function Decision({ category, notes, count, splitsHref, suggestions, tree
                             </button>
                         )}
                         {splitsHref !== undefined ? <a className="btn btn-sm" href={splitsHref}>Изменить разбивку</a> : (
-                            <ReferenceCell tree dictionary="dds" items={treeItems(tree,false)} value={picked??''} label={picked===null?pickLabel:nameOf(tree,picked)} onChange={id=>{if(many)setPicked(id);else onDecide(id);}}/>
+                            <ReferenceCell
+                                tree
+                                dictionary="dds"
+                                items={treeItems(tree, false)}
+                                value={picked ?? ''}
+                                label={picked === null ? pickLabel : nameOf(tree, picked)}
+                                onChange={(id) => {
+                                    if (many) setPicked(id);
+                                    else onDecide(id);
+                                }}
+                            />
                         )}
                         {picked !== null && <button type="button" className="btn btn-sm btn-primary" onClick={() => onDecide(picked)}>Заменить у {count}</button>}
                     </div>

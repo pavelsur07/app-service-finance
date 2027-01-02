@@ -54,7 +54,7 @@ interface CashPageProps {
 function CashPage({ notice, onSaved }: CashPageProps) {
     const url = '/api' + location.pathname + location.search;
     const { data, loading, error, denied, notFound, reload } = useResource<Cash>(url);
-    const [refs,setRefs]=useState<Record<string,string>>({});
+    const [refs, setRefs] = useState<Record<string, string>>({});
     const [direction, choose] = useState('');
     const [failure, fail] = useState<SaveFailure | null>(null);
     const [busy, lock] = useState(false);
@@ -65,7 +65,7 @@ function CashPage({ notice, onSaved }: CashPageProps) {
     const flow = form?.direction.find((c) => c.value === direction)?.flow ?? form?.direction[0]?.flow;
     async function submit(input: FormData) {
         if (!form || pending.current) return;
-        if(!refs.moneyAccount)return;
+        if (!refs.moneyAccount) return;
         pending.current = true;
         lock(true);
         fail(null);
@@ -99,10 +99,7 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                 </p>
             )}
             {error !== null && !loading && (
-                <div
-                    className="alert alert-danger mt-3 d-flex align-items-center justify-content-between gap-2"
-                    role="alert"
-                >
+                <div className="alert alert-danger mt-3 d-flex align-items-center justify-content-between gap-2" role="alert">
                     <span>{closed ? ACCESS_CLOSED : error}</span>
                     {!closed && (
                         <button type="button" className="btn btn-sm" onClick={reload}>
@@ -130,7 +127,7 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                 }}
                             >
                                 <fieldset disabled={busy} className="vf-reference-grid mt-2">
-                                    <label >
+                                    <label>
                                         Дата
                                         <input
                                             type="date"
@@ -141,13 +138,44 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                         />
                                     </label>
                                     {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-                                        <label key={k} >
+                                        <label key={k}>
                                             {fields[k]}
-                                             {k==='direction'?<select name={k} className="form-select" required onChange={e=>{choose(e.target.value);setRefs({...refs,cashflowCategory:''});}}>{form.direction.map(c=><option key={c.value} value={c.value} disabled={c.disabled}>{c.label}</option>)}</select>:
-<ReferenceField name={k} items={form[k].filter(c=>k!=='cashflowCategory'||c.flow==='both'||c.flow===flow).map(c=>({id:c.value,label:c.label,disabled:c.disabled,hint:c.currency}))} value={refs[k]??''} placeholder="Не выбрано" allLabel="Не выбрано" onChange={id=>setRefs({...refs,[k]:id})}/>}
+                                            {k === 'direction' ? (
+                                                <select
+                                                    name={k}
+                                                    className="form-select"
+                                                    required
+                                                    onChange={(e) => {
+                                                        choose(e.target.value);
+                                                        setRefs({ ...refs, cashflowCategory: '' });
+                                                    }}
+                                                >
+                                                    {form.direction.map((c) => (
+                                                        <option key={c.value} value={c.value} disabled={c.disabled}>
+                                                            {c.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            ) : (
+                                                <ReferenceField
+                                                    name={k}
+                                                    items={form[k]
+                                                        .filter((c) => k !== 'cashflowCategory' || c.flow === 'both' || c.flow === flow)
+                                                        .map((c) => ({
+                                                            id: c.value,
+                                                            label: c.label,
+                                                            disabled: c.disabled,
+                                                            hint: c.currency,
+                                                        }))}
+                                                    value={refs[k] ?? ''}
+                                                    placeholder="Не выбрано"
+                                                    allLabel="Не выбрано"
+                                                    onChange={(id) => setRefs({ ...refs, [k]: id })}
+                                                />
+                                            )}
                                         </label>
                                     ))}
-                                    <label >
+                                    <label>
                                         Сумма
                                         <input
                                             className="form-control"
@@ -158,12 +186,14 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                             name="amount"
                                         />
                                     </label>
-                                    <label >
+                                    <label>
                                         Описание
                                         <input className="form-control" name="description" />
                                     </label>
                                     <div>
-                                        <button className="btn btn-primary" disabled={!refs.moneyAccount}>Сохранить</button>
+                                        <button className="btn btn-primary" disabled={!refs.moneyAccount}>
+                                            Сохранить
+                                        </button>
                                     </div>
                                 </fieldset>
                             </form>

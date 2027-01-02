@@ -222,7 +222,14 @@ function CompanyCard({ options, selected }: { options: ImportOptions; selected: 
                         <form method="get" action={ROUTES.import} className="vf-reference-grid align-items-end">
                             <div>
                                 <label className="form-label" htmlFor={id}>Компания-источник</label>
-                                <ReferenceField items={options.sources} name="sourceCompanyId" buttonProps={{id}} value={company} placeholder="Выберите компанию" onChange={setCompany}/>
+                                <ReferenceField
+                                    items={options.sources}
+                                    name="sourceCompanyId"
+                                    buttonProps={{ id }}
+                                    value={company}
+                                    placeholder="Выберите компанию"
+                                    onChange={setCompany}
+                                />
                             </div>
                             <div className="col-auto"><button type="submit" disabled={!options.sources.some(c=>c.id===company)} className="btn btn-primary">Показать предпросмотр</button></div>
                         </form>

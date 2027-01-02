@@ -59,7 +59,18 @@ export function ExceptionDialog({ rule, taken, accounts, onSave, onReload, onClo
         >
             <div className="mb-3">
                 <label className="form-label" htmlFor="cash-exception-party">Контрагент<Required /></label>
-                <DirectoryReference allowCreate={false} value={party?.id ?? ''} valueLabel={party?.label} placeholder="Выберите контрагента" onParty={setParty} buttonProps={{ id: 'cash-exception-party', 'aria-invalid': exists, 'aria-describedby': exists ? 'cash-exception-exists' : undefined }} />
+                <DirectoryReference
+                    allowCreate={false}
+                    value={party?.id ?? ''}
+                    valueLabel={party?.label}
+                    placeholder="Выберите контрагента"
+                    onParty={setParty}
+                    buttonProps={{
+                        id: 'cash-exception-party',
+                        'aria-invalid': exists,
+                        'aria-describedby': exists ? 'cash-exception-exists' : undefined,
+                    }}
+                />
                 {exists && <FieldError id="cash-exception-exists" role="alert">Исключение для этого контрагента уже есть: измените его в таблице.</FieldError>}
             </div>
             <div className="form-label">Счёт баланса<Required /></div>

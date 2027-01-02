@@ -124,7 +124,21 @@ function FilterBar(props: AutoRulesListViewProps): JSX.Element {
                     )}
                 </FilterPill>
 
-                <ReferencePill tree label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'} dialogLabel="Фильтр по статье ДДС" items={treeItems(categoryTree,true)} value={params.category??''} allLabel="Все статьи" onChange={id=>onFilters({category:id,includeChildren:props.categories.some(c=>c.parentId===id)?'1':''})}/>
+                <ReferencePill
+                    tree
+                    dictionary="dds"
+                    label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'}
+                    dialogLabel="Фильтр по статье ДДС"
+                    items={treeItems(categoryTree, true)}
+                    value={params.category ?? ''}
+                    allLabel="Все статьи"
+                    onChange={(id) =>
+                        onFilters({
+                            category: id,
+                            includeChildren: props.categories.some((c) => c.parentId === id) ? '1' : '',
+                        })
+                    }
+                />
 
                 <FilterPill label={action ? `Действие: ${clip(action.label)}` : 'Действие'} active={action !== undefined} dialogLabel="Фильтр по действию">
                     {(close) => (

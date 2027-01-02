@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { formatAmount, isDirty, newState, parseAmount, saveFailure, summaryLines, toRequest, validate } from './operationForm';
+import type { Card } from './operation.api';
+import { cardState, formatAmount, isDirty, newState, parseAmount, saveFailure, summaryLines, toRequest, validate } from './operationForm';
 
 const options = { default_date: '2026-12-29', accounts: [{ id: 'a1', name: 'Счёт', currency: 'RUB', is_default: true }], categories: [], projects: [], responsibility_centers: [] };
 const state = { ...newState(options), amount: '1250,50' };
@@ -67,4 +68,16 @@ it('не выбирает первый счёт без единственног�
     expect(newState({...options,accounts:[other]}).money_account_id).toBe('');
     expect(newState({...options,accounts:[other,...options.accounts]}).money_account_id).toBe('a1');
     expect(newState({...options,accounts:[{...other,is_default:true},...options.accounts]}).money_account_id).toBe('');
+});
+
+it('правка без выбора сохраняет все ссылки вне текущей выдачи', () => {
+    const card = {
+        occurred_at: '2026-01-01', direction: 'OUTFLOW', amount: '100.00', account: { id: 'closed' },
+        category: { id: 'disabled' }, project: { id: 'parent' }, responsibility_center: { id: 'archived' },
+        counterparty: { id: 'old-party' },
+    } as unknown as Card;
+    expect(toRequest(cardState(card), null)).toMatchObject({
+        money_account_id: 'closed', cashflow_category_id: 'disabled', project_direction_id: 'parent',
+        responsibility_center_id: 'archived', counterparty_id: 'old-party',
+    });
 });

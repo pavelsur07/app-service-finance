@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useId } from 'react';
 import type { CSSProperties, ReactNode, KeyboardEvent } from 'react';
 import type { PickerItem, PickerSearch } from '../filters/ListPicker';
-import { indexItems, leaves, recentIds, rowsFor, toggleSelection } from './model';
+import { compactSelection, indexItems, leaves, recentIds, rowsFor, toggleSelection } from './model';
 import type { ReferenceItem, Node } from './model';
 import './reference.css';
 
@@ -38,6 +38,7 @@ export function ReferencePanel({
     create,
 }: PanelProps): JSX.Element {
     const uid = useId();
+    const [limit, setLimit] = useState(50);
     const [query, setQuery] = useState('');
     const [adding, setAdding] = useState(false);
     const [retry, setRetry] = useState(0);
@@ -89,7 +90,7 @@ export function ReferencePanel({
     const searchable = !!load || tree || data.groups.size > 0 || items.length >= 8;
     const rows = useMemo(() => {
         const result = rowsFor(data, expanded, load ? '' : q);
-        const prefix: typeof result = (!q && items.length >= 8 ? recent : []).flatMap((id) => {
+        const prefix: typeof result = (!q && items.length >= 8 && !onApply ? recent : []).flatMap((id) => {
             const item = data.map.get(id);
             return item?.selectable
                 ? [
@@ -116,10 +117,11 @@ export function ReferencePanel({
                 last: false,
             });
         return [...prefix, ...result];
-    }, [data, expanded, q, load, recent, items.length, allLabel]);
+    }, [data, expanded, q, load, recent, items.length, allLabel, onApply]);
     const checked = new Set(draft.flatMap((id) => leaves(data, id)));
     const selected = rows.findIndex((r) => r.item.id === selectedId || initial.has(r.item.id));
     const active = Math.min(cursor ?? (q ? 0 : Math.max(0, selected)), rows.length - 1);
+    const rendered = Math.max(limit, active + 1);
     const toggle = (id: string): void =>
         setExpanded((prev) => {
             const next = new Set(prev);
@@ -135,10 +137,11 @@ export function ReferencePanel({
             setDraft(toggleSelection(data, draft, item.id));
             return;
         }
-        if (dictionary && item.id && items.length >= 8) recentIds(dictionary, item.id);
+        if (dictionary && item.id && (load || items.length >= 8)) recentIds(dictionary, item.id);
         onSelect?.(item.id ? { id: item.id, label: item.label, hint: item.hint ?? undefined } : null);
     };
     const reset = (value: string): void => {
+        setLimit(50);
         setQuery(value);
         setCursor(null);
     };
@@ -150,14 +153,20 @@ export function ReferencePanel({
         const row = root.current?.querySelector<HTMLElement>('[data-active=true]');
         const list = root.current?.querySelector<HTMLElement>('[data-reference-list]');
         if (!row || !list) return;
-        const r = row.getBoundingClientRect(),
-            l = list.getBoundingClientRect();
-        list.scrollTop += Math.min(0, r.top - l.top) + Math.max(0, r.bottom - l.bottom);
+        const reveal = (): void => {
+            const r = row.getBoundingClientRect(),
+                l = list.getBoundingClientRect();
+            list.scrollTop += Math.min(0, r.top - l.top) + Math.max(0, r.bottom - l.bottom);
+        };
+        reveal();
+        const observer = new ResizeObserver(reveal);
+        observer.observe(list);
+        return () => observer.disconnect();
     }, [active, adding, rows]);
     useEffect(() => {
         if (!close) return;
         const key = (e: globalThis.KeyboardEvent): void => {
-            if (!root.current?.contains(e.target as globalThis.Node)) return;
+            if (!root.current || !(e.target instanceof Element) || e.target.closest('.vf-reference-panel') !== root.current) return;
             if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
@@ -231,6 +240,11 @@ export function ReferencePanel({
             </span>
             <div
                 id={uid}
+                onScroll={(e) => {
+                    const list = e.currentTarget;
+                    if (rendered < rows.length && list.scrollTop + list.clientHeight >= list.scrollHeight - 120)
+                        setLimit(rendered + 50);
+                }}
                 data-reference-list
                 className="vf-reference-list"
                 role={isTree ? 'tree' : 'listbox'}
@@ -250,7 +264,7 @@ export function ReferencePanel({
                 ) : (
                     <>
                         {!rows.length && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
-                        {rows.map(({ item, depth, childCount, open }, i) => {
+                        {rows.slice(0, rendered).map(({ item, depth, childCount, open }, i) => {
                             const ids = onApply ? leaves(data, item.id) : [];
                             const chosen = onApply
                                 ? ids.length > 0 && ids.every((id) => checked.has(id))
@@ -285,6 +299,8 @@ export function ReferencePanel({
                                         )}
                                         <button
                                             id={uid + '-' + i}
+                                            value={item.id}
+                                            data-selectable={item.selectable}
                                             type="button"
                                             tabIndex={-1}
                                             role={isTree ? 'treeitem' : 'option'}
@@ -316,7 +332,10 @@ export function ReferencePanel({
                             );
                         })}
                         {load && !request && <small>{search?.hint ?? 'Введите от двух символов'}</small>}
-                        {request && rows.length >= 50 && <small>Уточните запрос, показаны первые 50</small>}
+                        {rows.length > rendered && <small>Уточните запрос, показаны первые {rendered}</small>}
+                        {request && rows.length === search?.limit && (
+                            <small>Уточните запрос, показаны первые {rows.length}</small>
+                        )}
                     </>
                 )}
             </div>
@@ -333,7 +352,14 @@ export function ReferencePanel({
                         <button
                             type="button"
                             className="btn btn-link"
-                            onClick={() => setDraft(data.all.filter((i) => i.selectable).map((i) => i.id))}
+                            onClick={() =>
+                                setDraft(
+                                    compactSelection(
+                                        data,
+                                        new Set(data.all.filter((i) => i.selectable && !data.groups.has(i.id)).map((i) => i.id)),
+                                    ),
+                                )
+                            }
                         >
                             Выбрать все
                         </button>

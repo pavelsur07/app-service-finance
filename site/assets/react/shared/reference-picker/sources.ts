@@ -16,6 +16,6 @@ export function treeItems(
 }
 
 export function byPath(id: string, text: string): ReferenceItem {
-    const parts = text.split(/\s+[›→/]\s+/);
-    return { id, name: parts.pop(), path: parts.join(' › ') };
+    // Сервер возвращает готовую строку. Разделитель может быть частью самого названия.
+    return { id, name: text };
 }

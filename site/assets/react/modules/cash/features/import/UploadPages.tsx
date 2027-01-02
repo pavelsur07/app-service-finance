@@ -44,7 +44,14 @@ export function FileUploadPage({ csrfToken, canWrite, accounts }: PageProps & { 
         >
             <div className="mb-3">
                 <label className="form-label required" htmlFor={id}>Касса или счёт</label>
-                <ReferenceField buttonProps={{id}} items={accounts} dictionary="accounts" placeholder={accounts.length?'Выберите кассу или счёт':'Нет доступных касс'} value={accountId} onChange={setAccountId}/>
+                <ReferenceField
+                    buttonProps={{ id }}
+                    items={accounts}
+                    dictionary="accounts"
+                    placeholder={accounts.length ? 'Выберите кассу или счёт' : 'Нет доступных касс'}
+                    value={accountId}
+                    onChange={setAccountId}
+                />
             </div>
         </UploadForm>
     );

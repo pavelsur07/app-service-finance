@@ -66,7 +66,15 @@ export function CategoryFields({ isNew, options, state, errors, onField }: Categ
             </div>
             <div>
                 <Field name="parent" label="Родитель" error={errors.parent} hint="Строка-родитель в дереве ОПиУ.">
-                    <ReferenceField tree items={options.parents} buttonProps={control('parent',errors.parent)} value={state.parent} placeholder="Корневая статья" allLabel="Верхний уровень" onChange={parent=>onField({parent})}/>
+                    <ReferenceField
+                        tree
+                        items={options.parents}
+                        buttonProps={control('parent', errors.parent)}
+                        value={state.parent}
+                        placeholder="Корневая статья"
+                        allLabel="Верхний уровень"
+                        onChange={(parent) => onField({ parent })}
+                    />
                 </Field>
             </div>
             {!isNew && <div><Field name="sortOrder" label="Сортировка" error={errors.sortOrder} hint="Меньше — выше в списке.">{text('sortOrder', { inputMode: 'numeric' })}</Field></div>}

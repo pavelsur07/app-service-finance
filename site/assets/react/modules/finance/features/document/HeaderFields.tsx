@@ -47,10 +47,30 @@ export function HeaderFields({ options, centers, state, errors, counterpartyLabe
                         </select>
                     ), true)}
                     {field('number', <input {...attrs('number')} type="text" className={inputClass(errors.number)} maxLength={255} placeholder="Например, 1204-Л" autoComplete="off" value={state.number} onChange={(e) => onChange({ number: e.target.value })} />)}
-                    {field('counterpartyId', <DirectoryReference value={state.counterpartyId} valueLabel={counterpartyLabel} placeholder="Не выбран" onParty={onCounterparty} buttonProps={attrs('counterpartyId')} />)}
-                    {field('projectDirectionId', <DirectoryReference projects={options.projects} value={state.projectId} placeholder="Без проекта" onChange={(id) => onInherited('projectId', id)} buttonProps={attrs('projectDirectionId')} />)}
+                    {field('counterpartyId', <DirectoryReference
+                        value={state.counterpartyId}
+                        valueLabel={counterpartyLabel}
+                        placeholder="Не выбран"
+                        onParty={onCounterparty}
+                        buttonProps={attrs('counterpartyId')}
+                    />)}
+                    {field('projectDirectionId', <DirectoryReference
+                        projects={options.projects}
+                        value={state.projectId}
+                        placeholder="Без проекта"
+                        onChange={(id) => onInherited('projectId', id)}
+                        buttonProps={attrs('projectDirectionId')}
+                    />)}
                     {field('responsibilityCenterId', (
-                        <ReferenceField dictionary="centers" items={centers} buttonProps={attrs('responsibilityCenterId')} value={state.centerId} placeholder="Не указан" allLabel="Не указан" onChange={id=>onInherited('centerId',id)}/>
+                        <ReferenceField
+                            dictionary="centers"
+                            items={centers}
+                            buttonProps={attrs('responsibilityCenterId')}
+                            value={state.centerId}
+                            placeholder="Не указан"
+                            allLabel="Не указан"
+                            onChange={(id) => onInherited('centerId', id)}
+                        />
                     ))}
                     <div className="vf-docform-fields__wide">
                         <p className="vf-docform-inherit">Проект и ЦФО подставляются во все операции документа. В любой операции их можно изменить: такая операция будет отмечена, а изменения шапки её не затронут.</p>

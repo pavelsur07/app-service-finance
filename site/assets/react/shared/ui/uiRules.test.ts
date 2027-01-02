@@ -52,3 +52,9 @@ it('сохраняет запреты any, non-null и прямого fetch в �
 it.each(['<ReferenceField className="w-100" />','<ReferencePill style={{ width: 520 }} />','<div className="vf-reference-window" />'])('отклоняет %s', async (source) => {
     expect(await messages(source)).toEqual([expect.stringContaining('Reference')]);
 });
+
+it('разрешает класс окна только в реализации справочника', async () => {
+    const source = '<div className="vf-reference-window" />';
+    expect(await messages(source, 'assets/react/shared/filters/Example.tsx')).toHaveLength(1);
+    expect(await messages(source, 'assets/react/shared/reference-picker/Example.tsx')).toEqual([]);
+});

@@ -7,7 +7,7 @@ import { treeItems } from './sources';
 import type { ReferenceItem } from './model';
 import type { PickerItem } from '../filters/ListPicker';
 import type { FilterPillProps } from '../filters/FilterPill';
-import { searchCounterparties } from '../lib/searchCounterparties';
+import { counterpartySearch } from '../lib/searchCounterparties';
 
 interface Base {
     value: string;
@@ -97,7 +97,7 @@ export function DirectoryReference({
     );
     const token = projects ? context?.projectToken : context?.partyToken;
     const items: ReferenceItem[] = [
-        ...(projects ?? (props.value ? [{ id: props.value, label: valueLabel ?? props.value, disabled: true }] : [])),
+        ...(projects ?? (props.value ? [{ id: props.value, label: valueLabel ?? 'Недоступное значение', disabled: true }] : [])),
     ];
     for (const entry of extra ?? []) {
         if (entry.parentId) {
@@ -114,16 +114,7 @@ export function DirectoryReference({
             tree={!!projects}
             allLabel={clearable ? props.placeholder : undefined}
             onSelect={onParty}
-            search={
-                projects
-                    ? undefined
-                    : {
-                          placeholder: 'Название или ИНН',
-                          ariaLabel: 'Найти контрагента',
-                          emptyText: 'Контрагент не найден',
-                          load: searchCounterparties,
-                      }
-            }
+            search={projects ? undefined : counterpartySearch}
             create={
                 token && allowCreate
                     ? (back, pick) => (

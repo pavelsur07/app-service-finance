@@ -38,7 +38,15 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
         </div>
     );
     const account = (name: 'sourceAccount' | 'targetAccount'): JSX.Element => field(name, (
-        <ReferenceField items={options.accounts.map(a=>({...a,hint:a.currency}))} dictionary="accounts" buttonProps={attrs(name)} placeholder="Выберите счёт" allLabel="Выберите счёт" value={state[name]} onChange={id=>onField({[name]:id})}/>
+        <ReferenceField
+            items={options.accounts.map((a) => ({ ...a, hint: a.currency }))}
+            dictionary="accounts"
+            buttonProps={attrs(name)}
+            placeholder="Выберите счёт"
+            allLabel="Выберите счёт"
+            value={state[name]}
+            onChange={(id) => onField({ [name]: id })}
+        />
     ));
     const amount = (name: 'sourceAmount' | 'targetAmount', accountId: string): JSX.Element => {
         const currency = currencyOf(options.accounts, accountId);

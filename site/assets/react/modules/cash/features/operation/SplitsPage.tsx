@@ -121,7 +121,8 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
                                 return (
                                     <tr key={row.key}>
                                         <td>
-                                            <CategoryReference cell
+                                            <CategoryReference
+                                                cell
                                                 categories={categories}
                                                 value={row.categoryId}
                                                 placeholder="Выберите статью"

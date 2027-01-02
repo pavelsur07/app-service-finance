@@ -90,6 +90,8 @@ final class DocumentCardApiTest extends WebTestCaseBase
 
     public function testCreatePickerProject(): void
     {
+        $foreign = $this->persistProject($this->persistCompany(84), 'Чужой проект');
+        $this->em->flush();
         $data = ['id' => Uuid::uuid7()->toString(), 'name' => 'Новый', 'parentId' => $this->project->getId()];
         $this->client->jsonRequest('POST', '/api/projects', $data);
         self::assertResponseStatusCodeSame(403);
@@ -98,7 +100,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
             $this->client->jsonRequest('POST', '/api/projects', $data, $headers);
             self::assertSame($data['id'], $this->decode($status)['id']);
         }
-        $this->client->jsonRequest('POST', '/api/projects', ['parentId' => Uuid::uuid4()->toString(), 'id' => Uuid::uuid7()->toString()] + $data, $headers);
+        $this->client->jsonRequest('POST', '/api/projects', ['parentId' => $foreign->getId(), 'id' => Uuid::uuid7()->toString()] + $data, $headers);
         self::assertResponseStatusCodeSame(422);
     }
 
@@ -202,7 +204,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
     /**
      * @param array<string, mixed> $header
      * @param array<string, mixed> $operation
-     * @param list<string>         $fields
+     * @param list<string> $fields
      */
     #[DataProvider('invalidData')]
     public function testInvalidFieldsAreReportedByRequestRow(array $header, array $operation, array $fields): void

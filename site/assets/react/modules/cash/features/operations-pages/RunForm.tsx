@@ -21,7 +21,7 @@ function Choices({ legend, hint, options, selected, onChange }: ChoicesProps): J
     return (
         <fieldset>
             <legend className="form-label">{legend}</legend>
-            <ReferenceField items={options} selectedIds={selected} onApply={onChange} placeholder={legend}/>
+            <ReferenceField items={options} selectedIds={selected} onApply={onChange} placeholder={legend} />
             <div className="form-hint mt-1">{hint}</div>
         </fieldset>
     );

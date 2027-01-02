@@ -25,6 +25,7 @@ export function Floating({ anchor, close, children, reference, alignEnd }: Float
         let height = 0;
         let width = 0;
         let minimum = 0;
+        let maxHeight = 0;
         const place = (resize: boolean): void => {
             const rect = button.getBoundingClientRect();
             const x = viewport?.offsetLeft ?? 0;
@@ -33,7 +34,7 @@ export function Floating({ anchor, close, children, reference, alignEnd }: Float
                 width: viewport?.width ?? document.documentElement.clientWidth,
                 height: viewport?.height ?? window.innerHeight,
             };
-            const mobile = reference && area.width < 768;
+            const mobile = reference && document.documentElement.clientWidth < 768;
             if (reference) document.body.style.overflow = mobile ? 'hidden' : overflow;
             const style = menu.style;
             if (resize) {
@@ -43,18 +44,18 @@ export function Floating({ anchor, close, children, reference, alignEnd }: Float
                     margin: '0',
                     inset: 'auto',
                     maxHeight: 'none',
-                    minWidth: '0',
+                    minWidth: reference ? '0' : '',
                     width: reference ? '400px' : '',
                     height: 'auto',
                     zIndex: '1090',
                 });
                 width = menu.offsetWidth;
-                height = Math.max(menu.offsetHeight, reference && menu.querySelector("input[role=combobox]") ? 360 : 0);
+                height = Math.max(menu.offsetHeight, reference && menu.querySelector('input[role=combobox]') ? 360 : 0);
                 const list = menu.querySelector<HTMLElement>('[data-reference-list]');
                 minimum = list ? menu.offsetHeight - list.offsetHeight + 180 : 180;
             }
             const bounds = { top: rect.top - y, bottom: rect.bottom - y, left: rect.left - x, right: rect.right - x };
-            const p = placePopover({ anchor: bounds, width, height, viewport: area, side, fixedWidth: true, minHeight: minimum });
+            const p = placePopover({ anchor: bounds, width, height, viewport: area, side, grow: !reference, fixedWidth: true, minHeight: minimum });
             side = p.up ? 'up' : 'down';
             const left = alignEnd
                 ? menuLeft({
@@ -66,12 +67,20 @@ export function Floating({ anchor, close, children, reference, alignEnd }: Float
                       },
                   })
                 : p.left;
-            const h = Math.min(height, p.maxHeight);
+            if (resize || !reference) maxHeight = p.maxHeight;
+            const h = Math.min(height, maxHeight);
             const top = p.top ?? area.height - (p.bottom ?? 0) - (reference ? h : Math.min(menu.offsetHeight, h));
             style.width = (mobile ? area.width : p.width) + 'px';
             style.left = x + (mobile ? 0 : left) + 'px';
-            style.top = y + (mobile ? 0 : Math.max(8, Math.min(top, area.height - h - 8))) + 'px';
-            style.maxHeight = (mobile ? area.height : p.maxHeight) + 'px';
+            // Обычное меню после запроса может вырасти. Верхнее крепим за нижний край.
+            if (!reference && p.bottom !== null) {
+                style.top = 'auto';
+                style.bottom = window.innerHeight - y - area.height + p.bottom + 'px';
+            } else {
+                style.bottom = 'auto';
+                style.top = y + (mobile ? 0 : Math.max(8, Math.min(top, area.height - h - 8))) + 'px';
+            }
+            style.maxHeight = (mobile ? area.height : maxHeight) + 'px';
             if (reference) style.height = (mobile ? area.height : h) + 'px';
             else style.overflowY = 'auto';
             style.overscrollBehavior = 'contain';

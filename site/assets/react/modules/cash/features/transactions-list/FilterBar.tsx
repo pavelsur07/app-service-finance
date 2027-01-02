@@ -11,7 +11,7 @@ import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { amountLabel, clip, withFilter } from './filters';
 import type { CategoryRef, Filters, NamedRef } from './filters';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
+import { counterpartySearch } from '@/react/shared/lib/searchCounterparties';
 
 export interface FilterBarProps {
     filters: Filters;
@@ -82,13 +82,46 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
             </div>
 
             <div className="vf-ops-filterbar__row vf-ops-filterbar__row--pills">
-                <ReferencePill label={account?`Счёт: ${clip(account.name)}`:'Счёт'} dialogLabel="Фильтр по счёту" items={accountItems} value={filters.accountId??''} allLabel="Все счета" onChange={accountId=>set({accountId})}/>
+                <ReferencePill
+                    dictionary="accounts"
+                    label={account ? `Счёт: ${clip(account.name)}` : 'Счёт'}
+                    dialogLabel="Фильтр по счёту"
+                    items={accountItems}
+                    value={filters.accountId ?? ''}
+                    allLabel="Все счета"
+                    onChange={(accountId) => set({ accountId })}
+                />
 
-                <ReferencePill tree label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'} dialogLabel="Фильтр по статье ДДС" items={treeItems(categoryTree,true)} value={filters.categoryId??''} allLabel="Все статьи" onChange={id=>set({categoryId:id,includeChildren:props.categories.some(c=>c.parentId===id)?'1':''})}/>
+                <ReferencePill
+                    tree
+                    dictionary="dds"
+                    label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'}
+                    dialogLabel="Фильтр по статье ДДС"
+                    items={treeItems(categoryTree, true)}
+                    value={filters.categoryId ?? ''}
+                    allLabel="Все статьи"
+                    onChange={(id) =>
+                        set({ categoryId: id, includeChildren: props.categories.some((c) => c.parentId === id) ? '1' : '' })
+                    }
+                />
 
-                <ReferencePill label={filters.counterpartyId?`Контрагент: ${clip(props.counterpartyName??filters.counterpartyId)}`:'Контрагент'} dialogLabel="Фильтр по контрагенту" items={props.counterparties} value={filters.counterpartyId??''} allLabel="Все контрагенты"
-    onSelect={item=>{if(item)props.onCounterpartyPicked(item);set({counterpartyId:item?.id??''});}}
-    search={{placeholder:'Название или ИНН',ariaLabel:'Найти контрагента',emptyText:'Контрагент не найден',load:searchCounterparties}}/>
+                <ReferencePill
+                    label={
+                        filters.counterpartyId
+                            ? `Контрагент: ${clip(props.counterpartyName ?? filters.counterpartyId)}`
+                            : 'Контрагент'
+                    }
+                    dialogLabel="Фильтр по контрагенту"
+                    items={props.counterparties}
+                    value={filters.counterpartyId ?? ''}
+                    allLabel="Все контрагенты"
+                    onSelect={(item) => {
+                        if (item) props.onCounterpartyPicked(item);
+                        set({ counterpartyId: item?.id ?? '' });
+                    }}
+                    dictionary="counterparties"
+                    search={counterpartySearch}
+                />
 
                 <FilterPill label={filters.currency ? `Валюта: ${filters.currency}` : 'Валюта'} active={Boolean(filters.currency)} dialogLabel="Фильтр по валюте" popClassName="vf-ops-pop--sm">
                     {(close) => (

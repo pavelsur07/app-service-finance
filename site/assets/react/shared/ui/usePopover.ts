@@ -68,7 +68,7 @@ export function usePopover(firstFocus: readonly string[] = FIRST_FOCUS): Popover
         const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length : index) - 1;
         items[next]?.focus();
     }, [close]);
-    useMenuKeys(open, menuRef, onKey);
+    useMenuKeys(open, rootRef, onKey, menuRef);
 
     return { open, toggle: () => setOpen((v) => !v), close, rootRef, buttonRef };
 }

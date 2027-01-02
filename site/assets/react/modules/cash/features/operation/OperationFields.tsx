@@ -66,7 +66,18 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                 <div className="dds-card__grid vf-reference-grid">
                     {field('occurredAt', <input {...attrs('occurredAt')} type="date" className={input('occurredAt')} value={state.occurred_at} onChange={(e) => onField({ occurred_at: e.target.value })} />, { required: true })}
                     {field('moneyAccount', (
-                        <ReferenceField buttonProps={attrs('moneyAccount')} dictionary="accounts" items={card && !options.accounts.some(a=>a.id===card.account.id)?[...options.accounts,{...card.account,disabled:true}]:options.accounts} placeholder={options.accounts.length?'Выберите счёт':'Нет счетов'} value={state.money_account_id} onChange={money_account_id=>onField({money_account_id})}/>
+                        <ReferenceField
+                            buttonProps={attrs('moneyAccount')}
+                            dictionary="accounts"
+                            items={
+                                card && !options.accounts.some((a) => a.id === card.account.id)
+                                    ? [...options.accounts, { ...card.account, disabled: true }]
+                                    : options.accounts
+                            }
+                            placeholder={options.accounts.length ? 'Выберите счёт' : 'Нет счетов'}
+                            value={state.money_account_id}
+                            onChange={(money_account_id) => onField({ money_account_id })}
+                        />
                     ), { required: true })}
                     <fieldset className="dds-op__field">
                         <legend className="form-label dds-op__label required">{FIELD_LABELS.direction}</legend>
@@ -139,10 +150,24 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                         />
                     ))}
                     {field('responsibilityCenterId', (
-                        <ReferenceField buttonProps={attrs('responsibilityCenterId')} dictionary="centers" items={centers} value={state.responsibility_center_id} placeholder="Без ЦФО" allLabel={center===null?'Без ЦФО':undefined} onChange={responsibility_center_id=>onField({responsibility_center_id})}/>
+                        <ReferenceField
+                            buttonProps={attrs('responsibilityCenterId')}
+                            dictionary="centers"
+                            items={centers}
+                            value={state.responsibility_center_id}
+                            placeholder="Без ЦФО"
+                            allLabel={center === null ? 'Без ЦФО' : undefined}
+                            onChange={(responsibility_center_id) => onField({ responsibility_center_id })}
+                        />
                     ))}
                     {field('counterpartyId', (
-                        <DirectoryReference value={state.counterparty_id} valueLabel={counterpartyLabel} placeholder="Не выбран" onParty={onCounterparty} buttonProps={attrs('counterpartyId')} />
+                        <DirectoryReference
+                            value={state.counterparty_id}
+                            valueLabel={counterpartyLabel}
+                            placeholder="Не выбран"
+                            onParty={onCounterparty}
+                            buttonProps={attrs('counterpartyId')}
+                        />
                     ), { wide: true })}
                     {field('description', (
                         <textarea {...attrs('description')} className={input('description')} rows={3} maxLength={DESCRIPTION_LIMIT} value={state.description} onChange={(e) => onField({ description: e.target.value })} />

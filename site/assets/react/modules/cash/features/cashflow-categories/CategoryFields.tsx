@@ -65,12 +65,29 @@ export function CategoryFields({ card, options, state, errors, disabled, onField
                                 {field('parent', 'Родитель', locked || disabled
                                     ? <input {...control('parent')} className="form-control" disabled value={parentName} />
                                     : (
-                                        <ReferenceField tree items={treeItems(tree,true)} placeholder="Корневая статья" value={state.parent} allLabel="Верхний уровень" onChange={parent=>onField({parent})} buttonProps={control('parent')}/>
+                                        <ReferenceField
+                                            tree
+                                            items={treeItems(tree, true)}
+                                            placeholder="Корневая статья"
+                                            value={state.parent}
+                                            allLabel="Верхний уровень"
+                                            onChange={(parent) => onField({ parent })}
+                                            buttonProps={control('parent')}
+                                        />
                                     ), locked && !system ? 'Статья базового дерева: перенос недоступен, переименовать можно.' : undefined)}
                             </div>
                             <div>
                                 {field('plCategory', 'Категория ОПиУ по умолчанию', (
-                                    <ReferenceField tree items={options.plCategories} dictionary="pl" placeholder="Без категории" allLabel="Без категории" value={state.plCategory} buttonProps={control('plCategory')} onChange={plCategory=>onField({plCategory})}/>
+                                    <ReferenceField
+                                        tree
+                                        items={options.plCategories}
+                                        dictionary="pl"
+                                        placeholder="Без категории"
+                                        allLabel="Без категории"
+                                        value={state.plCategory}
+                                        buttonProps={control('plCategory')}
+                                        onChange={(plCategory) => onField({ plCategory })}
+                                    />
                                 ))}
                             </div>
                             <div className="vf-reference-wide">
