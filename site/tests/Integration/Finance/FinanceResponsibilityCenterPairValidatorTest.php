@@ -9,8 +9,6 @@ use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Company\Repository\FinancialResponsibilityCenterProjectRepository;
-use App\Company\Repository\FinancialResponsibilityCenterRepository;
 use App\Finance\Application\Service\FinanceResponsibilityCenterPairValidator;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
@@ -28,10 +26,7 @@ final class FinanceResponsibilityCenterPairValidatorTest extends IntegrationTest
     {
         parent::setUp();
 
-        $this->validator = new FinanceResponsibilityCenterPairValidator(new FinancialResponsibilityCenterFacade(
-            self::getContainer()->get(FinancialResponsibilityCenterRepository::class),
-            self::getContainer()->get(FinancialResponsibilityCenterProjectRepository::class),
-        ));
+        $this->validator = new FinanceResponsibilityCenterPairValidator(self::getContainer()->get(FinancialResponsibilityCenterFacade::class));
     }
 
     public function testFinanceResponsibilityCenterScalarMappingsRoundTrip(): void

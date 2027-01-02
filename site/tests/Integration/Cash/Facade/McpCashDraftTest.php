@@ -34,6 +34,28 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class McpCashDraftTest extends IntegrationTestCase
 {
+    public function testAllocationGroupCannotBeConfirmedFromDraft(): void
+    {
+        [$company, $actorId, $accountId] = $this->fixture();
+        $companyId = (string) $company->getId();
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Группа');
+        $center = new FinancialResponsibilityCenter($companyId, 'SALE', 'Продажи');
+        foreach ([$project, $center, new FinancialResponsibilityCenterProject($companyId, $project, $center), (new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project)] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $draft = self::getContainer()->get(CashFacade::class)->createMcpCashDraft($this->input($companyId, $actorId, Uuid::uuid7()->toString(), $accountId));
+        $intake = self::getContainer()->get(PaymentIntakeAction::class);
+        $items = $intake->getMcpDraft($companyId, $actorId, $draft->draftId)->items;
+        $items[0]['project_id'] = $project->getId();
+        $items[0]['cfo_id'] = $center->getId();
+        $this->connection->update('cash_payment_intake_draft', ['items' => json_encode($items, \JSON_THROW_ON_ERROR)], ['id' => $draft->draftId]);
+        $this->em->clear();
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('конкретный проект');
+        $intake->confirmMcp($companyId, $actorId, $draft->draftId, 1, true);
+    }
+
     public function testReplayAndConfirmationPreserveProvenanceAndCashEffect(): void
     {
         [$company, $actorId, $accountId] = $this->fixture();

@@ -353,6 +353,7 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
         $this->em->persist($company);
         $this->em->persist($account);
         $this->em->persist($project);
+        $this->em->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
         $this->em->persist($center);
         $this->em->persist(new FinancialResponsibilityCenterProject($companyId, $project, $center));
 

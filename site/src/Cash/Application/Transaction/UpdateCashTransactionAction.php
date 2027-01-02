@@ -38,13 +38,15 @@ final class UpdateCashTransactionAction
     /**
      * Редактирование транзакции.
      * Пересчитываем минимально возможный диапазон (с минимальной из старой/новой даты).
+     *
+     * @param list<\App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO>|null $pairs
      */
-    public function __invoke(CashTransaction $tx, CashTransactionDTO $dto, bool $batch = false, bool $clearPair = false): CashTransaction
+    public function __invoke(CashTransaction $tx, CashTransactionDTO $dto, bool $batch = false, bool $clearPair = false, ?array $pairs = null): CashTransaction
     {
         $this->transactions->assertStandaloneTransaction($tx);
 
         $plRevalued = false;
-        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued, $batch, $clearPair): CashTransaction {
+        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued, $batch, $clearPair, $pairs): CashTransaction {
             $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lockWithComposition($tx);
 
@@ -113,6 +115,7 @@ final class UpdateCashTransactionAction
                 $tx->getResponsibilityCenterId(),
                 $dto->projectDirectionId ?? $tx->getProjectDirection()?->getId(),
                 $dto->responsibilityCenterId ?? $tx->getResponsibilityCenterId(),
+                $pairs,
             );
             $projectDirection = null !== $responsibilityPair
                 ? $this->transactions->resolveProjectDirection($responsibilityPair->projectDirectionId, $companyId)

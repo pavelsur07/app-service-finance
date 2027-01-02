@@ -67,6 +67,36 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $this->login($owner);
     }
 
+    public function testAllocationGroupCannotBeInheritedOrChosenInLine(): void
+    {
+        $this->persistProject($this->company, 'Дочерний')->setParent($this->project);
+        $this->em->flush();
+        $pair = ['projectDirectionId' => $this->project->getId(), 'responsibilityCenterId' => $this->center->getId()];
+        $this->send('POST', '', $this->body(['idempotencyKey' => Uuid::uuid7()->toString()] + $pair), 422);
+        $body = $this->body(['idempotencyKey' => Uuid::uuid7()->toString()]);
+        $body['operations'][0] = $pair + $body['operations'][0];
+        $this->send('POST', '', $body, 422);
+        self::assertSame(0, $this->countDocuments());
+    }
+
+    public function testAllocationGroupOnlyAllowedOnSameSavedLine(): void
+    {
+        $this->persistProject($this->company, 'Дочерний')->setParent($this->project);
+        $document = $this->persistDocument('OLD', project: $this->project, responsibilityCenterId: $this->center->getId(), operations: [[$this->expense, '250.50', $this->project, $this->center->getId()]]);
+        $path = '/'.$document->getId();
+        $card = $this->get($path);
+        $pair = ['projectDirectionId' => $this->project->getId(), 'responsibilityCenterId' => $this->center->getId()];
+        $body = $this->body(['version' => $card['version']] + $pair);
+        $body['operations'][0] = ['id' => $card['operations'][0]['id']] + $pair + $body['operations'][0];
+        $this->send('PUT', $path, $body, 204);
+        $body['version'] = $this->get($path)['version'];
+        $body['operations'][] = ['id' => null] + $body['operations'][0];
+        $this->send('PUT', $path, $body, 422);
+        unset($body['version']);
+        $body['operations'] = [$body['operations'][1]];
+        $this->send('POST', '', ['sourceId' => $document->getId(), 'idempotencyKey' => Uuid::uuid7()->toString()] + $body, 422);
+    }
+
     public function testNonInputCannotBeAssigned(): void
     {
         $this->expense->setType(\App\Finance\Enum\PLCategoryType::KPI);

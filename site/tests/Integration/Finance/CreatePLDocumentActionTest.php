@@ -27,6 +27,19 @@ use App\Tests\Support\Kernel\IntegrationTestCase;
 
 final class CreatePLDocumentActionTest extends IntegrationTestCase
 {
+    public function testAllocationGroupOnExplicitLineWithoutCenterIsRejected(): void
+    {
+        [$company, $category, , $project] = $this->createBaseFixtures('501');
+        $this->em()->persist((new ProjectDirection(\Ramsey\Uuid\Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+        $this->em()->flush();
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('конкретный проект');
+        $this->action()(new CreatePLDocumentCommand(
+            (string) $company->getId(), new \DateTimeImmutable('2026-07-15'), DocumentType::OTHER, DocumentStatus::ACTIVE,
+            operations: [new CreatePLDocumentOperationCommand(amount: '10.00', categoryId: (string) $category->getId(), projectDirectionId: (string) $project->getId())],
+        ));
+    }
+
     public function testCreatesDocumentWithOperationsAndUpdatesDailyTotals(): void
     {
         [$company, $category, $counterparty, $project] = $this->createBaseFixtures('501');

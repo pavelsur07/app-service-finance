@@ -192,6 +192,25 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
         $this->assertFalse($txReloaded->isHasViolatedDocument());
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testAllocationGroupCannotBeCopiedToNewDocument(bool $direct): void
+    {
+        $company = $this->makeCompany();
+        [$project, $center] = $this->makeResponsibilityPair($company);
+        $tx = $this->makeTx($company, $this->makeMoneyAccount($company), '1000.00', $this->makeCashflowCategory($company, $this->makePLCategory($company)));
+        $tx->setProjectDirection($project)->setResponsibilityCenterId($center->getId());
+        $this->em->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+        $this->em->flush();
+        $this->expectException($direct ? \DomainException::class : \App\Cash\Exception\CashDocumentOperationException::class);
+        $this->expectExceptionMessage('конкретный проект');
+        if ($direct) {
+            self::getContainer()->get(\App\Cash\Application\Service\Document\CashTransactionToDocumentService::class)->createFromCashTransaction($tx);
+        } else {
+            ($this->action)($tx, confirmed: false);
+        }
+    }
+
     public function testCopiesResponsibilityCenterFromCashTransaction(): void
     {
         $company = $this->makeCompany();
