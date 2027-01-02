@@ -41,7 +41,7 @@ final readonly class CounterpartyApiSubscriber implements EventSubscriberInterfa
         if (!$event->isMainRequest() || $request->isMethodSafe() || !self::matches($request)) {
             return;
         }
-        if (!$this->tokens->isTokenValid(new CsrfToken(self::TOKEN_ID, (string) $request->headers->get('X-CSRF-Token', '')))) {
+        if (!$this->tokens->isTokenValid(new CsrfToken('api_projects_create' === $request->attributes->get('_route') ? 'projects_api' : self::TOKEN_ID, (string) $request->headers->get('X-CSRF-Token', '')))) {
             throw new AccessDeniedHttpException('Неверный CSRF токен.');
         }
     }
@@ -58,6 +58,7 @@ final readonly class CounterpartyApiSubscriber implements EventSubscriberInterfa
             $exception instanceof CounterpartyInnAlreadyExistsException => self::error(422, 'validation_failed', 'Проверьте поля формы.', ['inn' => $exception->getMessage()]),
             $exception instanceof CounterpartyDisplayNameNotApplicableException, $exception instanceof \DomainException => self::error(422, 'domain_rule_violated', $exception->getMessage()),
             $exception instanceof HttpExceptionInterface => self::httpError($exception),
+            $exception instanceof \Doctrine\DBAL\Exception\UniqueConstraintViolationException && 'api_projects_create' === $event->getRequest()->attributes->get('_route') => self::error(409, 'project_conflict', 'Ключ повтора занят.'),
             default => null,
         };
         if (null !== $response) {
@@ -92,6 +93,6 @@ final readonly class CounterpartyApiSubscriber implements EventSubscriberInterfa
 
     private static function matches(Request $request): bool
     {
-        return str_starts_with((string) $request->attributes->get('_route'), self::ROUTES);
+        return 'api_projects_create' === $request->attributes->get('_route') || str_starts_with((string) $request->attributes->get('_route'), self::ROUTES);
     }
 }

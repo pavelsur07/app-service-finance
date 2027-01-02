@@ -16,11 +16,12 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'value', type: 'string'),
             new OA\Property(property: 'label', type: 'string'),
         ], type: 'object')),
-        new OA\Property(property: 'categories', description: 'Статьи ОПиУ в порядке дерева', type: 'array', items: new OA\Items(required: ['id', 'name', 'level', 'parentId', 'flow'], properties: [
+        new OA\Property(property: 'categories', description: 'Статьи ОПиУ в порядке дерева', type: 'array', items: new OA\Items(required: ['id', 'name', 'level', 'parentId', 'flow', 'selectable'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'name', type: 'string'),
             new OA\Property(property: 'level', type: 'integer'),
             new OA\Property(property: 'parentId', type: 'string', format: 'uuid', nullable: true),
+            new OA\Property(property: 'selectable', type: 'boolean'),
             new OA\Property(property: 'flow', description: 'NONE — доход или расход по знаку суммы', type: 'string', enum: ['INCOME', 'EXPENSE', 'NONE']),
         ], type: 'object')),
         new OA\Property(property: 'projects', description: 'Проекты в порядке дерева', type: 'array', items: new OA\Items(required: ['id', 'name', 'level', 'parentId', 'disabled'], properties: [
