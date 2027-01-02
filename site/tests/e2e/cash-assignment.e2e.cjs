@@ -122,7 +122,7 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
     });
     await click('Все без статьи');
     await waitText('Активна другая компания.');
-    return p.evaluate(() => document.querySelectorAll('input[type=checkbox], .dds-tree').length === 0);
+    return p.evaluate(() => document.querySelectorAll('input[type=checkbox], [role="tree"]').length === 0);
   });
 
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -135,7 +135,7 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
   await t('390 px: полоса выбора и статья в окне', async () => {
     await pickGroup('реклама');
     await click('Выбрать статью');
-    await p.waitForSelector('.modal .dds-tree');
+    await p.waitForSelector('.modal [role="tree"]');
     await shot('06-category-390.png');
     await click('Реклама', '.modal');
     return waitText('Получат статью: 2 · −25 000 ₽');

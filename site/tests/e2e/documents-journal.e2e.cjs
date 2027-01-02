@@ -140,14 +140,19 @@ const server = http.createServer((req, res) => {
 
     await clickText('button.vf-ops-pill', 'Проект');
     const projectDialog = '[role="dialog"][aria-label="Фильтр: Проект"]';
-    await p.waitForSelector(`${projectDialog} .dropdown-header`);
-    assert.equal(await textOf(`${projectDialog} .dropdown-header`), 'Группа проектов');
-    assert.equal(await p.$eval(`${projectDialog} .dropdown-header`, el => el.tagName), 'SPAN');
-    assert.equal(await p.$eval(`${projectDialog} button.vf-ops-lvl-2`, el => el.textContent.trim()), 'Проект лист');
-    assert.ok(await p.$eval(`${projectDialog} button.vf-ops-lvl-2`, el => parseFloat(getComputedStyle(el).paddingLeft)) > await p.$eval(`${projectDialog} button:not(.vf-ops-lvl-2)`, el => parseFloat(getComputedStyle(el).paddingLeft)));
-    await p.click(`${projectDialog} .dropdown-header`);
+    const group = `${projectDialog} [role="treeitem"][value="group"]`;
+    const child = `${projectDialog} [role="treeitem"][value="child"]`;
+    await p.waitForSelector(child);
+    assert.equal(await textOf(group + ' > span'), 'Группа проектов');
+    assert.equal(await textOf(child + ' > span'), 'Проект лист');
+    assert.equal(await p.$eval(child, el => el.getAttribute('aria-level')), '2');
+    const indent = selector => p.$eval(selector, el => parseFloat(getComputedStyle(el.parentElement).paddingLeft));
+    assert.equal(await indent(child) - await indent(group), 22);
+    await p.click(group);
+    await p.waitForSelector(child, { hidden: true });
     assert.equal(new URL(p.url()).searchParams.get('projectDirection'), null);
-    await p.click(`${projectDialog} button.vf-ops-lvl-2`);
+    await p.click(group);
+    await (await p.waitForSelector(child)).click();
     await p.waitForFunction(() => new URL(location.href).searchParams.get('projectDirection') === 'child');
     await waitText('DOC-01');
     await p.goBack();
@@ -234,7 +239,7 @@ const server = http.createServer((req, res) => {
     const refund = '[data-document-row="doc-2"]';
     await p.waitForSelector(`${refund} [data-refund]`);
     await p.click(`${refund} button[aria-haspopup="menu"]`);
-    assert.equal(await p.$(`${refund} a[href$="/copy"]`), null);
+    assert.equal(await p.$(`[role="menu"] a[href$="/copy"]`), null);
     await p.keyboard.press('Escape');
     const long = '[data-document-row="doc-4"]';
     await p.click(`${long} button[aria-haspopup="menu"]`);
@@ -246,7 +251,7 @@ const server = http.createServer((req, res) => {
     await p.click(`${first} details summary`);
     await p.waitForFunction(row => document.querySelector(row)?.innerText.includes('Разбивка 1'), {}, first);
     await p.click(`${first} button[aria-haspopup="menu"]`);
-    await p.waitForSelector(`${first} a[href$="/copy"]`);
+    await p.waitForSelector(`[role="menu"] a[href$="/copy"]`);
     await clickText('[role="menu"] button', 'Удалить');
     await p.waitForSelector('[role="dialog"]');
     assert.equal(mutationRequests.length, 0);
