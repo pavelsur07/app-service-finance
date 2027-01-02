@@ -63,7 +63,7 @@ final class CashTransactionCreateFromApiController extends AbstractController
                 : $this->generateUrl('cash_transaction_show', ['id' => $id, '_fragment' => 'refunds'])]);
         }
 
-        $result = ($this->create)($tx, $request->confirmed);
+        $result = ($this->create)($tx, $request->confirmed, $request->expenseMonth);
         if ($result->needsConfirmation) {
             return $this->json(['needs_confirmation' => true, 'warning_message' => $result->warningMessage]);
         }

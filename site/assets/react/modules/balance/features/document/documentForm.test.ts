@@ -112,7 +112,7 @@ describe('форма и запрос', () => {
     const props: DocumentPageProps = {
         csrfToken: 't', today: '2026-12-31', book: { currency: 'RUB', digits: 2, startDate: '2026-01-01', initialized: true }, closedMonths: [], permissions: { manage: true, prepare: true, post: true }, accounts: [], document: null,
     };
-    const saved = { id: 'd', number: '5', version: 3, status: 'draft', kind: 'opening', date: '2025-06-01', reason: 'Ввод', requestKey: 'k', lines: [{ accountId: 'bank', direction: 'increase', amount: '150050' }], postedAt: null, postedBy: null, original: null, reversal: null, fromCash: false, cashSource: null, target: null } as const;
+    const saved = { id: 'd', number: '5', version: 3, status: 'draft', kind: 'opening', date: '2025-06-01', reason: 'Ввод', requestKey: 'k', lines: [{ accountId: 'bank', direction: 'increase', amount: '150050' }], postedAt: null, postedBy: null, original: null, reversal: null, fromCash: false, cashSource: null, fromAccrual: false, accrualSource: null, target: null } as const;
 
     it('новый документ: операция сегодня или начальные остатки на начало учёта', () => {
         expect(initialForm(props)).toMatchObject({ kind: 'operation', date: '2026-12-31', lines: [{ accountId: '' }, { accountId: '' }] });

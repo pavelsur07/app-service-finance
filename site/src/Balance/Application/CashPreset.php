@@ -10,13 +10,13 @@ use Symfony\Component\Yaml\Yaml;
 
 final readonly class CashPreset
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     public function __construct(#[Autowire('%kernel.project_dir%/config')] private string $config)
     {
     }
 
-    /** @return array<string,list<string>> */
+    /** @return array{rules:array<string,list<string>>,accruals:array<string,?string>,payments:array<string,list<string>>,sources:array<string,string>} */
     public function read(BusinessProfile $profile): array
     {
         $path = $this->config.'/balance/cash_posting_templates/';
@@ -25,6 +25,8 @@ final readonly class CashPreset
             throw new \LogicException('Неподдерживаемая версия правил ДДС.');
         }
 
-        return array_replace($common['rules'], Yaml::parseFile($path.strtolower($profile->value).'.yaml'));
+        $own = Yaml::parseFile($path.strtolower($profile->value).'.yaml');
+
+        return ['rules' => array_replace($common['rules'], $own['rules']), 'accruals' => array_replace($common['accruals'], $own['accruals']), 'payments' => $common['payments'], 'sources' => $own['sources']];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Repository;
 
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\DTO\DocumentForeignOperationDTO;
@@ -54,6 +55,81 @@ class DocumentRepository extends ServiceEntityRepository
             SQL, [$companyId, $companyId, $companyId]);
 
         return $rows;
+    }
+
+    /**
+     * Действующие документы по дате и id; строки, статьи и оплата — вместе с ними.
+     * Сверка читает так всю историю порциями, поэтому загруженное здесь после `$map` отсоединяется;
+     * то, что вызывающий код держал раньше, остаётся под управлением EntityManager.
+     *
+     * @template T
+     *
+     * @param list<string>|null $ids null — все документы периода
+     * @param \Closure(list<Document>): list<T> $map
+     *
+     * @return list<T>
+     */
+    public function mapActiveForAccruals(string $companyId, string $from, string $to, ?array $ids, ?string $afterDate, ?string $afterId, ?int $limit, \Closure $map): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+        $filter = null === $ids ? '' : ' AND d.id IN (:ids)';
+        $parameters = ['company' => $companyId, 'start' => $from, 'end' => $to];
+        if (null !== $ids) {
+            $parameters['ids'] = $ids;
+        }
+        if (null !== $afterDate && null !== $afterId) {
+            $filter .= ' AND (d.date::date, d.id) > (:afterDate, :afterId)';
+            $parameters += ['afterDate' => $afterDate, 'afterId' => $afterId];
+        }
+        $limited = null === $limit ? '' : ' LIMIT '.max(1, $limit);
+        // LIMIT по документам: у выборки с присоединёнными строками он отсёк бы часть строк последнего документа.
+        $found = $this->getEntityManager()->getConnection()->fetchAllKeyValue(
+            "SELECT d.id, d.date::date AS day FROM documents d WHERE d.company_id = :company AND d.deleted_at IS NULL AND d.status = 'ACTIVE' AND d.date >= :start::date AND d.date < :end::date + 1{$filter} ORDER BY d.date::date, d.id{$limited}",
+            $parameters,
+            null === $ids ? [] : ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING],
+        );
+        if ([] === $found) {
+            return [];
+        }
+        $em = $this->getEntityManager();
+        $held = [];
+        foreach ([Document::class, DocumentOperation::class, CashTransaction::class] as $class) {
+            foreach ($em->getUnitOfWork()->getIdentityMap()[$class] ?? [] as $entity) {
+                $held[spl_object_id($entity)] = true;
+            }
+        }
+        /** @var list<Document> $documents */
+        $documents = $this->createQueryBuilder('d')
+            ->addSelect('o', 'c', 't')
+            ->leftJoin('d.operations', 'o')
+            ->leftJoin('o.category', 'c')
+            ->leftJoin('d.cashTransaction', 't')
+            ->where('d.company = :company')
+            ->andWhere('d.id IN (:ids)')
+            ->setParameter('company', $companyId)
+            ->setParameter('ids', array_keys($found))
+            ->getQuery()
+            ->getResult();
+        $order = array_flip(array_keys($found));
+        usort($documents, static fn (Document $a, Document $b): int => $order[$a->getId()] <=> $order[$b->getId()]);
+
+        // Дату сменили между запросами: курсор порции не должен перескочить. Такой документ отметит очередь.
+        $page = null === $limit ? $documents : array_values(array_filter($documents, static fn (Document $d): bool => $d->getDate()->format('Y-m-d') === $found[$d->getId()]));
+        $result = $map($page);
+        foreach ($documents as $document) {
+            if (isset($held[spl_object_id($document)])) {
+                continue;
+            }
+            foreach (array_filter([$document, $document->getCashTransaction(), ...$document->getOperations()]) as $entity) {
+                if (!isset($held[spl_object_id($entity)])) {
+                    $em->detach($entity);
+                }
+            }
+        }
+
+        return $result;
     }
 
     /** @param string[] $categoryIds */

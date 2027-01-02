@@ -140,6 +140,26 @@ final class CounterpartyFacade
     }
 
     /**
+     * Действующие контрагенты компании с этими ИНН.
+     *
+     * @param list<string> $inns
+     *
+     * @return array<string, array{name: string, inn: string}> по id контрагента
+     */
+    public function activeByInns(string $companyId, array $inns): array
+    {
+        if (!Uuid::isValid($companyId) || [] === $inns) {
+            return [];
+        }
+        $found = [];
+        foreach ($this->repository->findBy(['company' => $companyId, 'inn' => $inns, 'isArchived' => false], ['name' => 'ASC', 'id' => 'ASC']) as $counterparty) {
+            $found[(string) $counterparty->getId()] = ['name' => (string) $counterparty->getName(), 'inn' => (string) $counterparty->getInn()];
+        }
+
+        return $found;
+    }
+
+    /**
      * Контрагент компании по ИНН; если его нет — создаётся с этим именем и ИНН.
      * Новый контрагент только persist(): flush — за вызывающим Action/Handler.
      */

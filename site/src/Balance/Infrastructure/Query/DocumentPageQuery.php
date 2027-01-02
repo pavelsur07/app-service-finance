@@ -62,6 +62,7 @@ final readonly class DocumentPageQuery
     {
         $key = (string) $document['request_key'];
         $fromCash = str_starts_with($key, 'cash:');
+        $fromAccrual = str_starts_with($key, 'accrual:');
         $target = $document['target_preparation'];
         /** @var list<array<string, mixed>> $lines */
         $lines = $document['lines'];
@@ -75,7 +76,7 @@ final readonly class DocumentPageQuery
             'date' => (string) $document['operation_date'],
             'reason' => (string) $document['reason'],
             // Ключ нужен только форме черновика; у документа ДДС в нём операция, которую видит лишь владелец.
-            'requestKey' => 'draft' === $document['status'] && $permissions['prepare'] && !$fromCash ? $key : null,
+            'requestKey' => 'draft' === $document['status'] && $permissions['prepare'] && !$fromCash && !$fromAccrual ? $key : null,
             'lines' => array_map(static fn (array $line): array => ['accountId' => (string) $line['account_id'], 'direction' => (string) $line['direction'], 'amount' => (string) $line['amount']], $lines),
             // Время в базе уже московское — без перевода пояса.
             'postedAt' => null === $document['posted_at'] ? null : (new \DateTimeImmutable((string) $document['posted_at']))->format('d.m.Y, H:i'),
@@ -84,6 +85,8 @@ final readonly class DocumentPageQuery
             'reversal' => $this->link($companyId, $document['reversal_id']),
             'fromCash' => $fromCash,
             'cashSource' => $fromCash && $permissions['manage'] ? explode(':', $key)[1] : null,
+            'fromAccrual' => $fromAccrual,
+            'accrualSource' => $fromAccrual && $permissions['manage'] ? explode(':', $key)[1] : null,
             'target' => \is_array($target) ? ['accountId' => (string) $target['accountId'], 'balance' => (string) $target['target']] : null,
         ];
     }

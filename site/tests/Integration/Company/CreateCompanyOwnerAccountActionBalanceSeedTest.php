@@ -29,9 +29,9 @@ final class CreateCompanyOwnerAccountActionBalanceSeedTest extends IntegrationTe
         // Аудит сида называет шаблон (профиль) и его версию.
         $changes = $this->connection->fetchFirstColumn("SELECT changes::text FROM balance_audit_events WHERE company_id=? AND object_type='book' AND action='system_seed'", [(string) $company->getId()]);
         self::assertCount(1, $changes);
-        self::assertEquals(['template' => 'MARKETPLACE', 'version' => 4], json_decode((string) $changes[0], true, 512, \JSON_THROW_ON_ERROR));
+        self::assertEquals(['template' => 'MARKETPLACE', 'version' => 5], json_decode((string) $changes[0], true, 512, \JSON_THROW_ON_ERROR));
         // Типовой справочник счетов — с записью аудита на каждый.
-        self::assertCount(28, $this->connection->fetchFirstColumn('SELECT code FROM balance_accounts WHERE company_id=? ORDER BY code', [(string) $company->getId()]));
-        self::assertSame(28, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND object_type='account' AND action='system_seed'", [(string) $company->getId()]));
+        self::assertCount(32, $this->connection->fetchFirstColumn('SELECT code FROM balance_accounts WHERE company_id=? ORDER BY code', [(string) $company->getId()]));
+        self::assertSame(32, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND object_type='account' AND action='system_seed'", [(string) $company->getId()]));
     }
 }

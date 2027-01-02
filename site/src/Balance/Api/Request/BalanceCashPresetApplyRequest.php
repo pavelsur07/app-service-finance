@@ -16,6 +16,7 @@ final readonly class BalanceCashPresetApplyRequest
      * @param int $revision версия настроек, которую видел пользователь
      * @param list<BalanceCashRuleChange> $changes
      * @param string $digest из предпросмотра
+     * @param list<string> $allowNegative счета из `negative` предпросмотра, которым разрешён отрицательный остаток
      */
     public function __construct(
         public int $revision,
@@ -25,6 +26,10 @@ final readonly class BalanceCashPresetApplyRequest
         public array $changes,
         #[Assert\NotBlank(message: 'Повторите расчёт.')]
         public string $digest,
+        #[Assert\Unique(message: 'Счёт указан дважды.')]
+        #[Assert\All([new Assert\Uuid(message: 'Проверьте счёт.')])]
+        #[OA\Property(type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))]
+        public array $allowNegative = [],
     ) {
     }
 

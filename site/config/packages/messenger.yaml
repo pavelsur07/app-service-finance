@@ -87,6 +87,7 @@ framework:
 
             # --- async_pipeline: local CPU/DB processing of already-fetched data ---
             'App\Balance\Message\PostCashMessage': async_pipeline
+            'App\Balance\Message\PostAccrualMessage': async_pipeline
             'App\OneC\Message\ImportPackage': async_pipeline
             'App\MoySklad\Message\DiagnoseMappingsMessage': async_pipeline
             'App\MoySklad\Message\ApplyMappingBulkJobMessage': async_pipeline

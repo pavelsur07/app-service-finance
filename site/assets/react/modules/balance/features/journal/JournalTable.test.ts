@@ -7,7 +7,7 @@ import { JournalTable, kindText } from './JournalTable';
 const line = (name: string): JournalRow['accounts'][number] => ({ name, direction: 'increase' });
 const row: JournalRow = {
     id: 'd', number: '45', version: 1, kind: 'operation', status: 'posted', date: '2026-12-01', reason: 'Поставка', author: 'Анна', original: null, reversal: null, reversed: false,
-    fromCash: false, cashSource: null, accounts: [line('Товары'), { name: 'Деньги', direction: 'decrease' }], lines: 2, amount: '123456', uneven: false,
+    fromCash: false, cashSource: null, fromAccrual: false, accrualSource: null, accounts: [line('Товары'), { name: 'Деньги', direction: 'decrease' }], lines: 2, amount: '123456', uneven: false,
 };
 const render = (over: Partial<JournalRow>): string => renderToStaticMarkup(createElement(JournalTable, {
     items: [{ ...row, ...over }], currency: 'RUB', digits: 2, permissions: { prepare: true, post: true }, onDelete: () => undefined,
@@ -38,6 +38,7 @@ describe('JournalTable', () => {
 
     it('сторнированный называет номер сторно, сторно — исходный документ', () => {
         expect(render({ reversed: true, reversal: { id: 'r', number: '46' } })).toContain('документом № 46');
-        expect(kindText({ kind: 'reversal', original: { id: 'o', number: '41' }, fromCash: true })).toBe('Сторно к документу № 41 · из ДДС');
+        expect(kindText({ kind: 'reversal', original: { id: 'o', number: '41' }, fromCash: true, fromAccrual: false })).toBe('Сторно к документу № 41 · из ДДС');
+        expect(kindText({ kind: 'operation', original: null, fromCash: false, fromAccrual: true })).toContain(' · из ОПиУ');
     });
 });

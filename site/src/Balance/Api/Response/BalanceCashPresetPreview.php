@@ -8,7 +8,7 @@ use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 
 /** Предпросмотр шаблона: ничего не записано. */
-#[OA\Schema(required: ['digest', 'ready', 'transfers', 'missing', 'posted', 'outside', 'inflow', 'outflow', 'openings', 'effects', 'issues'])]
+#[OA\Schema(required: ['digest', 'ready', 'transfers', 'missing', 'posted', 'outside', 'inflow', 'outflow', 'openings', 'effects', 'issues', 'negative'])]
 final readonly class BalanceCashPresetPreview
 {
     /**
@@ -18,6 +18,7 @@ final readonly class BalanceCashPresetPreview
      * @param list<BalanceCashPresetOpening> $openings
      * @param list<BalanceCashPresetEffect> $effects
      * @param list<BalanceCashIssue> $issues
+     * @param list<BalanceCashPresetNegative> $negative разрешение присылается в `allowNegative` при применении
      */
     public function __construct(
         public string $digest,
@@ -34,6 +35,8 @@ final readonly class BalanceCashPresetPreview
         public array $effects,
         #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashIssue::class)))]
         public array $issues,
+        #[OA\Property(type: 'array', items: new OA\Items(ref: new Model(type: BalanceCashPresetNegative::class)))]
+        public array $negative,
     ) {
     }
 }

@@ -15,8 +15,11 @@ use App\Finance\Application\Command\CreatePLDocumentCommand;
 use App\Finance\Application\Command\CreatePLDocumentOperationCommand;
 use App\Finance\Application\CreatePLDocumentAction;
 use App\Finance\Application\DeletePLDocumentAction;
+use App\Finance\Application\DTO\AccrualCategory;
+use App\Finance\Application\DTO\AccrualDocument;
 use App\Finance\Application\DTO\PlPreviewColumn;
 use App\Finance\Application\DTO\PlPreviewResult;
+use App\Finance\Application\Service\AccrualDocuments;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\Document;
@@ -66,7 +69,27 @@ final class FinanceFacade
         private readonly CompanyFacade $companyFacade,
         private readonly PlFactMonthlyAmountsQuery $plFactMonthlyAmounts,
         private readonly PLDailyTotalRepository $dailyTotals,
+        private readonly AccrualDocuments $accruals,
     ) {
+    }
+
+    /**
+     * Действующие документы ОПиУ периода (границы включительно) как начисления, по дате и id. Только чтение.
+     *
+     * @param list<string>|null $ids null — все документы
+     * @param AccrualDocument|null $after последний документ прошлой порции
+     *
+     * @return list<AccrualDocument>
+     */
+    public function accrualDocuments(string $companyId, string $from, string $to, ?array $ids = null, ?AccrualDocument $after = null, ?int $limit = null): array
+    {
+        return $this->accruals->read($companyId, $from, $to, $ids, $after, $limit);
+    }
+
+    /** @return list<AccrualCategory> статьи ввода, строки которых начисляются */
+    public function accrualCategories(string $companyId): array
+    {
+        return $this->accruals->categories($companyId);
     }
 
     /** @return list<array{id:string,day:string,amount:string,currency:string}> */

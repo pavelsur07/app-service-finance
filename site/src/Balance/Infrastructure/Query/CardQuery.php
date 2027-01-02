@@ -172,7 +172,7 @@ SQL, $params, $types);
  SELECT document_id,CAST(:opening AS numeric)+SUM(SUM(change)) OVER (ORDER BY operation_date,posting_sequence ROWS UNBOUNDED PRECEDING) AS balance
  FROM entries GROUP BY document_id,operation_date,posting_sequence
 )
-SELECT e.id,e.document_id,e.number,e.kind,e.operation_date,e.reason,e.request_key LIKE 'cash:%' AS from_cash,b.id AS original_id,b.number AS original_number,e.account_name,e.is_left,e.change::text AS change,r.balance::text AS balance
+SELECT e.id,e.document_id,e.number,e.kind,e.operation_date,e.reason,e.request_key LIKE 'cash:%' AS from_cash,e.request_key LIKE 'accrual:%' AS from_accrual,b.id AS original_id,b.number AS original_number,e.account_name,e.is_left,e.change::text AS change,r.balance::text AS balance
 FROM entries e JOIN running r ON r.document_id=e.document_id LEFT JOIN balance_operations b ON b.company_id=:company AND b.id=e.original_operation_id
 WHERE $where
 ORDER BY e.operation_date DESC,e.posting_sequence DESC,e.id DESC

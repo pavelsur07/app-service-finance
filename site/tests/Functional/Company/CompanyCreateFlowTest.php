@@ -114,7 +114,7 @@ final class CompanyCreateFlowTest extends WebTestCaseBase
             "SELECT ar.code || ':' || a.code FROM balance_accounts a JOIN balance_articles ar ON ar.id = a.article_id WHERE a.company_id = ? ORDER BY a.code",
             [(string) $company->getId()],
         );
-        self::assertCount(28, $accounts);
+        self::assertCount(32, $accounts);
         self::assertContains('CASH_BANK:ACC_MAIN_BANK', $accounts);
         self::assertContains('INV_FULFILLMENT:ACC_INV_FF', $accounts);
     }

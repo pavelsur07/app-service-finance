@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Balance\Application;
 
 use App\Balance\Api\Response\BalanceCashAccount;
+use App\Balance\Api\Response\BalanceCashPartyOffer;
 use App\Balance\Api\Response\BalanceCashRule;
 use App\Balance\Api\Response\BalanceCashRules;
 use App\Balance\Domain\Policy\CashPostingRules;
@@ -96,12 +97,18 @@ final readonly class CashRulesTable
             }
         }
 
+        $offers = [];
+        foreach ($this->catalog->marketplaceParties($companyId, $plan['rows']) as $key => $row) {
+            $offers[] = new BalanceCashPartyOffer($key, $row['name'], $row['options'][0]);
+        }
+
         return new BalanceCashRules(
             $settings['revision'],
             $plan['profile'],
             count($single),
             $table,
             BalanceCashAccount::listOf($choices),
+            $offers,
         );
     }
 

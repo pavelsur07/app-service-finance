@@ -6,6 +6,7 @@ namespace App\Balance\Application;
 
 use App\Balance\Api\Response\BalanceCashIssue;
 use App\Balance\Api\Response\BalanceCashPresetEffect;
+use App\Balance\Api\Response\BalanceCashPresetNegative;
 use App\Balance\Api\Response\BalanceCashPresetOpening;
 use App\Balance\Api\Response\BalanceCashPresetPreview;
 use App\Balance\Domain\Policy\LedgerAmount;
@@ -30,6 +31,11 @@ final readonly class CashPresetView
             $currency = (string) ($this->query->book($companyId)['currency'] ?? '');
             $minor = static fn (string $amount): string => LedgerAmount::signedMinor($amount, $currency);
 
+            $denied = [];
+            foreach ($preview['denied'] as $id => $name) {
+                $denied[] = new BalanceCashPresetNegative($id, $name);
+            }
+
             return new BalanceCashPresetPreview(
                 $preview['digest'],
                 $preview['ready'],
@@ -42,6 +48,7 @@ final readonly class CashPresetView
                 array_values(array_map(static fn (array $row): BalanceCashPresetOpening => new BalanceCashPresetOpening($row['name'], $minor($row['cash']), null === $row['book'] ? null : $minor($row['book'])), $preview['openings'])),
                 array_values(array_map(static fn (array $row): BalanceCashPresetEffect => new BalanceCashPresetEffect($row['label'], $minor($row['before']), $minor($row['delta']), $minor($row['after']), $row['negative']), $preview['effects'])),
                 BalanceCashIssue::listOf($preview['issues']),
+                $denied,
             );
         });
     }

@@ -14,13 +14,16 @@ use App\Balance\Facade\BalanceFacade;
 use App\Balance\Security\BalanceAccess;
 use App\Cash\Facade\CashFacade;
 use App\Company\Facade\CounterpartyFacade;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Enum\PLDocumentSource;
+use App\Finance\Facade\PLCategoryFacade;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
 /**
  * @phpstan-import-type BalanceSource from CashFacade
  *
- * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>}
+ * @phpstan-type Settings array{owner:?string,rules:array<string,string>,revision:int,presetKeys?:list<string>,presetVersion?:int,undo?:list<string>,accrualFrom?:?string,accrualStart?:string}
  * @phpstan-type Choices array{money:array<string,BalancePostingAccount>,counter:array<string,BalancePostingAccount>}
  */
 final readonly class CashPostingSettings
@@ -29,7 +32,7 @@ final readonly class CashPostingSettings
     /** Счета выплат площадок: на всю статью не назначаются. */
     public const MARKETPLACES = ['ACC_AR_WB', 'ACC_AR_OZON'];
 
-    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties)
+    public function __construct(private Connection $db, private BalanceAccess $access, private BalanceFacade $balance, private CashFacade $cash, private BalanceStructureService $structure, private CounterpartyFacade $parties, private PLCategoryFacade $plCategories)
     {
     }
 
@@ -132,12 +135,13 @@ final readonly class CashPostingSettings
      *
      * @param array<string,string> $changes
      * @param string|list<string>|null $sources операции, для которых назначают счёт; у списка потерянный ключ — конфликт версий
+     * @param list<string> $allowNegative счета, которым вместе с правилами разрешается отрицательный остаток
      *
      * @return int новая версия настроек
      */
-    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null): int
+    public function save(string $companyId, string $actor, int $revision, array $changes, ?bool $enable = null, string|array|null $sources = null, ?string $batch = null, array $allowNegative = []): int
     {
-        return $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch): int {
+        return $this->db->transactional(function () use ($companyId, $actor, $revision, $changes, $enable, $sources, $batch, $allowNegative): int {
             $this->access->lockForMutation($companyId, $actor, 'manage');
             $book = $this->db->fetchAssociative('SELECT id,currency,start_date,initialized FROM balance_books WHERE company_id=? FOR UPDATE', [$companyId]);
             $this->access->require($companyId, $actor, 'manage');
@@ -199,6 +203,9 @@ final readonly class CashPostingSettings
                     }
                 }
                 $accounts = null;
+                if (null === $sources) {
+                    $allowed += array_fill_keys($this->accrualKeys($companyId, array_keys($changes)), 'counter');
+                }
                 foreach ($changes as $key => $value) {
                     if ('' === $value) {
                         unset($settings['rules'][$key]);
@@ -257,12 +264,16 @@ final readonly class CashPostingSettings
                     throw new BalanceLedgerException('Каждому денежному счету нужен отдельный счет баланса.');
                 }
             }
+            foreach ($allowNegative as $accountId) {
+                $this->structure->allowNegative($companyId, $actor, $accountId);
+            }
             if (null !== $enable) {
                 $settings['owner'] = $enable ? $actor : null;
             }
             ++$settings['revision'];
             if ([] !== $changes && null === $batch) {
                 $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
+                $this->db->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND failure IS NOT NULL', [$companyId]);
             }
             $this->db->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
             $this->db->insert('balance_audit_events', [
@@ -273,6 +284,59 @@ final readonly class CashPostingSettings
 
             return $settings['revision'];
         });
+    }
+
+    /**
+     * Ключи площадок и конечных статей ОПиУ этой компании.
+     *
+     * @param list<string> $keys
+     *
+     * @return list<string>
+     */
+    private function accrualKeys(string $companyId, array $keys): array
+    {
+        $keys = array_values(array_filter($keys, static fn (string $key): bool => str_starts_with($key, 'accrual:')));
+        if ([] === $keys) {
+            return [];
+        }
+        $known = [];
+        foreach (PLDocumentSource::cases() as $source) {
+            if ($source->isMarketplace()) {
+                $known[] = 'accrual:source:'.$source->value;
+            }
+        }
+        foreach ($this->plCategories->getTreeByCompanyId($companyId) as $category) {
+            if (PLCategoryType::LEAF_INPUT === $category->type) {
+                $known[] = 'accrual:category:'.$category->id;
+            }
+        }
+
+        return array_values(array_intersect($keys, $known));
+    }
+
+    /** Проводка изменила остатки: отказы из-за минуса, обработанные раньше неё, повторяются. */
+    public function retryNegative(string $companyId): void
+    {
+        foreach (['balance_cash_sources', 'balance_accrual_sources'] as $queue) {
+            // Занятую строку правит другая транзакция: её отметит триггер, а ждать её под блокировкой книги нельзя.
+            $this->db->executeStatement("UPDATE $queue SET due=CURRENT_TIMESTAMP WHERE company_id=? AND source_id IN (SELECT source_id FROM $queue WHERE company_id=? AND due IS NULL AND failure LIKE ? FOR UPDATE SKIP LOCKED)", [$companyId, $companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
+        }
+    }
+
+    /** Право владельца отозвано: автоматическое проведение ДДС и начислений останавливается. */
+    public function revoke(string $companyId, string $owner): void
+    {
+        $this->db->executeStatement(<<<'SQL'
+            WITH stopped AS (
+                UPDATE balance_books SET cash_settings=jsonb_set(cash_settings - 'owner','{revision}',to_jsonb((cash_settings->>'revision')::int+1)) || '{"owner":null}'::jsonb
+                WHERE company_id=? AND cash_settings->>'owner'=?
+                RETURNING id,company_id,cash_settings
+            )
+            INSERT INTO balance_audit_events(id,company_id,object_type,object_id,action,author_id,changes,created_at)
+            SELECT gen_random_uuid(),company_id,'book',id,'cash_settings',NULL,
+                jsonb_build_object('revision',cash_settings->'revision','previous_owner',?::text,'reason','access_revoked'),CURRENT_TIMESTAMP
+            FROM stopped
+            SQL, [$companyId, $owner, $owner]);
     }
 
     public static function today(): string

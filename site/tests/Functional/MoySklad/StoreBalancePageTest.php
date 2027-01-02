@@ -102,7 +102,7 @@ final class StoreBalancePageTest extends WebTestCaseBase
         $client->request('GET', '/moy-sklad/connections/'.$connectionId.'/stores');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-store="'.$store.'"] select', 'Склады фулфилмента');
-        self::assertSame(28, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id = ?', [$companyId]));
+        self::assertSame(32, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM balance_accounts WHERE company_id = ?', [$companyId]));
     }
 
     public function testSettingsRequireCounterAccountAndSaveForOwner(): void

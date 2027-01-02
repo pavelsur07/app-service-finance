@@ -50,8 +50,9 @@ final readonly class ProcessCashPostingAction
                         $reason = sprintf('ДДС %s, правила №%d', $sourceId, $settings['revision']);
                         $result['document_id'] = $this->ledger->replaceCashPosting($companyId, $owner, $state['document_id'], $source['date'] ?? $today, $reason, $sourceId.':'.Uuid::uuid7()->toString(), $lines);
                         $result['fingerprint'] = $fingerprint;
-                        // Расход мог опередить поступление на другом воркере.
-                        $this->db->executeStatement('UPDATE balance_cash_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND due IS NULL AND failure LIKE ?', [$companyId, BalanceLedgerService::NEGATIVE_BALANCE.'%']);
+                        // Начисление закрывается на счёте своей оплаты: счёт мог смениться.
+                        $this->db->executeStatement('UPDATE balance_accrual_sources SET due=CURRENT_TIMESTAMP WHERE company_id=? AND payment_id=?', [$companyId, $sourceId]);
+                        $this->settings->retryNegative($companyId);
                     }
                     $document = $result['document_id'] ?? (null === $fingerprint ? null : $state['document_id']);
                     $outcome = $result['failure'] ?? (null === $document ? 'Исключено' : 'Проведено');
@@ -67,17 +68,7 @@ final readonly class ProcessCashPostingAction
                     SQL, [Uuid::uuid7()->toString(), $companyId, $sourceId, $owner, json_encode(['result' => $outcome, 'document' => $document], \JSON_THROW_ON_ERROR)]);
             });
         } catch (AccessDeniedException) {
-            $this->db->executeStatement(<<<'SQL'
-                WITH stopped AS (
-                    UPDATE balance_books SET cash_settings=jsonb_set(cash_settings - 'owner','{revision}',to_jsonb((cash_settings->>'revision')::int+1)) || '{"owner":null}'::jsonb
-                    WHERE company_id=? AND cash_settings->>'owner'=?
-                    RETURNING id,company_id,cash_settings
-                )
-                INSERT INTO balance_audit_events(id,company_id,object_type,object_id,action,author_id,changes,created_at)
-                SELECT gen_random_uuid(),company_id,'book',id,'cash_settings',NULL,
-                    jsonb_build_object('revision',cash_settings->'revision','previous_owner',?::text,'reason','access_revoked'),CURRENT_TIMESTAMP
-                FROM stopped
-                SQL, [$companyId, $owner, $owner]);
+            $this->settings->revoke($companyId, $owner);
         }
     }
 

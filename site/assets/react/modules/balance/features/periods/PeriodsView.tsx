@@ -1,5 +1,6 @@
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { useResource } from '@/react/shared/lib/useResource';
+import { manualEffect } from '../cash/accrualModel';
 import { formatMinor, withSymbol } from '../common/money';
 import type { Periods } from './PeriodsWidget';
 
@@ -12,10 +13,13 @@ interface Result {
     month: string;
     through: string;
     asset: string;
-    checks: {completed:boolean; equal:boolean; states:boolean; cash?:boolean};
+    checks: {completed:boolean; equal:boolean; states:boolean; cash?:boolean; accruals?:boolean};
     drafts: number;
     error: string | null;
     cash: {total:number;missing:number} | null;
+    accruals: {total:number;missing:number;manualAmount:string;manualPartial:number} | null;
+    /** Документы ОПиУ, которые проводят вручную. */
+    manual: number;
 }
 
 interface ChecksProps {page: Periods; month:string; loading:boolean; onClose:()=>void; reload:()=>void}
@@ -39,6 +43,12 @@ export function Checks({page,month,loading,onClose,reload}: ChecksProps): JSX.El
                         {data.checks.cash !== undefined && <Row ok={data.checks.cash} title="Проводки ДДС сверены"
                             hint={data.cash ? 'Операций ' + data.cash.total + ', пропущено ' + data.cash.missing : 'Сверку проводит владелец'}
                             link={data.cash ? '/balance/cash?through=' + data.through : undefined} action="Открыть сверку"/>}
+                        {data.checks.accruals !== undefined && <Row ok={data.checks.accruals} title="Документы ОПиУ начислены"
+                            hint={data.accruals ? 'Документов ' + data.accruals.total + ', пропущено ' + data.accruals.missing : 'Сверку проводит владелец'}
+                            link={data.accruals ? '/balance/cash?tab=accruals&through=' + data.through : undefined} action="Открыть начисления"/>}
+                        {data.manual > 0 && <Row ok={false} warning title={'Документы ОПиУ, которые проводят вручную · ' + data.manual}
+                            hint={(data.accruals ? manualEffect(withSymbol(formatMinor(BigInt(data.accruals.manualAmount),page.digits),page.symbol), data.manual, data.accruals.manualPartial).trim() + ' ' : '') + 'Закрытию не мешают. Проверьте, что они проведены: сервис их не учитывает.'}
+                            link={data.accruals ? '/balance/cash?tab=accruals&through=' + data.through : undefined} action="Посмотреть документы"/>}
                         <Row ok={!data.drafts} warning title={'Черновики с датой месяца · ' + data.drafts}
                             hint={data.drafts ? 'Не входят в суммы и не мешают закрытию.' : undefined}
                             link={data.drafts ? '/balance/journal?status=draft&from=' + month + '&to=' + data.through : undefined} action="Посмотреть черновики"/>

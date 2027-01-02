@@ -818,6 +818,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/balance/accruals/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Документ Баланса по документу ОПиУ */
+        get: operations["get_api_balance_accrual_posting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accruals/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сверка документов ОПиУ с проводками без записи */
+        get: operations["get_api_balance_accruals_transfer_preview"];
+        put?: never;
+        /** Передать документы ОПиУ на проведение, до 500 за раз */
+        post: operations["post_api_balance_accruals_transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accruals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Начисления ОПиУ: состояние и правила */
+        get: operations["get_api_balance_accruals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/balance/accruals/automation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Включить начисления с месяца или остановить */
+        post: operations["post_api_balance_accruals_automation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/balance/articles/{id}/delete": {
         parameters: {
             query?: never;
@@ -4921,6 +4990,16 @@ export interface components {
             /** @default null */
             documentVersion: number | null;
         };
+        BalanceAccrualAutomationRequest: {
+            revision: number;
+            enabled: boolean;
+            from: string | null;
+        };
+        BalanceCashTransferRequest: {
+            /** Format: date */
+            date: string;
+            digest: string;
+        };
         BalanceCashRuleChange: {
             key: string;
             accountId: string | null;
@@ -4929,6 +5008,8 @@ export interface components {
             revision: number;
             changes: components["schemas"]["BalanceCashRuleChange"][];
             digest: string;
+            /** @default [] */
+            allowNegative: string[];
         };
         BalanceCashAssignRequest: {
             revision: number;
@@ -4947,11 +5028,6 @@ export interface components {
         BalanceCashAutomationRequest: {
             revision: number;
             enabled: boolean;
-        };
-        BalanceCashTransferRequest: {
-            /** Format: date */
-            date: string;
-            digest: string;
         };
         BalanceCashRevisionRequest: {
             revision: number;
@@ -5621,6 +5697,12 @@ export interface components {
              * @default false
              */
             confirmed: boolean;
+            /**
+             * @description Месяц расхода YYYY-MM. Документ получит последний день месяца, для месяца оплаты и без значения — день оплаты
+             * @default null
+             * @example 2026-12
+             */
+            expenseMonth: string | null;
         };
         CashTransactionRefundLinkRequest: {
             /** Format: uuid */
@@ -6952,6 +7034,76 @@ export interface components {
             articles: components["schemas"]["BalanceArticleRow"][];
             accounts: components["schemas"]["BalanceAccountRow"][];
         };
+        BalanceJournalLink: {
+            id: string;
+            number: string;
+        };
+        BalanceAccrualPosting: {
+            document: components["schemas"]["BalanceJournalLink"] | null;
+            waiting: boolean;
+            failure: string | null;
+        };
+        BalanceCashIssue: {
+            id: string;
+            text: string;
+        };
+        BalanceAccrualTransfer: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            date: string;
+            digest: string;
+            matched: boolean;
+            total: number;
+            missing: number;
+            ready: number;
+            cost: string;
+            manualProfit: number;
+            manual: number;
+            manualAmount: string;
+            manualPartial: number;
+            manualIssues: components["schemas"]["BalanceCashIssue"][];
+            issues: components["schemas"]["BalanceCashIssue"][];
+        };
+        BalanceCashTransferred: {
+            queued: number;
+        };
+        BalanceAccrualRule: {
+            key: string;
+            /** @enum {string} */
+            kind: "source" | "category";
+            name: string;
+            accountId: string | null;
+            suggested: string | null;
+        };
+        BalanceCashAccount: {
+            id: string;
+            name: string;
+            article: string;
+            code: string;
+            /** @enum {string} */
+            side: "asset" | "passive";
+            /** @enum {string} */
+            use: "money" | "counter";
+            marketplace: boolean;
+        };
+        BalanceAccrualView: {
+            revision: number;
+            enabled: boolean;
+            mine: boolean;
+            /** Format: date */
+            from: string | null;
+            /** Format: date */
+            start: string | null;
+            /** Format: date */
+            bookStart: string;
+            blocked: string | null;
+            rules: components["schemas"]["BalanceAccrualRule"][];
+            accounts: components["schemas"]["BalanceCashAccount"][];
+        };
+        BalanceCashRevision: {
+            revision: number;
+        };
         BalanceTurnover: {
             opening: string;
             increase: string;
@@ -6964,10 +7116,6 @@ export interface components {
             archived: boolean;
             amounts: components["schemas"]["BalanceTurnover"];
         };
-        BalanceJournalLink: {
-            id: string;
-            number: string;
-        };
         BalanceCardMove: {
             id: string;
             documentId: string;
@@ -6979,6 +7127,7 @@ export interface components {
             reason: string;
             original: components["schemas"]["BalanceJournalLink"] | null;
             fromCash: boolean;
+            fromAccrual: boolean;
             account: string;
             counterparts: string[];
             moreCounterparts: number;
@@ -7014,9 +7163,6 @@ export interface components {
             page: number;
             perPage: number;
             rows: components["schemas"]["BalanceCardMove"][];
-        };
-        BalanceCashRevision: {
-            revision: number;
         };
         BalanceCashAssigned: {
             revision: number;
@@ -7069,17 +7215,6 @@ export interface components {
             id: string;
             name: string;
             operations: number;
-        };
-        BalanceCashAccount: {
-            id: string;
-            name: string;
-            article: string;
-            code: string;
-            /** @enum {string} */
-            side: "asset" | "passive";
-            /** @enum {string} */
-            use: "money" | "counter";
-            marketplace: boolean;
         };
         BalanceCashActiveRule: {
             key: string;
@@ -7156,10 +7291,6 @@ export interface components {
             date: string;
             amount: string;
         };
-        BalanceCashIssue: {
-            id: string;
-            text: string;
-        };
         BalanceCashReconciliation: {
             /** Format: date */
             date: string;
@@ -7198,12 +7329,18 @@ export interface components {
             marketplaces: boolean;
             create: boolean;
         };
+        BalanceCashPartyOffer: {
+            key: string;
+            name: string;
+            accountId: string;
+        };
         BalanceCashRules: {
             revision: number;
             profile: string;
             single: number;
             rows: components["schemas"]["BalanceCashRule"][];
             accounts: components["schemas"]["BalanceCashAccount"][];
+            parties: components["schemas"]["BalanceCashPartyOffer"][];
         };
         BalanceCashPresetOpening: {
             name: string;
@@ -7217,6 +7354,10 @@ export interface components {
             after: string;
             negative: boolean;
         };
+        BalanceCashPresetNegative: {
+            id: string;
+            name: string;
+        };
         BalanceCashPresetPreview: {
             digest: string;
             ready: number;
@@ -7229,9 +7370,7 @@ export interface components {
             openings: components["schemas"]["BalanceCashPresetOpening"][];
             effects: components["schemas"]["BalanceCashPresetEffect"][];
             issues: components["schemas"]["BalanceCashIssue"][];
-        };
-        BalanceCashTransferred: {
-            queued: number;
+            negative: components["schemas"]["BalanceCashPresetNegative"][];
         };
         BalanceJournalAccount: {
             name: string;
@@ -7255,6 +7394,8 @@ export interface components {
             reversed: boolean;
             fromCash: boolean;
             cashSource: string | null;
+            fromAccrual: boolean;
+            accrualSource: string | null;
             accounts: components["schemas"]["BalanceJournalAccount"][];
             lines: number;
             amount: string | null;
@@ -13223,6 +13364,199 @@ export interface operations {
                 content?: never;
             };
             /** @description Статья счёта в архиве */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_accrual_posting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние; у документа без начисления все поля пусты */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAccrualPosting"];
+                };
+            };
+            /** @description Нет доступа к Балансу */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_accruals_transfer_preview: {
+        parameters: {
+            query: {
+                through: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAccrualTransfer"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_accruals_transfer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceCashTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Готово */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashTransferred"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или документы изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_balance_accruals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Готово */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAccrualView"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_balance_accruals_automation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceAccrualAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description Готово */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceCashRevision"];
+                };
+            };
+            /** @description Нужно право manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_conflict — настройки или документы изменились */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description balance_validation_failed — причина отказа */
             422: {
                 headers: {
                     [name: string]: unknown;

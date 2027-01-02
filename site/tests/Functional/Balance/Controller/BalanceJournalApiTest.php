@@ -26,7 +26,7 @@ final class BalanceJournalApiTest extends WebTestCaseBase
 
         $rows = $this->list($client)['items'];
 
-        self::assertSame(['id', 'number', 'version', 'kind', 'status', 'date', 'reason', 'author', 'original', 'reversal', 'reversed', 'fromCash', 'cashSource', 'accounts', 'lines', 'amount', 'uneven'], array_keys($rows[0]));
+        self::assertSame(['id', 'number', 'version', 'kind', 'status', 'date', 'reason', 'author', 'original', 'reversal', 'reversed', 'fromCash', 'cashSource', 'fromAccrual', 'accrualSource', 'accounts', 'lines', 'amount', 'uneven'], array_keys($rows[0]));
         self::assertSame([$reversal['id'], $posted['id']], [$rows[0]['id'], $rows[1]['id']]);
         self::assertSame([['id' => $posted['id'], 'number' => '2'], null, false], [$rows[0]['original'], $rows[0]['reversal'], $rows[0]['reversed']]);
         self::assertSame([null, ['id' => $reversal['id'], 'number' => '3'], true], [$rows[1]['original'], $rows[1]['reversal'], $rows[1]['reversed']]);

@@ -1,6 +1,6 @@
 import type { CashTab, CashUrl, RuleFilter } from './cash.types';
 
-const TABS: readonly CashTab[] = ['todo', 'rules', 'rec'];
+const TABS: readonly CashTab[] = ['todo', 'rules', 'accruals', 'rec'];
 const FILTERS: readonly RuleFilter[] = ['all', 'none', 'exceptions'];
 
 /** Прежние ссылки без `tab`: операция — «Разбор», дата — «Сверка», `mode=advanced` — «Правила». */
@@ -37,13 +37,14 @@ export function toSearch({ tab, filter, search, through, source }: CashUrl): str
     if (tab === 'todo' && source !== '') {
         params.set('source', source);
     }
-    if (tab === 'rules' && filter !== 'all') {
+    const list = tab === 'rules' || tab === 'accruals';
+    if (list && filter !== 'all') {
         params.set('filter', filter);
     }
-    if (tab === 'rules' && search !== '') {
+    if (list && search !== '') {
         params.set('q', search);
     }
-    if (tab === 'rec' && through !== '') {
+    if ((tab === 'rec' || tab === 'accruals') && through !== '') {
         params.set('through', through);
     }
     const text = params.toString();

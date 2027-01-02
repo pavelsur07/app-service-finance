@@ -52,7 +52,7 @@ export function OperationEditor({ card, options, csrfToken, canWrite, onReload }
     const allowLeave = useLeaveGuard(dirty);
     const listHref = ROUTES.index + window.location.search;
     const showError = (error: unknown): void => setNotice({ variant: 'danger', text: errorText(error) });
-    const pnlDocument = useCreateDocument(cash, card?.id ?? '', showError);
+    const pnlDocument = useCreateDocument(cash, card?.id ?? '', card?.occurred_at ?? '');
 
     // После отказа — на первое поле с ошибкой, без ошибок у полей — на сводку.
     useEffect(() => {

@@ -43,6 +43,10 @@ export interface DocumentData {
     fromCash: boolean;
     /** Операция ДДС для ссылки «Источник ДДС» — только владельцу. */
     cashSource: string | null;
+    /** Документ создан документом ОПиУ. */
+    fromAccrual: boolean;
+    /** Документ ОПиУ для ссылки — только владельцу. */
+    accrualSource: string | null;
     /** Корректировка до остатка: счёт и остаток в минимальных единицах. */
     target: { accountId: string; balance: string } | null;
 }

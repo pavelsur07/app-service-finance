@@ -31,7 +31,7 @@ final class BalanceCardApiTest extends WebTestCaseBase
         $movements = $this->ok($client, 'GET', '/api/balance/movements?'.self::PERIOD);
         self::assertSame(array_column($movements['rows'], 'amounts', 'id')[$asset], $card['amounts']);
         self::assertSame([[$second, '-400', '10901'], [$first, '1001', '11301'], [$third, '200', '10300']], $this->moves($card));
-        self::assertSame(['id', 'documentId', 'number', 'kind', 'date', 'reason', 'original', 'fromCash', 'account', 'counterparts', 'moreCounterparts', 'change', 'balance'], array_keys($card['rows'][0]));
+        self::assertSame(['id', 'documentId', 'number', 'kind', 'date', 'reason', 'original', 'fromCash', 'fromAccrual', 'account', 'counterparts', 'moreCounterparts', 'change', 'balance'], array_keys($card['rows'][0]));
         self::assertSame(['operation', '2026-09-10', 'Взнос', null, false, ['Внесенный капитал'], 0], [$card['rows'][1]['kind'], $card['rows'][1]['date'], $card['rows'][1]['reason'], $card['rows'][1]['original'], $card['rows'][1]['fromCash'], $card['rows'][1]['counterparts'], $card['rows'][1]['moreCounterparts']]);
         self::assertSame([3, ['all' => 3, 'increase' => 2, 'decrease' => 1], 3, '801'], [$card['moves'], $card['counts'], $card['total'], $card['found']]);
     }

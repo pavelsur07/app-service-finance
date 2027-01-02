@@ -7,12 +7,13 @@ namespace App\Balance\Api\Response;
 use OpenApi\Attributes as OA;
 
 /** Движение карточки: строка проведённого документа. */
-#[OA\Schema(required: ['id', 'documentId', 'number', 'kind', 'date', 'reason', 'original', 'fromCash', 'account', 'counterparts', 'moreCounterparts', 'change', 'balance'])]
+#[OA\Schema(required: ['id', 'documentId', 'number', 'kind', 'date', 'reason', 'original', 'fromCash', 'fromAccrual', 'account', 'counterparts', 'moreCounterparts', 'change', 'balance'])]
 final readonly class BalanceCardMove
 {
     /**
      * @param BalanceJournalLink|null $original исходный документ сторно
      * @param bool $fromCash документ создан операцией ДДС
+     * @param bool $fromAccrual документ создан документом ОПиУ
      * @param string $account название счёта строки
      * @param list<string> $counterparts первые счета противоположной стороны документа
      * @param int $moreCounterparts сколько ещё счетов на той стороне
@@ -30,6 +31,7 @@ final readonly class BalanceCardMove
         public string $reason,
         public ?BalanceJournalLink $original,
         public bool $fromCash,
+        public bool $fromAccrual,
         public string $account,
         #[OA\Property(type: 'array', items: new OA\Items(type: 'string'))]
         public array $counterparts,
@@ -54,6 +56,7 @@ final readonly class BalanceCardMove
             (string) $row['reason'],
             null === $row['original_id'] ? null : new BalanceJournalLink((string) $row['original_id'], (string) $row['original_number']),
             (bool) $row['from_cash'],
+            (bool) $row['from_accrual'],
             (string) $row['account_name'],
             $counterparts['names'],
             $counterparts['total'] - \count($counterparts['names']),

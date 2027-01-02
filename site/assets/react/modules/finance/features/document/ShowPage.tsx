@@ -5,7 +5,7 @@ import { BlockSkeleton, LoadState } from '@/react/shared/ui/LoadState';
 import { plainMoney } from './amounts';
 import { basisLink } from './Basis';
 import { API_URLS, ROUTES } from './document.api';
-import type { Card } from './document.api';
+import type { BalancePosting, Card } from './document.api';
 import { cardCrumb, cardTitle, DocumentHead } from './DocumentHead';
 import type { SavedDocumentPageProps } from './EditorPages';
 import { FxRate } from './FxRate';
@@ -59,12 +59,31 @@ export function DocumentCard({ card }: { card: Card }): JSX.Element {
                         <div><dt>Проект</dt><dd>{card.project?.name ?? '—'}</dd></div>
                         {card.basis !== null && <div><dt>Основание</dt><dd>{basisLink(card.basis)}</dd></div>}
                         <FxRate card={card} />
+                        <BalanceFact id={card.id} />
                     </dl>
                     {card.description && <p className="vf-docform-note">{card.description}</p>}
                 </div>
             </section>
             <OperationsTable card={card} />
         </>
+    );
+}
+
+/** Начисление в Балансе; без доступа к нему или без начисления строки нет. */
+function BalanceFact({ id }: { id: string }): JSX.Element | null {
+    const { data } = useResource<BalancePosting>(API_URLS.balance(id));
+    if (data === null || (data.document === null && !data.waiting && data.failure === null)) {
+        return null;
+    }
+
+    return (
+        <div>
+            <dt>Баланс</dt>
+            <dd>
+                {data.document !== null && <a href={ROUTES.balanceDocument(data.document.id)}>Документ № {data.document.number}</a>}
+                {data.failure !== null ? <div>{data.failure}</div> : data.waiting && <div>Ожидает проведения</div>}
+            </dd>
+        </div>
     );
 }
 
