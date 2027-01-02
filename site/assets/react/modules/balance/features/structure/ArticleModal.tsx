@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import { Modal } from '@/react/shared/ui/Modal';
 import { useBalanceSave } from '../common/useBalanceSave';
@@ -43,13 +44,15 @@ export function ArticleModal({items,editor,csrfToken}:Props):JSX.Element {
                 :'Статья «'+name+'» будет удалена.'}</p> :
             <fieldset disabled={busy || current?.archived} className="border-0 p-0 m-0">
                 <label className="form-label">Название<input className="form-control" value={name} maxLength={255} required onChange={e=>setName(e.target.value)}/></label>
-                <label className="form-label">Группа<select className="form-select" disabled={locked.group} value={parentId} onChange={e=>{
-                    setSide(type);parent(e.target.value);
-                }}>
-                    <option value="">Верхний уровень</option>
-                    {group && !options.includes(group) && <option disabled value={group.id}>{group.name}</option>}
-                    {options.map(a=><option key={a.id} value={a.id}>{a.type==='asset'?'Актив':'Пассив'} · {a.name}</option>)}
-                </select></label>
+                <label className="form-label" htmlFor="balance-group">Группа</label>
+                <ReferenceField
+                    tree dictionary="balanceGroups" buttonProps={{id: 'balance-group'}} disabled={locked.group}
+                    items={options.map(item => ({
+                        ...item, name: item.parentId ? item.name : (item.type === 'asset' ? 'Актив' : 'Пассив') + ' · ' + item.name,
+                    }))}
+                    placeholder="Верхний уровень" allLabel="Верхний уровень"
+                    value={parentId} label={group?.name} onChange={id => { setSide(type); parent(id); }}
+                />
                 <div className="form-label">Сторона</div>
                 <div className="vf-bx-seg btn-group mb-3">{(['asset','passive'] as const).map(value=>
                     <button className={type===value?'btn btn-primary':'btn'} aria-pressed={type===value} key={value} disabled={!!parentId || locked.classification} onClick={()=>setSide(value)}>{value==='asset'?'Актив':'Пассив'}</button>)}</div>

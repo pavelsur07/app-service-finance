@@ -16,6 +16,7 @@ use OpenApi\Attributes as OA;
 final readonly class BalanceCashAccount
 {
     /**
+     * @param list<array{id:string,name:string}> $articlePath
      * @param string $article путь статьи
      * @param string $use `money` — денежный счёт, `counter` — счёт расчётов
      * @param bool $marketplace счёт площадки: на всю статью не назначается
@@ -30,6 +31,8 @@ final readonly class BalanceCashAccount
         #[OA\Property(type: 'string', enum: ['money', 'counter'])]
         public string $use,
         public bool $marketplace,
+        #[OA\Property(type: 'array', items: new OA\Items(required: ['id', 'name'], properties: [new OA\Property(property: 'id', type: 'string'), new OA\Property(property: 'name', type: 'string')], type: 'object'))]
+        public array $articlePath = [],
     ) {
     }
 
@@ -43,7 +46,7 @@ final readonly class BalanceCashAccount
         $rows = [];
         foreach ($choices as $use => $accounts) {
             foreach ($accounts as $account) {
-                $rows[] = new self($account->id, $account->name, $account->articlePath, $account->code, $account->isAsset ? 'asset' : 'passive', $use, in_array($account->code, CashPostingSettings::MARKETPLACES, true));
+                $rows[] = new self($account->id, $account->name, $account->articlePath, $account->code, $account->isAsset ? 'asset' : 'passive', $use, in_array($account->code, CashPostingSettings::MARKETPLACES, true), $account->articles);
             }
         }
 

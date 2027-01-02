@@ -106,22 +106,22 @@ final readonly class BalanceFacade
         foreach ($this->ledgerQuery->articles($companyId) as $article) {
             $articles[(string) $article['id']] = $article;
         }
-        $path = static function (string $id) use ($articles): ?string {
+        $path = static function (string $id) use ($articles): ?array {
             $names = [];
             for ($current = $articles[$id] ?? null; null !== $current; $current = null === $current['parent_id'] ? null : ($articles[(string) $current['parent_id']] ?? null)) {
                 if ($current['is_archived']) {
                     return null;
                 }
-                array_unshift($names, (string) $current['name']);
+                array_unshift($names, ['id' => (string) $current['id'], 'name' => (string) $current['name']]);
             }
 
-            return [] === $names ? null : implode(' / ', $names);
+            return [] === $names ? null : $names;
         };
         $result = [];
         foreach ($this->ledgerQuery->accounts($companyId) as $account) {
             $articlePath = $account['is_archived'] ? null : $path((string) $account['article_id']);
             if (null !== $articlePath) {
-                $result[] = new BalancePostingAccount((string) $account['id'], (string) $account['code'], (string) $account['name'], $articlePath, 'asset' === $account['type']);
+                $result[] = new BalancePostingAccount((string) $account['id'], (string) $account['code'], (string) $account['name'], implode(' / ', array_column($articlePath, 'name')), 'asset' === $account['type'], $articlePath);
             }
         }
 

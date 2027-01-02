@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -39,9 +40,8 @@ export function AccountDialog({ account, list, csrfToken, onSaved, onDeleted, on
     const locked = account?.hasPostings ?? false;
     // Движения могли появиться, пока окно открыто: закреплённые поля — всегда из счёта.
     const form: AccountForm = account !== null && locked ? { ...draft, articleId: account.articleId, allowNegative: account.allowNegative } : draft;
-    const groups = articleGroups(list.articles);
     const article = list.articles.find((item) => item.id === form.articleId);
-    const listed = groups.some((group) => group.options.some((option) => option.id === form.articleId));
+
 
     // Фокус на первой ошибке — только после отказа: при правке поля он остаётся у пользователя.
     useEffect(() => {
@@ -146,15 +146,13 @@ export function AccountDialog({ account, list, csrfToken, onSaved, onDeleted, on
                         ) : (
                             <>
                                 <label className="form-label" htmlFor="account-articleId">Статья баланса<Required /></label>
-                                <select {...attributes('articleId', 'form-select')} value={form.articleId} onChange={(e) => patch({ articleId: e.target.value })}>
-                                    <option value="">Выберите статью</option>
-                                    {!listed && article !== undefined && <option value={article.id} disabled>{article.path} (в архиве)</option>}
-                                    {groups.map((group) => (
-                                        <optgroup key={group.label} label={group.label}>
-                                            {group.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-                                        </optgroup>
-                                    ))}
-                                </select>
+                                <ReferenceField
+                                    tree dictionary="balanceArticles" items={articleGroups(list.articles)}
+                                    placeholder="Выберите статью" allLabel="Выберите статью"
+                                    buttonProps={attributes('articleId', 'form-select')}
+                                    label={article?.archived ? article.path + ' (в архиве)' : undefined}
+                                    value={form.articleId} onChange={(articleId) => patch({ articleId })}
+                                />
                                 {error('articleId')}
                             </>
                         )}

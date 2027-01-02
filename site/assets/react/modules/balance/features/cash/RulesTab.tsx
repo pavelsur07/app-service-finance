@@ -125,7 +125,7 @@ export function RulesTab(props: RulesTabProps): JSX.Element {
                                         <tbody key={section}>
                                             <tr className="vf-bk-sec"><td colSpan={5}>{title}</td></tr>
                                             {rows.map((rule) => (
-                                                <RuleRow key={rule.key} rule={rule} rules={rules} edits={edits} error={errors[rule.key]} disabled={busy} onEdit={(value) => edit(rule, value)} onException={() => setDialog(rule)} />
+                                                <RuleRow onReload={reload} key={rule.key} rule={rule} rules={rules} edits={edits} error={errors[rule.key]} disabled={busy} onEdit={(value) => edit(rule, value)} onException={() => setDialog(rule)} />
                                             ))}
                                         </tbody>
                                     );

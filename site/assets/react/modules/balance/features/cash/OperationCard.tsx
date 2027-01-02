@@ -3,7 +3,7 @@ import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { useResource } from '@/react/shared/lib/useResource';
 import { BlockSkeleton, LoadState } from '@/react/shared/ui/LoadState';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { AccountHint } from './AccountHint';
 import { operationUrl, PAGES } from './cash.api';
 import type { ActiveRule, AssignRequest, CashGroup, CashAccount, CashOperation, CashPart, Money, Scope } from './cash.types';
@@ -108,7 +108,7 @@ function Part({ operation, part, accounts, rules, groups, money, onSave }: Omit<
                 {part.categoryId === null && <div className="vf-bk-s"><a href={PAGES.transaction(operation.id)}>Укажите статью в ДДС</a>, чтобы создать правило</div>}
             </div>
             <div>
-                <AccountPicker accounts={accounts} account={account} recommended={part.options} label={label} onSelect={setPicked} />
+                <AccountCell accounts={accounts} account={account} recommended={part.options} label={label} onSelect={setPicked} />
                 <AccountHint row={part} account={account} accounts={accounts} onPick={setPicked} />
                 {account !== null && <span className="vf-bk-hint">{effectText(operation.inflow, account, BigInt(part.amount), money)}</span>}
             </div>

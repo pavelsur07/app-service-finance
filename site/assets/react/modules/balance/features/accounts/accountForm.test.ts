@@ -1,3 +1,4 @@
+import { indexItems } from '@/react/shared/reference-picker/model';
 import { describe, expect, it } from 'vitest';
 import { articleGroups, formOf, isDirty, validate } from './accountForm';
 import type { AccountRow, ArticleRow } from './accounts.types';
@@ -24,15 +25,16 @@ describe('форма счёта', () => {
 
     it('предлагает только действующие конечные статьи по сторонам', () => {
         const list = [article('root', 'asset', { kind: 'group' }), article('money', 'asset', { kind: 'group', parentId: 'root' }), article('bank', 'asset', { parentId: 'money' }), article('tax', 'asset', { parentId: 'root' }), article('old', 'asset', { archived: true }), article('group', 'asset', { kind: 'group' }), article('capital', 'passive')];
-        expect(articleGroups(list)).toEqual([
-            { label: 'Актив', options: [{ id: 'bank', label: 'money / bank' }, { id: 'tax', label: 'tax' }] },
-            { label: 'Пассив', options: [{ id: 'capital', label: 'capital' }] },
-        ]);
+        const data = indexItems(articleGroups(list));
+        expect(data.all.filter(i => i.selectable).map(i => i.id)).toEqual(['bank', 'tax', 'capital']);
+        expect(data.map.get('bank')?.path).toBe('Актив › root › money');
+        expect(data.map.get('capital')?.path).toBe('Пассив');
     });
 
     it('одинаковые подписи из разных групп различает полным путём', () => {
         const group = (id: string): ArticleRow => article(id, 'asset', { kind: 'group', path: id });
         const list = [group('current'), group('fixed'), article('a', 'asset', { parentId: 'current', name: 'Прочие', path: 'Оборотные / Прочие' }), article('b', 'asset', { parentId: 'fixed', name: 'Прочие', path: 'Внеоборотные / Прочие' })];
-        expect(articleGroups(list)[0]?.options.map((option) => option.label)).toEqual(['Оборотные / Прочие', 'Внеоборотные / Прочие']);
+        const data = indexItems(articleGroups(list));
+        expect(data.map.get('a')?.path).not.toBe(data.map.get('b')?.path);
     });
 });

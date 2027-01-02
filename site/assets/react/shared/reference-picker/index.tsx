@@ -6,6 +6,7 @@ import type { PanelProps } from './ReferencePanel';
 import { indexItems } from './model';
 
 interface Props extends PanelProps {
+    autoOpen?: boolean;
     value?: string;
     onChange?: (id: string) => void;
     placeholder?: string;
@@ -34,13 +35,14 @@ function Trigger({
     buttonProps,
     disabled,
     icon,
+    autoOpen = false,
     size = 'm',
     name,
     ...panel
 }: TriggerProps): JSX.Element {
     const uid = useId();
     const button = useRef<HTMLButtonElement>(null);
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState(autoOpen && !disabled);
     const close = useCallback(() => {
         setOpen(false);
         button.current?.focus({ preventScroll: true });

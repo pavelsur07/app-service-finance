@@ -1,12 +1,13 @@
 import { cn } from '@/react/shared/lib/cn';
 import { FieldError } from '@/react/shared/ui/FieldError';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { PAGES } from './cash.api';
 import type { AccrualRule, CashAccount } from './cash.types';
 import type { RuleEdits } from './rulesModel';
 import { changedMeanwhile, valueOf } from './rulesModel';
 
 export interface AccrualRowProps {
+    onReload: () => void;
     rule: AccrualRule;
     accounts: readonly CashAccount[];
     edits: RuleEdits;
@@ -17,7 +18,7 @@ export interface AccrualRowProps {
 }
 
 /** Строка правила начисления: счёт расчётов площадки или статьи. */
-export function AccrualRow({ rule, accounts, edits, error, disabled, onEdit }: AccrualRowProps): JSX.Element {
+export function AccrualRow({ onReload, rule, accounts, edits, error, disabled, onEdit }: AccrualRowProps): JSX.Element {
     const value = valueOf(rule, edits);
     const changed = rule.key in edits;
     const account = accounts.find(({ id }) => id === value) ?? null;
@@ -30,7 +31,7 @@ export function AccrualRow({ rule, accounts, edits, error, disabled, onEdit }: A
                 {changedMeanwhile(rule, edits) && <div className="vf-bk-s is-bad">Пока вы меняли строку, сохранили другой счёт. Сохранение заменит его вашим выбором</div>}
             </td>
             <td className="vf-bk-r-acc">
-                <AccountPicker
+                <AccountCell
                     accounts={accounts}
                     account={account}
                     placeholder={value === null ? undefined : 'Счёт недоступен'}
@@ -39,7 +40,7 @@ export function AccrualRow({ rule, accounts, edits, error, disabled, onEdit }: A
                     disabled={disabled}
                     invalid={error !== undefined}
                     describedBy={error === undefined ? undefined : `rule-${rule.key}`}
-                    create={{ href: PAGES.newAccount, onOpen: () => undefined }}
+                    create={{ href: PAGES.newAccount, onOpen: () => window.addEventListener('focus', onReload, { once: true }) }}
                     onSelect={onEdit}
                 />
                 {error !== undefined && <FieldError id={`rule-${rule.key}`} role="alert">{error}</FieldError>}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
-import type { PickAccount } from '../common/AccountPicker';
+import type { PickAccount } from '../common/accountItems';
 import { NotStarted } from '../common/PeriodStart';
 import { toDecimal, formatShort, withSymbol } from '../common/money';
 import { PAGES } from '../document/document.api';

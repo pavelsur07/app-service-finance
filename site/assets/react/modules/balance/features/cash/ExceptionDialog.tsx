@@ -4,7 +4,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { DirectoryReference } from '@/react/shared/reference-picker/References';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { isConflict } from './cash.api';
 import type { CashAccount, CashRule } from './cash.types';
 
@@ -74,7 +74,7 @@ export function ExceptionDialog({ rule, taken, accounts, onSave, onReload, onClo
                 {exists && <FieldError id="cash-exception-exists" role="alert">Исключение для этого контрагента уже есть: измените его в таблице.</FieldError>}
             </div>
             <div className="form-label">Счёт баланса<Required /></div>
-            <AccountPicker accounts={accounts} account={accounts.find(({ id }) => id === accountId) ?? null} recommended={rule.options} label="исключение" onSelect={setAccountId} />
+            <AccountCell accounts={accounts} account={accounts.find(({ id }) => id === accountId) ?? null} recommended={rule.options} label="исключение" onSelect={setAccountId} />
             <div className="form-hint mt-2">Действует вместо правила статьи, только для этого контрагента.</div>
             {error !== null && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}
         </Modal>

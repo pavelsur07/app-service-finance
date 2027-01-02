@@ -145,6 +145,10 @@ final class BalanceLedgerUiTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $props = json_decode((string) $client->getCrawler()->filter('[data-island="balance-target"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
         self::assertFalse($props['canPost']);
+        foreach ($props['accounts'] as $choice) {
+            self::assertNotEmpty($choice['articlePath']);
+            self::assertSame($choice['article'], $choice['articlePath'][array_key_last($choice['articlePath'])]['name']);
+        }
         $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $props['csrfToken']]);
         self::assertResponseStatusCodeSame(403);
     }

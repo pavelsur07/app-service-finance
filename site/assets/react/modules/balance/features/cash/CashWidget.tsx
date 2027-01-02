@@ -166,6 +166,7 @@ export function CashWidget({ slots, csrfToken, today, startDate, currency, digit
                         <>
                             {url.source !== '' && <OperationCard key={url.source} id={url.source} accounts={data.accounts.filter(({ use }) => use === 'counter')} rules={data.rules} groups={data.groups} money={money} onAssign={assign} onClose={() => go({ source: '' })} />}
                             <ReviewTab
+                                onReload={resource.reload}
                                 view={data}
                                 money={money}
                                 choices={choices}

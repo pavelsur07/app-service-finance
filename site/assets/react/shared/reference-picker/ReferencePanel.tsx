@@ -19,6 +19,8 @@ export interface PanelProps {
     close?: () => void;
     children?: ReactNode;
     top?: ReactNode;
+    recommended?: readonly string[];
+    actions?: readonly { label: string; run: () => void }[];
     create?: (back: () => void, pick: (item: PickerItem) => void) => ReactNode;
 }
 export function ReferencePanel({
@@ -35,6 +37,8 @@ export function ReferencePanel({
     close,
     children,
     top,
+    recommended,
+    actions,
     create,
 }: PanelProps): JSX.Element {
     const uid = useId();
@@ -107,12 +111,13 @@ export function ReferencePanel({
     const rows = useMemo(() => {
         const result = rowsFor(data, expanded, load ? '' : q);
         const recentItems = loadRecent ? indexItems(resolved) : data;
-        const prefix: typeof result = (!q && (loadRecent || items.length >= 8) && !onApply ? recent : []).flatMap((id) => {
+        const suggestions = recommended ?? ((loadRecent || items.length >= 8) ? recent : []);
+        const prefix: typeof result = (!q && !onApply ? [...new Set(suggestions)] : []).flatMap((id) => {
             const item = recentItems.map.get(id);
             return item?.selectable
                 ? [
                       {
-                          item: { ...item, section: 'Недавние' },
+                          item: { ...item, section: recommended ? 'Подходят по шаблону' : 'Недавние' },
                           depth: 0,
                           childCount: 0,
                           open: false,
@@ -134,10 +139,11 @@ export function ReferencePanel({
                 last: false,
             });
         return [...prefix, ...result];
-    }, [data, expanded, q, load, recent, loadRecent, resolved, items.length, allLabel, onApply]);
+    }, [data, expanded, q, load, recommended, recent, loadRecent, resolved, items.length, allLabel, onApply]);
     const checked = new Set(draft.flatMap((id) => leaves(data, id)));
     const selected = rows.findIndex((r) => r.item.id === selectedId || initial.has(r.item.id));
-    const active = Math.min(cursor ?? (q ? 0 : Math.max(0, selected)), rows.length - 1);
+    const firstHit = q ? rows.findIndex((row) => row.item.selectable) : selected;
+    const active = Math.min(cursor ?? Math.max(0, firstHit), rows.length - 1);
     const rendered = Math.max(limit, active + 1);
     const toggle = (id: string): void =>
         setExpanded((prev) => {
@@ -193,7 +199,7 @@ export function ReferencePanel({
             } else if (e.key === 'Tab') {
                 e.stopPropagation();
                 const buttons = [
-                    ...root.current.querySelectorAll<HTMLElement>('input,select,button:not(:disabled),[data-cursor]'),
+                    ...root.current.querySelectorAll<HTMLElement>('a[href],input,select,button:not(:disabled),[data-cursor]'),
                 ].filter((el) => el.tabIndex >= 0 && el.offsetWidth);
                 if (document.activeElement === (e.shiftKey ? buttons[0] : buttons.at(-1))) close();
             }
@@ -267,7 +273,7 @@ export function ReferencePanel({
                 role={isTree ? 'tree' : 'listbox'}
                 aria-multiselectable={!!onApply}
                 aria-label="Значения"
-                {...(!searchable ? { ...control, tabIndex: 0 } : {})}
+                {...(!searchable ? { ...control, tabIndex: 0 } : {tabIndex: -1})}
             >
                 {busy ? (
                     <div role="status">Ищем…</div>
@@ -340,7 +346,7 @@ export function ReferencePanel({
                                                         .join(' · ')}
                                                 </small>
                                             </span>
-                                            {item.aside}
+                                            {item.aside && <strong className="vf-reference-aside">{item.aside}</strong>}
                                             {childCount > 0 && <small className="badge">{childCount}</small>}
                                             {chosen && !onApply && <b>✓</b>}
                                         </button>
@@ -356,6 +362,9 @@ export function ReferencePanel({
                     </>
                 )}
             </div>
+            {actions?.map(({label, run}) => (
+                <button key={label} type="button" className="btn btn-link" onClick={() => {close?.(); run();}}>{label}</button>
+            ))}
             {children}
             {create && (
                 <button type="button" className="btn btn-link" onClick={() => setAdding(true)}>

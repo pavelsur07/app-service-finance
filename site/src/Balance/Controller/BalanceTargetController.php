@@ -50,6 +50,7 @@ final class BalanceTargetController extends AbstractController
         $currency = (string) ($book['currency'] ?? 'RUB');
         $today = \App\Balance\Application\CashPostingSettings::today();
         $permissions = $this->access->permissions($companyId);
+        $paths = array_column($this->query->categories($companyId), 'articlePath', 'id');
         $props = [
             'id' => $id, 'name' => $account['name'], 'side' => $account['type'], 'allowNegative' => $account['allow_negative'],
             'today' => $today, 'start' => $book['start_date'] ?? $today, 'initialized' => $book['initialized'] ?? false, 'manage' => $permissions['manage'], 'canPost' => $permissions['post'],
@@ -57,7 +58,7 @@ final class BalanceTargetController extends AbstractController
             'reason' => $document['reason'] ?? '', 'lines' => $lines, 'documentId' => $document['id'] ?? null, 'documentVersion' => $document['version'] ?? null,
             'digits' => \Symfony\Component\Intl\Currencies::getFractionDigits($currency), 'symbol' => \Symfony\Component\Intl\Currencies::getSymbol($currency, 'ru'),
             'requestKey' => Uuid::uuid7()->toString(),
-            'accounts' => array_map(static fn (array $a): array => ['id' => $a['id'], 'name' => $a['name'], 'article' => $a['article_name'], 'code' => $a['code'], 'side' => $a['type'], 'archived' => $a['is_archived']], $this->query->accounts($companyId)),
+            'accounts' => array_map(static fn (array $a): array => ['id' => $a['id'], 'name' => $a['name'], 'article' => $a['article_name'], 'articlePath' => $paths[$a['article_id']] ?? [], 'code' => $a['code'], 'side' => $a['type'], 'archived' => $a['is_archived']], $this->query->accounts($companyId)),
         ];
 
         return $this->render('balance/target.html.twig', compact('book', 'permissions', 'props', 'account', 'document'));

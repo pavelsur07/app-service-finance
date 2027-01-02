@@ -39,6 +39,7 @@
     border-color: var(--vf-primary);
     box-shadow: var(--vf-shadow-focus);
 }
+.vf-reference-cell > button[aria-invalid='true'],
 .vf-reference-field > button[aria-invalid='true'] {
     border-color: var(--vf-red);
 }
@@ -172,4 +173,16 @@
 .row > .vf-reference-column {
     flex: 1 1 calc(var(--vf-ref-m) + var(--tblr-gutter-x, 1rem));
     min-width: 0;
+}
+
+.vf-reference-aside {
+    flex: none;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.vf-reference-row button:has(.vf-reference-aside) > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }

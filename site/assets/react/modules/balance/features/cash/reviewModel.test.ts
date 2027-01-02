@@ -3,7 +3,7 @@ import type { CashAccount, CashGroup } from './cash.types';
 import { affectedAmount, assignedText, chosenAccount, effectText, optionsText, replaceText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
 
 const money = { digits: 2, symbol: '₽' };
-const account = (over: Partial<CashAccount> = {}): CashAccount => ({ id: 'a', name: 'Поставщики', article: 'Кредиторка', code: 'A', side: 'passive', use: 'counter', marketplace: false, ...over });
+const account = (over: Partial<CashAccount> = {}): CashAccount => ({ id: 'a', name: 'Поставщики', article: 'Кредиторка', articlePath: [], code: 'A', side: 'passive', use: 'counter', marketplace: false, ...over });
 const operation = (id: string, amount: string): CashGroup['operations'][number] => ({ id, amount, date: '2026-12-01', account: 'Касса', description: '', closed: false });
 const group = (over: Partial<CashGroup> = {}): CashGroup => ({
     id: 'g', inflow: false, categoryId: 'c', category: 'Поставщики', partyId: 'p', party: 'ООО', count: 2, amount: '3000', articleCount: 5, articleAmount: '10000',

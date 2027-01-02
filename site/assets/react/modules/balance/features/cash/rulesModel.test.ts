@@ -6,7 +6,7 @@ import { accountsFor, changedMeanwhile, countOf, CREATE, keepEdits, presetRows, 
 const rule = (key: string, over: Partial<CashRule> = {}): CashRule => ({
     key, section: 'out', parent: null, name: key, accountId: null, origin: 'none', operations: 0, unavailable: null, options: [], hint: false, suggested: null, marketplaces: false, create: false, ...over,
 });
-const account = (id: string, over: Partial<CashAccount> = {}): CashAccount => ({ id, name: id, article: '', code: id, side: 'asset', use: 'counter', marketplace: false, ...over });
+const account = (id: string, over: Partial<CashAccount> = {}): CashAccount => ({ id, name: id, article: '', articlePath: [], code: id, side: 'asset', use: 'counter', marketplace: false, ...over });
 const to = (account: string | null): { from: null; to: string | null } => ({ from: null, to: account });
 const bank = rule('money:1', { section: 'money', accountId: 'm1' });
 const till = rule('money:2', { section: 'money', create: true });

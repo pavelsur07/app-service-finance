@@ -43,10 +43,19 @@ export async function loadAccounts(): Promise<DocAccount[]> {
     const list = await apiFetch<components['schemas']['BalanceAccountList']>(ACCOUNTS_URL);
     const articles = new Map(list.articles.map((article) => [article.id, article]));
 
+    const path = (id: string): {id: string; name: string}[] => {
+        const chain = [];
+        for (let item = articles.get(id); item; item = articles.get(item.parentId ?? '')) {
+            chain.unshift({id: item.id, name: item.name});
+        }
+        return chain;
+    };
+
     return list.accounts.map((account) => ({
         id: account.id,
         name: account.name,
         code: account.code,
+        articlePath: path(account.articleId),
         article: articles.get(account.articleId)?.name ?? '',
         side: articles.get(account.articleId)?.type === 'passive' ? 'passive' : 'asset',
         balance: account.balance,

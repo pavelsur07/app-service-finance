@@ -24,6 +24,7 @@ final readonly class DocumentPageQuery
     public function props(string $companyId, array $book, array $permissions, ?array $document): array
     {
         $currency = (string) $book['currency'];
+        $paths = array_column($this->ledger->categories($companyId), 'articlePath', 'id');
 
         return [
             'today' => (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'),
@@ -35,6 +36,7 @@ final readonly class DocumentPageQuery
                 'name' => (string) $account['name'],
                 'code' => (string) $account['code'],
                 'article' => (string) $account['article_name'],
+                'articlePath' => $paths[$account['article_id']] ?? [],
                 'side' => (string) $account['type'],
                 'balance' => (string) $account['balance'],
                 'allowNegative' => (bool) $account['allow_negative'],
