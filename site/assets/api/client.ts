@@ -19,10 +19,10 @@ import type { paths } from './schema';
  * Это отдельная задача уровня реформы API.
  *
  * # Ошибки
- * Текущие эндпоинты возвращают разные форматы ошибок (legacy).
- * Целевой формат — RFC 7807 (схема Problem), но миграция постепенная.
- * error из openapi-fetch содержит response.data — разбирать по
- * месту с оглядкой на реальный формат конкретного эндпоинта.
+ * Формат нового кода — `{error: {code, message, fields?}}` (схема Error),
+ * `apiFetch` превращает его в `ApiError`. Часть старых эндпоинтов отдаёт
+ * legacy-форматы. RFC 7807 (схема Problem) — только внешний Bearer-API
+ * `/api/external/v1`, этот клиент его не вызывает.
  */
 export const api = createClient<paths>({
     baseUrl: '',

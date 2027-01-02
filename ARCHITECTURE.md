@@ -513,7 +513,7 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 - Атрибуты `#[OA\*]` ставятся над методом контроллера, логика метода не меняется
 - Debug- и admin-эндпоинты в OpenAPI не публикуются (см. `path_patterns` в `config/packages/nelmio_api_doc.yaml`)
-- Формат ошибок: новый код — `{ "error": { "code", "message" } }` (`site/src/CLAUDE.md`, «Обработка ошибок»); внешний Bearer-API модуля `Api` — `application/problem+json` (`ApiProblem`); существующие legacy-форматы документируются как есть
+- Формат ошибок: новый код — `{ "error": { "code", "message", "fields"? } }`, схема OpenAPI `Error` (`site/src/CLAUDE.md`, «Обработка ошибок»); внешний Bearer-API модуля `Api` — `application/problem+json` (`ApiProblem`, схема `Problem`); существующие legacy-форматы документируются как есть
 - Request/Response DTO описываются `#[OA\Schema]` рядом с классом DTO
 - Паттерн документирования — см. `PATTERNS.md` раздел 19
 
