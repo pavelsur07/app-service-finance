@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { DealPair } from '../common/DealPair';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { amendmentBody, excessAdvance, lineRemainder } from './financial';
 import type { Choice, FinancialCard } from './financial';
-import { Action, Field, Money, Metrics } from './FinancialAction';
+import { Action, Field, Money, Metrics, ProjectError } from './FinancialAction';
 import type { FinancialPanelProps as Props } from './FinancialPanel';
 
 const contractFields = [
@@ -17,7 +17,9 @@ const contractFields = [
 
 function ContractPair({data,draft}: {data:FinancialCard; draft:boolean}): JSX.Element | null {
     const [value,setValue] = useState({projectId:data.terms?.project_id ?? '', centerId:data.terms?.center_id ?? ''});
-    return data.choices ? <DealPair {...data.choices} value={value} onChange={setValue} prefix={draft ? '' : 'changes.'} /> : null;
+    const error = useContext(ProjectError);
+    return data.choices ? <DealPair {...data.choices}
+        errors={{projectId: error && <small className="text-danger" role="alert">{error}</small>}} value={value} onChange={setValue} prefix={draft ? '' : 'changes.'} /> : null;
 }
 
 export function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> & { data: FinancialCard }): JSX.Element {

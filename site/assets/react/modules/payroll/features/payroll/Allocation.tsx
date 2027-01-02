@@ -24,11 +24,13 @@ interface SplitProps {
     label: string;
     projects: ReturnType<typeof allocationChoices>['projects'];
     values: Values;
+    errors?: Readonly<Record<string, string>>;
+    prefix: string;
     bonus?: string;
     change: (values: Values) => void;
 }
 
-function Split({label, projects, values, change, bonus}: SplitProps): JSX.Element {
+function Split({label, projects, values, change, bonus, errors, prefix}: SplitProps): JSX.Element {
     const percent = bonus === undefined;
     const target = percent ? '100.00' : add('0', bonus);
     const rows = Object.entries(values);
@@ -37,6 +39,7 @@ function Split({label, projects, values, change, bonus}: SplitProps): JSX.Elemen
     return <fieldset className="mb-3">
         <legend className="form-label">{label}</legend>
         {rows.map(([project, value], index) => {
+            const error = errors?.[prefix + project];
             const replace = (key: string, amount: string): void => {
                 const next = rows.slice();
                 next[index] = [key, amount];
@@ -47,12 +50,13 @@ function Split({label, projects, values, change, bonus}: SplitProps): JSX.Elemen
                     <ReferenceCell
                         tree
                         dictionary="projects"
-                        buttonProps={{ 'aria-label': 'Проект ' + (index + 1) }}
+                        buttonProps={{ 'aria-invalid': Boolean(error), 'aria-label': 'Проект ' + (index + 1) }}
                         items={projects.map((p) => ({ ...p, disabled: p.id !== project && p.id in values }))}
                         value={project}
                         placeholder="Выберите проект"
                         onChange={(id) => replace(id, value)}
                     />
+                    {error && <small className="text-danger" role="alert">{error}</small>}
                 </div>
                 <div className="col-5"><Decimal label={label + ' ' + (index + 1)} value={value} onChange={v => replace(project, v)} /></div>
                 <div className="col-auto"><button type="button" className="btn btn-icon btn-ghost-secondary" disabled={rows.length === 1}
@@ -73,10 +77,11 @@ interface AllocationProps {
     line: Line;
     choices: Choices;
     monthly: boolean;
+    fields?: Readonly<Record<string, string>>;
     update: (patch: Partial<Line>) => void;
 }
 
-export function Allocation({line, choices, monthly, update}: AllocationProps): JSX.Element {
+export function Allocation({line, choices, monthly, update, fields}: AllocationProps): JSX.Element {
     const separate = Object.keys(line.bonuses).length > 0;
     const { projects, centers } = allocationChoices(choices,line);
     const [cleared, setCleared] = useState(false);
@@ -110,14 +115,14 @@ export function Allocation({line, choices, monthly, update}: AllocationProps): J
         />
         {cleared && <small role="status">ЦФО сброшен. Выберите центр для всех проектов распределения.</small>}
         <p className="text-secondary">Распределите 100% фикса. Для общих расходов выберите проект «Общий».</p>
-        <Split label="Доля фикса, %" projects={projects} values={line.shares} change={shares => change({shares})} />
+        <Split label="Доля фикса, %" projects={projects} errors={fields} prefix={line.id + '.shares.'} values={line.shares} change={shares => change({shares})} />
         {monthly && <>
             <label className="form-check form-switch">
                 <input type="checkbox" className="form-check-input" checked={separate}
                     onChange={e => change({bonuses:e.target.checked ? {'':line.bonus} : {}})} />
                 Распределить премию отдельно
             </label>
-            {separate ? <Split label="Премия, ₽" bonus={line.bonus} projects={projects} values={line.bonuses} change={bonuses => change({bonuses})} />
+            {separate ? <Split label="Премия, ₽" bonus={line.bonus} projects={projects} errors={fields} prefix={line.id + '.bonuses.'} values={line.bonuses} change={bonuses => change({bonuses})} />
                 : <div className="text-secondary">Премия делится в тех же долях, что и фикс.</div>}
         </>}
     </>;

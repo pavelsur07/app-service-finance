@@ -20,7 +20,9 @@ export function DealPair({ projects, pairs, value, onChange, errors, prefix = ''
         const title = project ? 'Проект' : 'ЦФО';
         const items: ReferenceItem[] = project ? projectItems : centers;
         const id = value[key];
-        const unavailable = id && !items.some((i) => i.id === id && i.selectable !== false);
+        const outsidePair = project && value.centerId &&
+            !pairs.some(p => p.projectDirectionId === id && p.responsibilityCenterId === value.centerId);
+        const unavailable = id && (outsidePair || !items.some(i => i.id === id));
         const original = project
             ? projects.find((p) => p.id === id)?.name
             : pairs.find((p) => p.responsibilityCenterId === id)?.responsibilityCenterName;

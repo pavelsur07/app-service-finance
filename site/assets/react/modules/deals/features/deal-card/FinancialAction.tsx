@@ -41,6 +41,7 @@ interface FieldProps {
     date?: boolean;
 }
 
+export const ProjectError = createContext<string | undefined>(undefined);
 const InvalidatePreview = createContext<() => void>(() => undefined);
 
 export function ActionReference({name,label,options = [],optional,value,dictionary,disabled,cell}:FieldProps & {disabled?:boolean; cell?:boolean}): JSX.Element {
@@ -84,6 +85,7 @@ interface ActionProps {
 export function Action({ path, label, children, extra, save, preview, disabled, serialize = financialBody }: ActionProps): JSX.Element {
     const [key] = useState(creationKey);
     const [error, setError] = useState('');
+    const [projectError, setProjectError] = useState<string>();
     const [busy, setBusy] = useState(false);
     const [calculation, setCalculation] = useState<Breakdown | null>(null);
     const sending = useRef(false);
@@ -113,6 +115,7 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
         sending.current = true;
         setBusy(true);
         setError('');
+        setProjectError(undefined);
         try {
             if (preview && !calculation) {
                 if (!body.quantities && !body.lineAmounts) {
@@ -135,6 +138,14 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
             await save(path, { ...body, ...extra });
         } catch (reason) {
             if (reason instanceof ApiError && reason.status === 422) setCalculation(null);
+            if (reason instanceof ApiError && reason.fields?.projectId && (path === '/terms' || path === '/amendments')) {
+                setProjectError(reason.fields.projectId);
+                return;
+            }
+            if (reason instanceof ApiError && reason.fields?.projectId && path === '/sales') {
+                setError(reason.fields.projectId + '. Проверьте проект в условиях договора на дату признания.');
+                return;
+            }
             setError(reason instanceof ApiError && reason.status !== 0
                 ? Object.values(reason.fields ?? {}).join(' ') || reason.message
                 : 'Нет ответа. Повторите отправку в этой форме или обновите карточку для проверки.');
@@ -145,7 +156,9 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
     };
     return <form onSubmit={submit} onChange={() => setCalculation(null)} className="mt-3">
         <fieldset disabled={busy} className="row g-3 align-items-end">
-            <InvalidatePreview.Provider value={() => setCalculation(null)}>{children}</InvalidatePreview.Provider>
+            <InvalidatePreview.Provider value={() => setCalculation(null)}>
+                <ProjectError.Provider value={projectError}>{children}</ProjectError.Provider>
+            </InvalidatePreview.Provider>
             {calculation && <div className="col-12 bg-light rounded p-3" role="status">
                 <h3>Проверьте суммы акта</h3>
                 <Metrics entries={[['С НДС', calculation.gross], ['Выручка без НДС', calculation.net], ['Себестоимость', calculation.cost], ['Новые расходы ОПиУ', calculation.manual]]} />

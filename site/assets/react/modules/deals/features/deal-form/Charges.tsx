@@ -173,7 +173,9 @@ export function Charges({ props, rows, locked, busy, fields, sum, set }: Props) 
                                                             label={category(selected)}
                                                             buttonProps={{ 'aria-label': 'Статья ОПиУ ' + (i + 1) }}
                                                             allLabel={fromType ? undefined : 'Выбирать при проведении'}
-                                                            onChange={(id) => change({ expenseCategoryId: id === fromType ? '' : id })}
+                                                            onChange={(id) => {
+                                                                if (id !== selected) change({ expenseCategoryId: id === fromType ? '' : id });
+                                                            }}
                                                         />
                                                         {row.expenseCategoryId && (
                                                             <div className="vf-dc-over">

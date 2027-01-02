@@ -60,7 +60,7 @@ testIsland(api, async ({ page, open, clickText }) => {
     card: { ...card, charges: [{ id: 'row', charge_type_id: 't1', amount: '10.00',
       recognized_at: card.recognized_at, expenseCategoryId: 'custom' }] },
     chargeTypes: ['t1', 't2'].map(id => ({ id, name: id, kind: 'goods', is_active: true })),
-    costSettings: { categories, expenseMappings: { t1: 'base', t2: 'base' } },
+    costSettings: { categories, expenseMappings: { t1: 'custom', t2: 'base' } },
   });
   const chooseType = async id => {
     await (await page.waitForSelector('button[aria-label="Тип расхода 1"]')).click();
@@ -68,6 +68,10 @@ testIsland(api, async ({ page, open, clickText }) => {
     return page.$eval('button[aria-label="Статья ОПиУ 1"]', el => el.value);
   };
   const sameType = await chooseType('t1');
+  await page.click('button[aria-label="Статья ОПиУ 1"]');
+  await (await page.waitForSelector('.vf-reference-window button[value="custom"]')).click();
+  await page.waitForSelector('.vf-reference-window', { hidden: true });
+  assert.ok(await page.$('.vf-dc-over'), 'Повторный выбор не снимает ручную статью');
   page.once('dialog', dialog => dialog.accept());
   assert.equal(await chooseType('t2'), 'base');
   await open('deal_form', 'deal-form', { ...form, card });

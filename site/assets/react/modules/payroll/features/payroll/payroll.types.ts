@@ -33,7 +33,6 @@ export interface PayrollProps {
     staffTab: boolean;
     employees: Employee[];
     choices: Choices;
-    defaultProject: string | null;
     newId: string;
     csrf: string;
     sheet: {version: number; document: string | null; lines: Line[]; summary: {operations?: Operation[]}};

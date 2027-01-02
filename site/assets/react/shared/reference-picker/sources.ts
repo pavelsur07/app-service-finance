@@ -27,7 +27,7 @@ export function allowedTree(items: readonly ReferenceItem[], allowed: ReadonlySe
     for (const item of all) {
         if (allowed.has(item.id)) item.parents.forEach(id => visible.add(id));
     }
-    return all.filter(item => visible.has(item.id)).map(({id, name, code, parentId, hint}) => ({
-        id, name, code, parentId, hint, selectable: allowed.has(id),
+    return all.filter(item => visible.has(item.id)).map(({id, name, code, parentId, hint, selectable}) => ({
+        id, name, code, parentId, hint, selectable: selectable && allowed.has(id),
     }));
 }
