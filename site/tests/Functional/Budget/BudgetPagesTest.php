@@ -681,7 +681,7 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::assertFalse($props['isOwner']);
         self::assertTrue($props['editable']);
         self::assertSame('/pl-categories/', $props['plCategoriesUrl']);
-        self::assertSame([['projectDirectionId' => self::PROJECT_ID, 'responsibilityCenterId' => $this->centerId, 'label' => 'Общий × Общий', 'projectName' => 'Общий', 'centerName' => 'Общий', 'system' => true]], $props['pairs']);
+        self::assertSame([['projectDirectionId' => self::PROJECT_ID, 'responsibilityCenterId' => $this->centerId, 'label' => 'Общий × Общий', 'projectName' => 'Общий', 'projectPath' => [['id' => self::PROJECT_ID, 'name' => 'Общий']], 'centerName' => 'Общий', 'system' => true]], $props['pairs']);
 
         self::assertSame('draft', $props['version']['status']);
         self::assertSame('/finance/budget/versions/'.$id.'/name', $props['renameUrl']);

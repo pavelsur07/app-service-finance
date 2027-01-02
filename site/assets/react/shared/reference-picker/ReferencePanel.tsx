@@ -16,6 +16,8 @@ export interface PanelProps {
     dictionary?: string;
     tree?: boolean;
     selectAll?: boolean;
+    includeDescendants?: boolean;
+    requireSelection?: boolean;
     close?: () => void;
     children?: ReactNode;
     top?: ReactNode;
@@ -34,6 +36,8 @@ export function ReferencePanel({
     dictionary,
     tree,
     selectAll,
+    includeDescendants,
+    requireSelection,
     close,
     children,
     top,
@@ -140,7 +144,17 @@ export function ReferencePanel({
             });
         return [...prefix, ...result];
     }, [data, expanded, q, load, recommended, recent, loadRecent, resolved, items.length, allLabel, onApply]);
-    const checked = new Set(draft.flatMap((id) => leaves(data, id)));
+    const explicit = new Set(draft);
+    const checked = includeDescendants
+        ? new Set(data.all.filter(i => explicit.has(i.id) || i.parents.some(id => explicit.has(id))).map(i => i.id))
+        : new Set(draft.flatMap((id) => leaves(data, id)));
+    const empty = requireSelection && checked.size === 0;
+    const selectEverything = (): void => {
+        const ids = data.all.filter(i => i.selectable && (includeDescendants
+            ? !i.parents.some(id => data.map.get(id)?.selectable)
+            : !data.groups.has(i.id))).map(i => i.id);
+        setDraft(includeDescendants ? ids : compactSelection(data, new Set(ids)));
+    };
     const selected = rows.findIndex((r) => r.item.id === selectedId || initial.has(r.item.id));
     const firstHit = q ? rows.findIndex((row) => row.item.selectable) : selected;
     const active = Math.min(cursor ?? Math.max(0, firstHit), rows.length - 1);
@@ -157,7 +171,7 @@ export function ReferencePanel({
             return;
         }
         if (onApply) {
-            setDraft(toggleSelection(data, draft, item.id));
+            setDraft(toggleSelection(data, draft, item.id, includeDescendants));
             return;
         }
         if (dictionary && item.id && (load || items.length >= 8)) recentIds(dictionary, item.id);
@@ -289,7 +303,8 @@ export function ReferencePanel({
                         {!rows.length && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
                         {rows.slice(0, rendered).map(({ item, depth, childCount, open }, i) => {
                             const ids = onApply ? leaves(data, item.id) : [];
-                            const chosen = onApply
+                            const implied = includeDescendants && checked.has(item.id) && !explicit.has(item.id);
+                            const chosen = includeDescendants ? checked.has(item.id) : onApply
                                 ? ids.length > 0 && ids.every((id) => checked.has(id))
                                 : selectedId === item.id;
                             const mixed = !chosen && ids.some((id) => checked.has(id));
@@ -331,7 +346,7 @@ export function ReferencePanel({
                                             aria-expanded={childCount ? open : undefined}
                                             aria-selected={chosen}
                                             aria-checked={onApply ? (mixed ? 'mixed' : chosen) : undefined}
-                                            disabled={!item.selectable && !childCount}
+                                            disabled={implied || (!item.selectable && !childCount)}
                                             onClick={() => {
                                                 setCursor(i);
                                                 pick(item);
@@ -373,19 +388,12 @@ export function ReferencePanel({
             )}
             {onApply && (
                 <div className="vf-reference-bar">
-                    <small>Выбрано {checked.size}</small>
+                    <small>{empty ? 'Выберите хотя бы одно значение.' : 'Выбрано ' + checked.size}</small>
                     {selectAll && (
                         <button
                             type="button"
                             className="btn btn-link"
-                            onClick={() =>
-                                setDraft(
-                                    compactSelection(
-                                        data,
-                                        new Set(data.all.filter((i) => i.selectable && !data.groups.has(i.id)).map((i) => i.id)),
-                                    ),
-                                )
-                            }
+                            onClick={selectEverything}
                         >
                             Выбрать все
                         </button>
@@ -393,7 +401,7 @@ export function ReferencePanel({
                     <button type="button" className="btn btn-link ms-auto" onClick={() => setDraft([])}>
                         Сбросить
                     </button>
-                    <button type="button" className="btn btn-primary" onClick={() => onApply(draft)}>
+                    <button type="button" className="btn btn-primary" disabled={empty} onClick={() => onApply(draft)}>
                         Применить
                     </button>
                 </div>

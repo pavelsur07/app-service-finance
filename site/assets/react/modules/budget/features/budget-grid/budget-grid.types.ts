@@ -5,6 +5,7 @@ export interface BudgetPair {
     responsibilityCenterId: string;
     label: string;
     projectName: string;
+    projectPath?: { id: string; name: string }[];
     centerName: string;
     system: boolean;
 }

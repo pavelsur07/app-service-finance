@@ -1299,6 +1299,8 @@ manage — только владелец. Новые права автомати
 
 ## Модуль Budget
 
+В options разреза BudgetPairResolver передаёт projectPath от корня до проекта включительно (id и name). Доступность задают только активные пары.
+
 ### Budget: варианты бюджета ОПиУ и плановые суммы (`budget_*`)
 
 План задачи — `docs/tasks/pl-budget/TASK.md`, UI — `ui-ux.md`. `BudgetFacade::plannedCategoryIds` отдаёт Finance только идентификаторы статей с планом за период активной компании. Доступ — модуль FINANCE (`ModuleAccessMap` `App\Budget\`), запись — `ModuleAccess::FINANCE_WRITE`.

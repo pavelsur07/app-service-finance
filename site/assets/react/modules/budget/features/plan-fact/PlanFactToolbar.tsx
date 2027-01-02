@@ -1,6 +1,35 @@
 import { BUDGET_PLAN_FACT } from '../../shared/budget-routes';
-import { PlanFactPicker } from './PlanFactPicker';
-import type { PlanFactPageProps } from './plan-fact.types';
+import { ReferencePill } from '@/react/shared/reference-picker';
+import { explicitIds, selectedQuery, selectionRows } from './plan-fact';
+import type { FilterOption, PlanFactPageProps } from './plan-fact.types';
+
+interface FilterProps {
+    label: string;
+    value: string;
+    options: FilterOption[];
+    onApply: (ids: string[]) => void;
+    project?: boolean;
+}
+
+function PlanFactFilter({ label, value, options, project, onApply }: FilterProps): JSX.Element {
+    const selected = new Set(options.filter(o => o.selected).map(o => o.id));
+    return (
+        <ReferencePill
+            label={label + ': ' + value}
+            dialogLabel={label}
+            active={value !== 'Все'}
+            items={options.map(o => ({ ...o, hint: o.system ? 'Включая «Не задано»' : undefined }))}
+            tree={project}
+            includeDescendants={project}
+            requireSelection
+            selectAll
+            selectedIds={explicitIds(selectionRows(options, selected))}
+            onApply={ids => onApply(selectedQuery(selectionRows(options, new Set(ids))))}
+        >
+            {project && <small>Проект выбирается включая вложенные.</small>}
+        </ReferencePill>
+    );
+}
 
 interface SegmentProps {
     label: string;
@@ -89,7 +118,7 @@ export function PlanFactToolbar({ data }: ToolbarProps): JSX.Element {
                             </select>
                         </div>
                         {data.projectOptions.length > 1 && (
-                            <PlanFactPicker
+                            <PlanFactFilter
                                 label="Проект"
                                 value={data.projectLabel}
                                 options={data.projectOptions}
@@ -98,7 +127,7 @@ export function PlanFactToolbar({ data }: ToolbarProps): JSX.Element {
                             />
                         )}
                         {data.centerOptions.length > 1 && (
-                            <PlanFactPicker
+                            <PlanFactFilter
                                 label="ЦФО"
                                 value={data.centerLabel}
                                 options={data.centerOptions}

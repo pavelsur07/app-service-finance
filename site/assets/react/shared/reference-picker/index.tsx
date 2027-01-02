@@ -6,6 +6,7 @@ import type { PanelProps } from './ReferencePanel';
 import { indexItems } from './model';
 
 interface Props extends PanelProps {
+    active?: boolean;
     autoOpen?: boolean;
     value?: string;
     onChange?: (id: string) => void;
@@ -23,6 +24,7 @@ interface TriggerProps extends Props {
 }
 function Trigger({
     variant,
+    active: activeOverride,
     value,
     selectedId = value,
     onChange,
@@ -58,7 +60,7 @@ function Trigger({
     }, [uid, open]);
     const index = useMemo(() => indexItems(panel.items), [panel.items]);
     const current = selectedId ? index.map.get(selectedId) : undefined;
-    const active = !!selectedId || !!selectedIds?.length;
+    const active = activeOverride ?? (!!selectedId || !!selectedIds?.length);
     const title =
         label ??
         current?.name ??

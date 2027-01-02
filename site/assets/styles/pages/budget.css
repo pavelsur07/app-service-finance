@@ -403,48 +403,6 @@
   color: var(--vf-text-muted);
 }
 
-.vf-pf-pick__head,
-.vf-pf-pick__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--vf-space-2);
-  font-size: var(--vf-size-sm);
-}
-
-.vf-pf-pick__head > span:first-child {
-  font-weight: 600;
-}
-
-.vf-pf-pick__list {
-  max-height: 260px;
-  margin: 8px 0;
-  padding: 0;
-  overflow-y: auto;
-  border: 0;
-  min-width: 0;
-}
-
-.vf-pf-pick__option {
-  margin: 0;
-  padding: 4px 0 4px calc(1.75rem + var(--vf-pick-level, 0) * 16px);
-  font-size: var(--vf-size-sm);
-}
-
-.vf-pf-pick__option .form-check-input {
-  margin-left: -1.75rem;
-}
-
-.vf-pf-pick__note,
-.vf-pf-pick__hint {
-  color: var(--vf-text-muted);
-  font-size: var(--vf-size-xs, 12px);
-}
-
-.vf-pf-pick__note {
-  margin-bottom: 8px;
-}
-
 .vf-pf-bar__views {
   display: flex;
   flex-wrap: wrap;

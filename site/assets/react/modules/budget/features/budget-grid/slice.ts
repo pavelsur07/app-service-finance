@@ -1,3 +1,4 @@
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import type { BudgetPair, SelectedPair } from './budget-grid.types';
 
 /** Разрез сетки: `null` — все по измерению. Обе заданы — активная пара (ввод), иначе сумма (просмотр). */
@@ -94,4 +95,19 @@ export function sliceSumLabel(pairs: BudgetPair[], slice: BudgetSlice): string {
     }
 
     return 'по всем проектам и ЦФО';
+}
+
+export function projectTree(pairs: BudgetPair[], center: string | null): ReferenceItem[] {
+    const allowed = new Set(projectOptions(pairs, center).map(item => item.id));
+    const tree = new Map<string, ReferenceItem>();
+    for (const pair of pairs) {
+        if (!allowed.has(pair.projectDirectionId)) continue;
+        const path = pair.projectPath ?? [{ id: pair.projectDirectionId, name: pair.projectName }];
+        let parentId: string | null = null;
+        for (const item of path) {
+            tree.set(item.id, { ...item, parentId, selectable: allowed.has(item.id) });
+            parentId = item.id;
+        }
+    }
+    return [...tree.values()];
 }

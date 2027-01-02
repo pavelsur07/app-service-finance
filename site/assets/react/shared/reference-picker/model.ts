@@ -60,7 +60,14 @@ export function leaves(data: Index, id: string): string[] {
     return data.all.filter((i) => i.selectable && !data.groups.has(i.id) && i.parents.includes(id)).map((i) => i.id);
 }
 
-export function toggleSelection(data: Index, selected: readonly string[], id: string): string[] {
+export function toggleSelection(data: Index, selected: readonly string[], id: string, includeDescendants = false): string[] {
+    if (includeDescendants) {
+        // У родителя есть собственное значение. Набор всех детей не заменяет его.
+        const current = new Set(selected);
+        if (data.map.get(id)?.parents.some(parent => current.has(parent))) return [...selected];
+        if (!current.delete(id)) current.add(id);
+        return [...current].filter(key => !data.map.get(key)?.parents.includes(id));
+    }
     const next = new Set(selected.flatMap((key) => leaves(data, key)));
     const part = leaves(data, id);
     const remove = part.every((key) => next.has(key));
