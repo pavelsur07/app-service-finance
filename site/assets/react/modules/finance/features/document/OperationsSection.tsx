@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { RefObject } from 'react';
-import type { CategoryOption } from '@/react/shared/filters/PickerFields';
+import type { CategoryOption } from '@/react/shared/reference-picker/References';
 import { cn } from '@/react/shared/lib/cn';
 import { fromKopecks, money, plainMoney } from './amounts';
 import type { FormOptions } from './document.api';
@@ -29,7 +29,7 @@ const PICKER_FLOWS: Readonly<Record<Flow, CategoryOption['flow']>> = { INCOME: '
 
 /** «Операции документа» с итогами. */
 export function OperationsSection({ options, centers, state, totals, errors, currency, rest, focusKey, addRef, onAdd, onDuplicate, onRemove, onPatch }: OperationsSectionProps): JSX.Element {
-    const categories = useMemo((): CategoryOption[] => options.categories.map((category) => ({ id: category.id, name: category.name, parent_id: category.parentId, flow: PICKER_FLOWS[category.flow] })), [options.categories]);
+    const categories = useMemo((): CategoryOption[] => options.categories.map((category) => ({ id: category.id, name: category.name, parent_id: category.parentId, selectable:category.selectable, flow: PICKER_FLOWS[category.flow] })), [options.categories]);
 
     return (
         <section className="card vf-card vf-docform-section vf-docform-ops" aria-labelledby="doc-section-ops">

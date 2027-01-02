@@ -67,12 +67,12 @@ export function MerchantAliasesView(props: MerchantAliasesViewProps): JSX.Elemen
                             <p className="text-secondary">Привязка помогает автоправилам определить продавца при расчёте. Она применяется к операциям без явного контрагента.</p>
                             <form onSubmit={submit} noValidate>
                                 {props.formError !== null && <div className="alert alert-danger" role="alert">{props.formError}</div>}
-                                <div className="row">
-                                    <div className="col-md-6 mb-3">
+                                <div className="vf-reference-grid">
+                                    <div className="mb-3">
                                         <label className="form-label required" htmlFor="merchant-alias-name">Название продавца в выписке</label>
                                         <input id="merchant-alias-name" name="merchant" className="form-control" maxLength={160} required value={props.merchant} onChange={(e) => props.onMerchant(e.target.value)} />
                                     </div>
-                                    <div className="col-md-6 mb-3">
+                                    <div className="mb-3">
                                         <div className="form-label required">Контрагент</div>
                                         {/* Поиск контрагента — как пилюля «Контрагент» в «Операциях ДДС». TODO(ds): поле-пикер формы вместо пилюли фильтра. */}
                                         <div>

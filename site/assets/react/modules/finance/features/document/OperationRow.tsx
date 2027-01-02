@@ -1,8 +1,9 @@
+import { ReferenceCell } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { CategoryField, ProjectField } from '@/react/shared/filters/PickerFields';
-import type { CategoryOption } from '@/react/shared/filters/PickerFields';
+import { CategoryReference, DirectoryReference } from '@/react/shared/reference-picker/References';
+import type { CategoryOption } from '@/react/shared/reference-picker/References';
 import { formatAmount } from './amounts';
 import type { FormOptions } from './document.api';
 import { COMMENT_LIMIT, isOverridden, ROW_LABELS, rowErrorKey, rowFieldId } from './documentForm';
@@ -86,13 +87,10 @@ export function OperationRow({ row, index, state, nature, refund, categories, pr
             <div className="vf-docform-op__type">
                 <span className="vf-docform-flow" data-flow={nature ?? ''}>{nature === null ? '—' : NATURES[nature]}{refund && ', возврат'}</span>
             </div>
-            {cell('categoryId', <CategoryField wide categories={categories} value={row.categoryId} placeholder="Выберите категорию" direction={null} dialogLabel="Выбор категории ОПиУ" clearLabel="Без категории" onChange={(id) => onPatch({ categoryId: id })} buttonProps={attrs('categoryId')} />, path !== '' && <div className="dds-field__path dds-field__path--below"><span>{path}</span></div>)}
-            {cell('projectDirectionId', <ProjectField wide projects={projects} value={row.projectId} placeholder="—" onChange={(id) => onPatch({ projectId: id })} buttonProps={attrs('projectDirectionId')} />, mark('projectId', 'projectDirectionId'))}
+            {cell('categoryId', <CategoryReference cell categories={categories} value={row.categoryId} placeholder="Выберите категорию" direction={null} dialogLabel="Выбор категории ОПиУ" clearLabel="Без категории" onChange={(id) => onPatch({ categoryId: id })} buttonProps={attrs('categoryId')} />, path !== '' && <div className="dds-field__path dds-field__path--below"><span>{path}</span></div>)}
+            {cell('projectDirectionId', <DirectoryReference cell projects={projects} value={row.projectId} placeholder="—" onChange={(id) => onPatch({ projectId: id })} buttonProps={attrs('projectDirectionId')} />, mark('projectId', 'projectDirectionId'))}
             {cell('responsibilityCenterId', (
-                <select {...attrs('responsibilityCenterId')} className={inputClass(errorOf('responsibilityCenterId'), 'form-select')} value={row.centerId} onChange={(e) => onPatch({ centerId: e.target.value })}>
-                    <option value="">Не указан</option>
-                    {centers.map((center) => <option key={center.id} value={center.id}>{center.label}</option>)}
-                </select>
+                <ReferenceCell dictionary="centers" items={centers} buttonProps={attrs('responsibilityCenterId')} value={row.centerId} placeholder="Не указан" allLabel="Не указан" onChange={centerId=>onPatch({centerId})}/>
             ), <>{row.centerId === '' && <div className="dds-field__note">Без ЦФО операция не попадёт в разрез по ЦФО</div>}{mark('centerId', 'responsibilityCenterId')}</>)}
             {cell('amount', (
                 <input

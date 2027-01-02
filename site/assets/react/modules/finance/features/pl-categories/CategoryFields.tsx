@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -53,9 +54,9 @@ export function CategoryFields({ isNew, options, state, errors, onField }: Categ
     );
 
     return (
-        <div className="row g-3">
-            <div className="col-md-8"><Field name="name" label="Наименование" error={errors.name} required>{text('name', { maxLength: 255, placeholder: 'Например, Выручка с СПП' })}</Field></div>
-            <div className="col-md-4">
+        <div className="vf-reference-grid">
+            <div><Field name="name" label="Наименование" error={errors.name} required>{text('name', { maxLength: 255, placeholder: 'Например, Выручка с СПП' })}</Field></div>
+            <div>
                 <Field name="code" label="Код" error={errors.code} hint="Латинские буквы, цифры и _. Уникален в компании, используется в формулах.">
                     <div className="input-group">
                         {text('code', { maxLength: 64, className: 'font-monospace' })}
@@ -63,23 +64,20 @@ export function CategoryFields({ isNew, options, state, errors, onField }: Categ
                     </div>
                 </Field>
             </div>
-            <div className={isNew ? 'col-md-9' : 'col-md-6'}>
+            <div>
                 <Field name="parent" label="Родитель" error={errors.parent} hint="Строка-родитель в дереве ОПиУ.">
-                    <select {...control('parent', errors.parent)} className={cn('form-select', errors.parent !== undefined && 'is-invalid')} value={state.parent} onChange={(e) => onField({ parent: e.target.value })}>
-                        <option value="">Корневая статья</option>
-                        {options.parents.map((item) => <option key={item.id} value={item.id}>{`${'—'.repeat(item.level - 1)} ${item.name}`.trim()}</option>)}
-                    </select>
+                    <ReferenceField tree items={options.parents} buttonProps={control('parent',errors.parent)} value={state.parent} placeholder="Корневая статья" allLabel="Верхний уровень" onChange={parent=>onField({parent})}/>
                 </Field>
             </div>
-            {!isNew && <div className="col-md-3"><Field name="sortOrder" label="Сортировка" error={errors.sortOrder} hint="Меньше — выше в списке.">{text('sortOrder', { inputMode: 'numeric' })}</Field></div>}
-            <div className="col-md-3"><Field name="type" label="Тип строки" error={errors.type}>{select('type')}</Field></div>
-            <div className="col-md-6">
+            {!isNew && <div><Field name="sortOrder" label="Сортировка" error={errors.sortOrder} hint="Меньше — выше в списке.">{text('sortOrder', { inputMode: 'numeric' })}</Field></div>}
+            <div><Field name="type" label="Тип строки" error={errors.type}>{select('type')}</Field></div>
+            <div>
                 <Field name="flow" label="Движение" error={errors.flow} hint={`Составная строка может быть нейтральной.${isNew ? '' : ' Смена движения пересчитает ОПиУ по всем документам статьи.'}`}>{select('flow')}</Field>
             </div>
-            <div className="col-md-6"><Field name="expenseType" label="Тип расхода" error={errors.expenseType} hint="Доступно для строк с движением «Расход».">{select('expenseType', state.flow !== 'EXPENSE')}</Field></div>
-            <div className="col-md-4"><Field name="format" label="Формат" error={errors.format}>{select('format')}</Field></div>
-            <div className="col-md-4"><Field name="weightInParent" label="Вес в родителе" error={errors.weightInParent} hint="Знак вклада в итог родителя (+1 / −1).">{text('weightInParent')}</Field></div>
-            <div className="col-md-4"><Field name="calcOrder" label="Порядок расчёта" error={errors.calcOrder} hint="Очередь вычисления зависимых строк.">{text('calcOrder', { inputMode: 'numeric' })}</Field></div>
+            <div><Field name="expenseType" label="Тип расхода" error={errors.expenseType} hint="Доступно для строк с движением «Расход».">{select('expenseType', state.flow !== 'EXPENSE')}</Field></div>
+            <div><Field name="format" label="Формат" error={errors.format}>{select('format')}</Field></div>
+            <div><Field name="weightInParent" label="Вес в родителе" error={errors.weightInParent} hint="Знак вклада в итог родителя (+1 / −1).">{text('weightInParent')}</Field></div>
+            <div><Field name="calcOrder" label="Порядок расчёта" error={errors.calcOrder} hint="Очередь вычисления зависимых строк.">{text('calcOrder', { inputMode: 'numeric' })}</Field></div>
         </div>
     );
 }
