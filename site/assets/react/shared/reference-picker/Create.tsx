@@ -12,7 +12,7 @@ interface Props {
     token: string;
     items: readonly ReferenceItem[];
     back: () => void;
-    pick: (item: PickerItem, parentId: string | null) => void;
+    pick: (item: PickerItem, parentId: string | null, parentSelectable: boolean | null) => void;
 }
 export function Create({ project, token, items, back, pick }: Props): JSX.Element {
     const [id] = useState(creationKey);
@@ -37,7 +37,8 @@ export function Create({ project, token, items, back, pick }: Props): JSX.Elemen
         const parentId = parent?.id ?? null;
         const label = name.trim();
         try {
-            if (project) await createProject({ id, name: label, parentId }, token, signal);
+            let parentSelectable = null;
+            if (project) parentSelectable = (await createProject({ id, name: label, parentId }, token, signal)).parentSelectable;
             else {
                 const selected = TYPES.find((t) => t.value === type);
                 if (!selected) return;
@@ -47,7 +48,7 @@ export function Create({ project, token, items, back, pick }: Props): JSX.Elemen
                     signal,
                 );
             }
-            if (!signal.aborted) pick({ id, label }, parentId);
+            if (!signal.aborted) pick({ id, label }, parentId, parentSelectable);
         } catch (e) {
             if (signal.aborted) return;
             if (!project && e instanceof ApiError && e.fields?.inn && inn.trim()) {
@@ -135,7 +136,7 @@ export function Create({ project, token, items, back, pick }: Props): JSX.Elemen
                 {duplicate && (
                     <div>
                         {duplicate.label}{' '}
-                        <button type="button" className="btn" onClick={() => pick(duplicate, null)}>
+                        <button type="button" className="btn" onClick={() => pick(duplicate, null, null)}>
                             Выбрать
                         </button>
                     </div>

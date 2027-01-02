@@ -47,6 +47,12 @@ testIsland(api, async ({ page, open, clickText }) => {
   }
   await open('onec_connection_page', 'onec-connection', {connectionId: 'one', name: '1С', canWrite: true});
   assert.equal(await page.$eval('button[aria-label^="Денежный счёт"]', el => el.offsetWidth), 400);
+  await page.addStyleTag({ content: '.btn {display:inline-flex;justify-content:center;text-align:center}' });
+  const left = await page.$eval('button[aria-label^="Денежный счёт"]', el => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('span'));
+    return range.getBoundingClientRect().left - el.getBoundingClientRect().left;
+  });
   await click('button[aria-label^="Денежный счёт"]');
   await check(1440);
   assert.deepEqual(await ids(), ['r','d']);
@@ -137,6 +143,9 @@ testIsland(api, async ({ page, open, clickText }) => {
   assert.deepEqual(new URL(page.url()).searchParams.getAll('category[]'), ['none']);
   await clickText('Теги');
   await click(option('a'));
+  const gap = await page.$$eval('[role=radiogroup] label', ([a,b]) =>
+    b.getBoundingClientRect().top - a.getBoundingClientRect().bottom);
+  assert.ok(left < 20 && gap >= 4, 'ReferenceCell left=' + left + ', TagPill gap=' + gap);
   await click('input[name=tags_mode]:not(:checked)');
   await close();
   await clickText('Теги');

@@ -167,10 +167,18 @@
 .vf-reference-field > .vf-reference-cell button {
     width: 100%;
 }
-.vf-reference-cell button {
+.vf-reference-cell > button.btn {
+    text-align: left;
+    justify-content: flex-start;
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+.vf-tag-match {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vf-space-2, 0.5rem);
 }
 
 /* В строке с другими контролами поле переносится целиком на следующую строку. */

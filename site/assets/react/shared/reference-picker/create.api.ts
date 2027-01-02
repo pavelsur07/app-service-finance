@@ -18,6 +18,6 @@ export function createProject(
     body: components['schemas']['CreateProjectRequest'],
     csrfToken: string,
     signal: AbortSignal,
-): Promise<{ id: string; name: string }> {
+): Promise<{ id: string; name: string; parentSelectable: boolean | null }> {
     return apiFetch('/api/projects', { method: 'POST', body, csrfToken, signal });
 }

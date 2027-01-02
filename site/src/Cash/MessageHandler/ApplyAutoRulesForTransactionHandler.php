@@ -177,6 +177,7 @@ final class ApplyAutoRulesForTransactionHandler
             'messageCreatedAt' => $message->createdAt->format(\DATE_ATOM),
             'changed' => $changed,
             'categoryIssue' => $applicationPlan?->categoryIssue,
+            'pairIssue' => $applicationPlan?->pairIssue?->value,
             'assignedUnallocated' => $assignedUnallocated,
             'conflict' => $match->hasConflict(),
             'ruleId' => $ruleId,

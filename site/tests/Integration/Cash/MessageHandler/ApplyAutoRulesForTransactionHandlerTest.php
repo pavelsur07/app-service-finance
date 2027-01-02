@@ -452,6 +452,11 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             return;
         }
 
+        $issues = [];
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->method('info')->willReturnCallback(static function (string $message, array $context) use (&$issues): void {
+            $issues[] = $context['pairIssue'] ?? null;
+        });
         $handler = new ApplyAutoRulesForTransactionHandler(
             $this->em,
             self::getContainer()->get(CashTransactionRepository::class),
@@ -460,7 +465,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashflowSystemCategoryService::class),
             self::getContainer()->get(AutoRuleDispatchGuard::class),
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
-            new NullLogger(),
+            $logger,
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
@@ -482,6 +487,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
         $reloaded = $this->em->find(CashTransaction::class, $transaction->getId());
         self::assertInstanceOf(CashTransaction::class, $reloaded);
         if ('worker' === $case) {
+            self::assertContains('PROJECT_GROUP', $issues);
             self::assertNull($reloaded->getProjectDirection());
             self::assertNull($reloaded->getResponsibilityCenterId());
 
