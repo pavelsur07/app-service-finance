@@ -63,17 +63,6 @@ const server = http.createServer((req, res) => {
     const s = await p.evaluate(() => { const v = document.querySelector('[data-vat-mode]'); return `${v.value}|${[...v.options].filter((o) => !o.hidden).map((o) => o.value).join()}`; });
     return s === 'vat20|,vat20' || s;
   });
-  // money account
-  await t('money account: number field hidden for cash, shown for bank', async () => {
-    const before = await p.$eval('[data-money-account-number-field]', (n) => `${n.classList.contains('d-none')}/${n.querySelector('input').disabled}`);
-    await p.click('[data-money-account-type="bank"]');
-    const after = await p.$eval('[data-money-account-number-field]', (n) => `${n.classList.contains('d-none')}/${n.querySelector('input').disabled}`);
-    return (before === 'true/true' && after === 'false/false') || `${before} ${after}`;
-  });
-  await t('money account: default badge follows checkbox', async () => {
-    await p.click('[data-money-account-default]');
-    return (await p.$eval('[data-money-account-default-badge]', (n) => !n.classList.contains('d-none'))) || 'badge hidden';
-  });
   // import status
   await t('import status: polls until done and renders result as text (no XSS)', async () => {
     await p.waitForFunction(() => !document.getElementById('progress-block'), { timeout: 3000 });

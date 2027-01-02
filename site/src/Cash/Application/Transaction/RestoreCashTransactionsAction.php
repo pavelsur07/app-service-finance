@@ -53,6 +53,7 @@ final readonly class RestoreCashTransactionsAction
                 }
                 $rows[$tx->getId()] = $tx;
             }
+            $this->balances->lockActiveAccounts($company, ...array_values(array_map(static fn ($tx) => $tx->getMoneyAccount(), $rows)));
             $from = [];
             foreach ($rows as $tx) {
                 $this->restore->restoreLocked($tx);

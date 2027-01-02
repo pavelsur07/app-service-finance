@@ -14,14 +14,6 @@
   <select data-vat-mode><option value="">—</option><option value="none">Без НДС</option><option value="vat5">5%</option><option value="vat20">20%</option></select>
 </div>
 
-<!-- profile/money_account/new -->
-<form id="ma" data-money-account-form="1">
-  <input type="radio" name="t" value="cash" data-money-account-type="cash" checked>
-  <input type="radio" name="t" value="bank" data-money-account-type="bank">
-  <div data-money-account-number-field class="col-12"><input data-money-account-number="1" name="num"></div>
-  <input type="checkbox" data-money-account-default="1">
-  <span data-money-account-default-badge class="badge d-none">Основной</span>
-</form>
 
 <!-- catalog/product/import_status -->
 <span id="status-badge" data-import-status-badge class="badge bg-secondary">В очереди</span>
@@ -31,10 +23,8 @@
 
 <script type="module">
   import { initTaxProfileFields } from '/assets/tax_profile_fields.js';
-  import { initMoneyAccountForm } from '/assets/pages/money_account.js';
   import { initProductImportStatus } from '/assets/pages/product_import_status.js';
   initTaxProfileFields();
-  initMoneyAccountForm();
   initProductImportStatus();
   window.ready = true;
 </script>

@@ -45,6 +45,7 @@ final class DeleteCashTransactionAction
             $this->transactions->assertNotLockedForCompany($company, $tx->getOccurredAt());
 
             $account = $tx->getMoneyAccount();
+            $this->recalculator->lockActiveAccounts($company, $account);
 
             // Диапазон пересчёта
             $from = $tx->getOccurredAt()->setTime(0, 0);

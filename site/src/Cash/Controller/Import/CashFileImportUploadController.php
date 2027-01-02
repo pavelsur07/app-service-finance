@@ -28,7 +28,7 @@ final class CashFileImportUploadController extends AbstractController
     {
         $accounts = array_map(
             static fn (MoneyAccount $account): array => ['id' => (string) $account->getId(), 'name' => $account->getName()],
-            $this->accounts->findBy(['company' => $this->companyService->getActiveCompany()]),
+            $this->accounts->findBy(['company' => $this->companyService->getActiveCompany(), 'isActive' => true]),
         );
 
         return $this->render('cash/import/page.html.twig', ['page' => 'file', 'title' => 'Импорт операций из файла', 'props' => ['accounts' => $accounts]]);

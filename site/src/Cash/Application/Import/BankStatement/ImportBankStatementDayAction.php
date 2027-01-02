@@ -59,8 +59,10 @@ final readonly class ImportBankStatementDayAction
             throw new StatementImportOutsideTransactionException();
         }
 
-        $account = $this->moneyAccountRepository->findOneByIdAndCompanyId($moneyAccountId, $companyId)
-            ?? throw StatementImportTargetNotFoundException::moneyAccount($moneyAccountId);
+        $account = $this->moneyAccountRepository->findOneByIdAndCompanyId($moneyAccountId, $companyId, refresh: true);
+        if (!$account?->isActive()) {
+            throw StatementImportTargetNotFoundException::moneyAccount($moneyAccountId);
+        }
         $company = $account->getCompany();
         if (null !== $importLogId && null === $this->importLogs->findOneByIdAndCompanyId($importLogId, $companyId)) {
             throw StatementImportTargetNotFoundException::importLog($importLogId);

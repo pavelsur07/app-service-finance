@@ -60,6 +60,7 @@ final class BulkDeleteCashTransactionsAction
                 $this->settlementLifecycle->changing($transaction, true);
             }
             $this->assertTransactionsAreUnlocked($company, $transactions);
+            $this->recalculator->lockActiveAccounts($company, ...array_map(static fn ($tx) => $tx->getMoneyAccount(), $transactions));
 
             $from = null;
             $accountIds = [];

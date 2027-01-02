@@ -19,6 +19,14 @@ final readonly class AccountBalanceRow
         public string $outflow,
         public string $closing,
         public ?AccountBalanceGap $gap,
+        public bool $closed,
+        public string $minimum,
+        public ?string $lastDigits,
+        public ?string $lastOperation,
+        public string $transferInflow,
+        public string $transferOutflow,
+        public bool $empty,
+        public string $openingDate,
     ) {
     }
 }

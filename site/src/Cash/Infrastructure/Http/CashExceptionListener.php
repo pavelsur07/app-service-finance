@@ -44,7 +44,7 @@ final class CashExceptionListener implements EventSubscriberInterface
         $exception = $event->getThrowable();
 
         if ($exception instanceof CashApiExceptionInterface && str_starts_with($request->getPathInfo(), '/api/')) {
-            $event->setResponse(self::error($exception->httpStatus(), $exception->errorCode(), $exception->publicMessage(), $exception instanceof CashAssignmentConflictException ? $exception->fields() : []));
+            $event->setResponse(self::error($exception->httpStatus(), $exception->errorCode(), $exception->publicMessage(), ($exception instanceof CashAssignmentConflictException || $exception instanceof \App\Cash\Exception\MoneyAccountInputException) ? $exception->fields() : []));
 
             return;
         }

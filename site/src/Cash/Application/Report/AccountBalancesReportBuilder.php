@@ -14,7 +14,7 @@ use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Company\Entity\Company;
 
 /**
- * «Остатки и счета»: остатки активных счетов — из регистра ежедневных остатков, обороты — из операций
+ * «Остатки и счета»: остатки счетов — из регистра ежедневных остатков, обороты — из операций
  * (с переводами). Источники разные, поэтому строка может не сойтись: причину называет `AccountBalanceGap`.
  */
 final readonly class AccountBalancesReportBuilder
@@ -34,7 +34,7 @@ final readonly class AccountBalancesReportBuilder
             $company,
             null,
             null,
-            true,
+            null,
             null,
             ['type' => \SortDirection::Ascending, 'name' => \SortDirection::Ascending],
         ));
@@ -44,6 +44,7 @@ final readonly class AccountBalancesReportBuilder
         $turnovers = $this->reportQuery->sumTurnoversByAccount($companyId, $ids, $from, $to);
         $beforeOpening = $this->reportQuery->sumTurnoversByAccount($companyId, $ids, $from, $to, beforeOpeningOnly: true);
 
+        $facts = $this->reportQuery->accountFacts($companyId, $from, $to);
         $rows = [];
         foreach ($accounts as $account) {
             $id = (string) $account->getId();
@@ -51,6 +52,12 @@ final readonly class AccountBalancesReportBuilder
             $end = $closing[$id] ?? '0.00';
             $inflow = $turnovers[$id]['inflow'] ?? '0.00';
             $outflow = $turnovers[$id]['outflow'] ?? '0.00';
+            $fact = $facts[$id];
+            $empty = !$fact['has_balance'] && !array_filter([$start, $end, $inflow, $outflow], static fn (string $v): bool => 0 !== bccomp($v, '0', 2));
+            if (!$account->isActive() && $empty) {
+                continue;
+            }
+            $number = $account->getAccountNumber();
             $rows[] = new AccountBalanceRow(
                 $id,
                 $account->getName(),
@@ -61,6 +68,8 @@ final readonly class AccountBalancesReportBuilder
                 $outflow,
                 $end,
                 $this->gap($account, $from, $to, bcsub($end, bcsub(bcadd($start, $inflow, 2), $outflow, 2), 2), $beforeOpening[$id] ?? null),
+                !$account->isActive(), $account->getMinimumSafeBalance(), $number ? mb_substr($number, -4) : null, $fact['last'], $fact['incoming'], $fact['outgoing'], $empty,
+                $account->getOpeningBalanceDate()->format('Y-m-d'),
             );
         }
 

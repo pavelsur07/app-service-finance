@@ -117,6 +117,8 @@ final readonly class CreateCashTransferAction
 
                     $this->guard->assertPeriodIsOpen($company, $command->occurredAt);
 
+                    $this->recalculator->lockActiveAccounts($company, $sourceAccount, $targetAccount);
+                    $this->guard->assertAccounts($sourceAccount, $targetAccount, $command->occurredAt);
                     $source = $this->createLeg(
                         $company,
                         $sourceAccount,

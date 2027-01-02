@@ -1465,6 +1465,11 @@ manage — только владелец. Новые права автомати
   показывают ошибку тостом.
 
 ## Модуль Cash
+### Счета и кассы
+
+GET /api/cash/accounts возвращает счета активной компании обоих статусов и остатки из дневного регистра на московскую дату. POST, PUT, close и reopen требуют FINANCE_WRITE и cash_api. SaveMoneyAccountAction сериализует назначение основного по компании. Закрытие берёт блокировку импорта, затем пересчёта и строку счёта, проверяет отсутствие bank_api_source и нулевой остаток. Новая операция и перевод проверяют активность под блокировкой пересчёта. CashTransactionFormResponse передаёт is_default.
+
+/accounts/, /accounts/new и /accounts/{id}/edit открывают остров money-accounts. Параметры q, tab, page, limit сохраняют выборку.
 
 `CashFacade::balanceSources(string $companyId, string $from, string $to, ?string $sourceId = null, ?int $limit = null, int $offset = 0): array` — живые операции по occurred_at включительно, со строками разбивки. Внутренний перевод даёт один источник с ID пары, повреждения возвращаются с issue.
 - CashFacade::dealRefund блокирует исходящую операцию и исключает разбивку, перевод, обычную связь cash_refund и существующий документ ОПиУ. Доходная статья категории допустима для прямого возврата по сделке. Признаки создания ОПиУ из ДДС не меняются.
@@ -2123,9 +2128,12 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 | Маршрут | Доступ | Ответ |
 |---|---|---|
-| `GET /api/cash/account-balances?from&to` | `FINANCE_READ` | `AccountBalancesResponse`: `period`, `recalc_from`, `currencies[].{currency,total,accounts[]}` — активные счета, итоги по валютам раздельно |
+| `GET /api/cash/account-balances?from&to` | `FINANCE_READ` | `AccountBalancesResponse`: `period`, `recalc_from`, `currencies[].{currency,total,accounts[]}` — действующие счета и закрытые с остатком или оборотами, итоги по валютам раздельно |
+| GET /api/cash/account-balances/{id}/daily | FINANCE_READ | Дневные остатки и реквизиты без параметров подключения. Последнее известное значение переносится на дни без записи |
+| GET /api/cash/account-balances/export | FINANCE_READ | XLSX за тот же период по всем валютам |
 | `POST /api/cash/account-balances/recalculate` | `FINANCE_WRITE` | `{from,to}` → 204. Пересчёт регистра всех счетов компании, даты позже сегодня заменяются сегодняшней. Повтор безопасен. Доступен при «только чтение» тарифа |
 
+- GET /api/cash/account-balances возвращает остатки и обороты по валютам. В строках учтены обе стороны собственных переводов, в итоговых оборотах исключены только живые пары cash_transfer внутри компании. difference сверяет изменение с внешними оборотами и сальдо переводов в исходной валюте. Закрытые счета участвуют при наличии остатка или движения. /{id}/daily отдаёт дневной регистр одного счёта, /export строит XLSX из того же отчёта.
 - Остатки берутся из регистра `MoneyAccountDailyBalance`, обороты — из операций (с переводами), поэтому строка может не
   сойтись. `accounts[].gap` = на конец − (на начало + поступления − расход), `null` при нуле; `reason`:
   `initial_balance` (начальный остаток введён внутри периода), `before_opening` (операции до его даты), `mismatch`

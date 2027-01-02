@@ -25,6 +25,168 @@ final class AccountBalancesApiTest extends WebTestCaseBase
     private const API = '/api/cash/account-balances';
     private const RECALCULATE = '/api/cash/account-balances/recalculate';
 
+    public function testAttentionOnlyAtTodayAndCarryForward(): void
+    {
+        [$client,$company] = $this->signIn(9540);
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow'));
+        $account = $this->account($company, 'Bank')->setMinimumSafeBalance('30.00');
+        $closed = $this->account($company, 'Closed')->setIsActive(false);
+        foreach ([$account, $closed] as $a) {
+            $this->balance($a, '2024-01-01', '10.00', '0.00', '0.00', '10.00');
+        }
+        $this->em()->flush();
+        foreach ([0, 1] as $ago) {
+            $date = $today->modify("-$ago days")->format('Y-m-d');
+            $rows = array_column($this->report($client, $date, $date)['currencies'][0]['accounts'], null, 'name');
+            self::assertSame(0 === $ago, $rows['Bank']['below_minimum']);
+            self::assertSame(0 === $ago, $rows['Bank']['stale']);
+            self::assertSame(0 === $ago, $rows['Closed']['closed_balance']);
+            $client->request('GET', self::API.'/'.$account->getId().'/daily?from='.$date.'&to='.$date);
+            self::assertSame($rows['Bank']['closing'], $this->json($client)['days'][0]['closing']);
+        }
+    }
+
+    public function testTransfersAreSeparateAndClosedHistorySurvives(): void
+    {
+        [$client,$company] = $this->signIn(9530);
+        $rub = $this->account($company, 'RUB');
+        $usd = $this->account($company, 'USD', 'USD');
+        $day = new \DateTimeImmutable('2024-01-03');
+        $leg = static fn (MoneyAccount $account, CashDirection $direction, string $amount) => CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withCurrency($account->getCurrency())->withDirection($direction)->withAmount($amount)->withOccurredAt($day)->asTransfer()->build();
+        $out = $leg($rub, CashDirection::OUTFLOW, '9000.00');
+        $in = $leg($usd, CashDirection::INFLOW, '100.00');
+        foreach ([$out, $in, new \App\Cash\Entity\Transfer\CashTransfer(Uuid::uuid7()->toString(), $company, $out, $in, 'fx', '0.011111111111111111', 'RUB', 'USD', $day, 'manual_effective')] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->balance($rub, '2024-01-03', '9000.00', '0.00', '9000.00', '0.00');
+        $this->balance($usd, '2024-01-03', '0.00', '100.00', '0.00', '100.00');
+        $this->em()->flush();
+        $before = $this->report($client, '2024-01-03', '2024-01-03')['currencies'];
+        $client->jsonRequest('POST', '/api/cash/accounts/'.$rub->getId().'/close', [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseIsSuccessful();
+        $after = $this->report($client, '2024-01-03', '2024-01-03')['currencies'];
+        self::assertSame(array_column($before, 'total'), array_column($after, 'total'));
+        $groups = array_column($after, null, 'currency');
+        self::assertTrue($groups['RUB']['accounts'][0]['closed']);
+        foreach (['RUB' => ['outflow', '9000.00'], 'USD' => ['inflow', '100.00']] as $currency => [$direction,$amount]) {
+            $group = $groups[$currency];
+            self::assertSame($amount, $group['accounts'][0][$direction]);
+            self::assertSame('0.00', $group['total'][$direction]);
+            self::assertSame($amount, $group['total']['transfer_'.$direction]);
+            self::assertSame('0.00', $group['total']['difference']);
+        }
+    }
+
+    public function testDailyAndExport(): void
+    {
+        [$client,$company] = $this->signIn(9531);
+        [, $foreign] = $this->company(9532);
+        $account = $this->account($company, '=1+1');
+        $other = $this->account($foreign, 'Foreign');
+        $this->balance($account, '2024-02-02', '11.00', '0.00', '0.00', '11.00');
+        $this->em()->flush();
+        $query = '?from=2024-02-01&to=2024-02-03';
+        foreach (['bad', $other->getId()] as $id) {
+            $client->request('GET', self::API.'/'.$id.'/daily'.$query);
+            self::assertResponseStatusCodeSame(404);
+        }
+        $daily = self::API.'/'.$account->getId().'/daily';
+        $client->request('GET', $daily.$query);
+        self::assertResponseIsSuccessful();
+        self::assertSame([['date' => '2024-02-01', 'closing' => '0.00'], ['date' => '2024-02-02', 'closing' => '11.00'], ['date' => '2024-02-03', 'closing' => '11.00']], $this->json($client)['days']);
+        foreach ([$daily, self::API.'/export'] as $url) {
+            $client->request('GET', $url.'?from=bad');
+            self::assertResponseStatusCodeSame(422);
+        }
+        $client->request('GET', self::API.'/export'.$query);
+        self::assertResponseIsSuccessful();
+        $response = $client->getResponse();
+        self::assertInstanceOf(\Symfony\Component\HttpFoundation\BinaryFileResponse::class, $response);
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $path = tempnam(sys_get_temp_dir(), 'cx_test_');
+        self::assertNotFalse($path);
+        file_put_contents($path, $client->getInternalResponse()->getContent());
+        $reader->open($path);
+        $values = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                array_push($values, ...$row->toArray());
+            }
+        }
+        $reader->close();
+        unlink($path);
+        self::assertContains('=1+1', $values);
+        self::assertContains(11, $values);
+        self::assertNotContains('Foreign', $values);
+    }
+
+    public function testAccountsLifecycleAndBalances(): void
+    {
+        [$client,$company] = $this->signIn(9521);
+        $old = $this->account($company, 'USD', 'USD')->setIsDefault(true)->setAccountNumber('old');
+        $this->em()->flush();
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
+        $url = '/api/cash/accounts';
+        $today = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d');
+        $body = ['type' => 'bank', 'name' => 'Main', 'currency' => 'RUB', 'opening_balance' => '15.00', 'opening_balance_date' => $today, 'is_default' => true, 'account_number' => '12345 67890 12345 67890'];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        $id = $this->json($client)['id'];
+        $client->request('GET', $url);
+        $rows = array_column($this->json($client)['accounts'], null, 'id');
+        self::assertFalse($rows[$old->getId()]['is_default']);
+        self::assertSame('12345678901234567890', $rows[$id]['account_number']);
+        self::assertSame('15.00', $rows[$id]['balance']);
+        $client->request('GET', $url.'?q=Main');
+        self::assertSame(['RUB' => '15.00'], $this->json($client)['totals']);
+        $report = $this->report($client, $today, $today);
+        self::assertSame($rows[$id]['balance'], array_column($report['currencies'], null, 'currency')['RUB']['accounts'][0]['closing']);
+        $client->jsonRequest('POST', "$url/$id/close", [], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('account_not_empty', $this->json($client)['error']['code']);
+        $body['opening_balance'] = '0';
+        $client->jsonRequest('PUT', "$url/$id", $body, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', "$url/$id/close", [], $headers);
+        self::assertResponseIsSuccessful();
+        $client->request('GET', $url);
+        $row = array_column($this->json($client)['accounts'], null, 'id')[$id];
+        self::assertTrue($row['closed']);
+        self::assertFalse($row['is_default']);
+        $client->jsonRequest('POST', "$url/$id/reopen", [], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertFalse($this->json($client)['closed']);
+    }
+
+    public function testAccountIsolationAndValidation(): void
+    {
+        [$client,$company] = $this->signIn(9522);
+        [, $foreign] = $this->company(9523);
+        $other = $this->account($foreign, 'Foreign');
+        $local = $this->account($company, 'Local')->setAccountNumber('old');
+        $local->markBankApiSource('test');
+        $this->em()->flush();
+        $url = '/api/cash/accounts';
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
+        $body = ['type' => 'bank', 'currency' => 'RUB', 'name' => 'Updated', 'opening_balance' => '0', 'is_default' => false, 'opening_balance_date' => '2024-01-01', 'account_number' => 'old'];
+        foreach ([$other->getId(), 'invalid', 'urn:uuid:'.$local->getId()] as $id) {
+            foreach (['', '/close', '/reopen'] as $suffix) {
+                $client->jsonRequest('' === $suffix ? 'PUT' : 'POST', "$url/$id$suffix", $body, $headers);
+                self::assertResponseStatusCodeSame(404);
+            }
+        }
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(422);
+        $client->jsonRequest('PUT', $url.'/'.$local->getId(), $body, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $url.'/'.$local->getId().'/close', [], $headers);
+        self::assertSame('account_bank_connected', $this->json($client)['error']['code']);
+        $client->jsonRequest('POST', $url, $body);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('GET', $url);
+        self::assertSame(['Updated'], array_column($this->json($client)['accounts'], 'name'));
+    }
+
     public function testPageRendersIslandShell(): void
     {
         [$client] = $this->signIn(9501);
@@ -61,6 +223,7 @@ final class AccountBalancesApiTest extends WebTestCaseBase
 
         $report = $this->report($client, '2024-01-01', '2024-01-05');
 
+        self::assertSame('150.00', $report['currencies'][0]['closing_by_type']['bank']);
         self::assertSame(['from' => '2024-01-01', 'to' => '2024-01-05'], $report['period']);
         self::assertSame('2023-12-15', $report['recalc_from']);
         self::assertSame([
@@ -79,7 +242,13 @@ final class AccountBalancesApiTest extends WebTestCaseBase
                     ['id' => $usd->getId(), 'name' => 'Cash USD', 'type_label' => 'Касса', 'opening' => '75.00', 'inflow' => '20.00', 'outflow' => '5.00', 'closing' => '90.00', 'gap' => null],
                 ],
             ],
-        ], $report['currencies']);
+        ], array_map(static function (array $group): array {
+            unset($group['closing_by_type']);
+            $group['total'] = array_intersect_key($group['total'], array_flip(['opening', 'inflow', 'outflow', 'closing']));
+            $group['accounts'] = array_map(static fn (array $a): array => array_intersect_key($a, array_flip(['id', 'name', 'type_label', 'opening', 'inflow', 'outflow', 'closing', 'gap'])), $group['accounts']);
+
+            return $group;
+        }, $report['currencies']));
     }
 
     /** Остаток на начало — до операций выбранного дня, а не после них. */

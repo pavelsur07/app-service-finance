@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
 import { formatAmount, isDirty, newState, parseAmount, saveFailure, summaryLines, toRequest, validate } from './operationForm';
 
-const options = { default_date: '2026-12-29', accounts: [{ id: 'a1', name: 'Счёт', currency: 'RUB' }], categories: [], projects: [], responsibility_centers: [] };
+const options = { default_date: '2026-12-29', accounts: [{ id: 'a1', name: 'Счёт', currency: 'RUB', is_default: true }], categories: [], projects: [], responsibility_centers: [] };
 const state = { ...newState(options), amount: '1250,50' };
 
 describe('сумма', () => {
@@ -18,7 +18,7 @@ describe('сумма', () => {
 });
 
 describe('форма', () => {
-    it('новая операция — первый счёт, приток, дата сервера', () => {
+    it('новая операция — основной счёт, приток, дата сервера', () => {
         expect(newState(options)).toMatchObject({ money_account_id: 'a1', direction: 'INFLOW', occurred_at: '2026-12-29' });
     });
 
@@ -60,4 +60,11 @@ describe('ошибка сохранения', () => {
         expect(saveFailure(error, true).message).toContain('Повторите, не меняя данные');
         expect(saveFailure(error, false).message).not.toContain('не меняя данные');
     });
+});
+
+it('не выбирает первый счёт без единственного основного', () => {
+    const other = {id:'a2', name:'Касса', currency:'RUB', is_default:false};
+    expect(newState({...options,accounts:[other]}).money_account_id).toBe('');
+    expect(newState({...options,accounts:[other,...options.accounts]}).money_account_id).toBe('a1');
+    expect(newState({...options,accounts:[{...other,is_default:true},...options.accounts]}).money_account_id).toBe('');
 });

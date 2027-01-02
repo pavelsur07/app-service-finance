@@ -79,6 +79,7 @@ final readonly class CashTransferLifecycleAction
                     $this->assertConsistentState($transfer, $delete);
 
                     $company = $transfer->getCompany();
+                    $this->recalculator->lockActiveAccounts($company, $transfer->getSourceTransaction()->getMoneyAccount(), $transfer->getTargetTransaction()->getMoneyAccount());
                     $this->guard->assertPeriodIsOpen($company, $transfer->getSourceTransaction()->getOccurredAt());
 
                     if ($delete) {

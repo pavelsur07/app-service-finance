@@ -66,7 +66,7 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                     {field('occurredAt', <input {...attrs('occurredAt')} type="date" className={input('occurredAt')} value={state.occurred_at} onChange={(e) => onField({ occurred_at: e.target.value })} />, { required: true })}
                     {field('moneyAccount', (
                         <select {...attrs('moneyAccount')} className={input('moneyAccount', 'form-select')} value={state.money_account_id} onChange={(e) => onField({ money_account_id: e.target.value })}>
-                            {state.money_account_id === '' && <option value="">Нет счетов</option>}
+                            {state.money_account_id === '' && <option value="">{options.accounts.length ? 'Выберите счёт' : 'Нет счетов'}</option>}
                             {/* Без своей строки select молча показал бы первый счёт вместо сохранённого. */}
                             {card !== null && !options.accounts.some((account) => account.id === card.account.id) && <option value={card.account.id} disabled>{card.account.name}</option>}
                             {options.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}

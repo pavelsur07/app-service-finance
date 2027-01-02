@@ -76,6 +76,40 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         $this->em->flush();
     }
 
+    /** @return iterable<array{string}> */
+    public static function balanceChanges(): iterable
+    {
+        yield ['delete'];
+        yield ['restore'];
+        yield ['edit'];
+    }
+
+    #[DataProvider('balanceChanges')]
+    public function testBalanceChangeRequiresOpenAccount(string $change): void
+    {
+        $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
+        if ('restore' === $change) {
+            $this->action(DeleteCashTransactionAction::class)($tx, null, 'test');
+        }
+        $this->account->setIsActive(false);
+        $this->em->flush();
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Счёт закрыт');
+        match ($change) {
+            'delete' => $this->action(DeleteCashTransactionAction::class)($tx, null, 'test'),
+            'restore' => $this->action(RestoreCashTransactionAction::class)($tx),
+            default => $this->action(\App\Cash\Application\Transaction\UpdateCashTransactionAction::class)($tx, $this->dto('200.00', '2024-02-10')),
+        };
+    }
+
+    public function testClosedAfterAccountWasLoaded(): void
+    {
+        $this->connection->executeStatement('UPDATE money_account SET is_active=false WHERE company_id=? AND id=?', [$this->company->getId(), $this->account->getId()]);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Счёт закрыт');
+        $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
+    }
+
     /**
      * Две одновременные отправки формы: обе не нашли транзакцию по ключу, вторая упирается в PK
      * и возвращает транзакцию первой, а не 500.

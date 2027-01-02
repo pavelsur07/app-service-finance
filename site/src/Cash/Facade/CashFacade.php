@@ -251,6 +251,9 @@ final readonly class CashFacade
         $account = $this->lockMoneyAccount($companyId, $moneyAccountId)
             ?? throw StatementImportTargetNotFoundException::moneyAccount($moneyAccountId);
 
+        if (!$account->isActive()) {
+            throw StatementImportTargetNotFoundException::moneyAccount($moneyAccountId);
+        }
         $account->markBankApiSource($bankCode);
     }
 

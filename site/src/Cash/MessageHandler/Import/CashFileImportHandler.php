@@ -135,6 +135,10 @@ final class CashFileImportHandler
         $importException = null;
 
         try {
+            $this->entityManager->refresh($job->getMoneyAccount());
+            if (!$job->getMoneyAccount()->isActive()) {
+                throw new \DomainException('Счёт закрыт.');
+            }
             $allowedRows = isset($job->getOptions()['description_plan']) ? ($this->applyDescriptions)($job) : null;
             $this->importService->import($job, fn () => $this->entityManager->flush(), $allowedRows);
             if ($resumed) {

@@ -25,7 +25,7 @@ final readonly class CashImportSession
             && is_string($accountId) && CanonicalUuid::isValid($accountId)) {
             $account = $this->accounts->findOneByIdAndCompanyId($accountId, (string) $company->getId());
         }
-        if (null === $account || !is_array($payload)) {
+        if (null === $account || !$account->isActive() || !is_array($payload)) {
             $session->remove($key);
 
             return null;

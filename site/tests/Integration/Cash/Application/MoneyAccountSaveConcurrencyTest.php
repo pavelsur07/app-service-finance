@@ -14,7 +14,15 @@ use Symfony\Component\Process\Process;
 
 final class MoneyAccountSaveConcurrencyTest extends PostgresResetTestCase
 {
-    public function testRunningRecalculationDoesNotDeadlockWithWaitingSave(): void
+    /** @return iterable<array{string}> */
+    public static function concurrentActions(): iterable
+    {
+        yield ['save'];
+        yield ['close'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('concurrentActions')]
+    public function testRunningRecalculationDoesNotDeadlockWithWaitingSave(string $operation): void
     {
         $owner = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->build();
         $company = CompanyBuilder::aCompany()->withId(Uuid::uuid7()->toString())->withOwner($owner)->build();
@@ -24,7 +32,7 @@ final class MoneyAccountSaveConcurrencyTest extends PostgresResetTestCase
         }
         $this->em->flush();
         $name = 'cash_balance_race_'.Uuid::uuid7();
-        $process = new Process([\PHP_BINARY, 'tests/Fixtures/Cash/recalculate-account.php'], (string) self::getContainer()->getParameter('kernel.project_dir'), ['CASH_RACE_NAME' => $name, 'CASH_RACE_COMPANY' => $company->getId(), 'CASH_RACE_ACCOUNT' => (string) $account->getId(), 'CASH_RACE_OPERATION' => 'save'], null, 90);
+        $process = new Process([\PHP_BINARY, 'tests/Fixtures/Cash/recalculate-account.php'], (string) self::getContainer()->getParameter('kernel.project_dir'), ['CASH_RACE_NAME' => $name, 'CASH_RACE_COMPANY' => $company->getId(), 'CASH_RACE_ACCOUNT' => (string) $account->getId(), 'CASH_RACE_OPERATION' => $operation], null, 90);
         $this->em->beginTransaction();
         try {
             self::getContainer()->get(\App\Cash\Repository\Accounts\MoneyAccountDailyBalanceRepository::class)->acquireRecalculationLock($account);
@@ -38,6 +46,10 @@ final class MoneyAccountSaveConcurrencyTest extends PostgresResetTestCase
                 }
             } while (!$waiting && $process->isRunning() && microtime(true) < $deadline);
             self::assertTrue($waiting);
+            if ('close' === $operation) {
+                $this->em->persist(\App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withAmount('123.00')->withOccurredAt(new \DateTimeImmutable('today'))->build());
+                $this->em->flush();
+            }
             $this->connection->executeStatement("SET LOCAL lock_timeout = '500ms'");
             try {
                 self::getContainer()->get(\App\Cash\Service\Accounts\AccountBalanceService::class)->recalculateDailyRange($company, $account, new \DateTimeImmutable('today'), new \DateTimeImmutable('today'));
@@ -48,6 +60,12 @@ final class MoneyAccountSaveConcurrencyTest extends PostgresResetTestCase
             $this->em->commit();
             self::assertSame(0, $process->wait(), $process->getErrorOutput());
             $this->em->refresh($account);
+            if ('close' === $operation) {
+                self::assertStringContainsString('account_not_empty', $process->getOutput());
+                self::assertTrue($account->isActive());
+
+                return;
+            }
             self::assertSame('234.56', $account->getOpeningBalance());
             self::assertSame('234.56', $account->getCurrentBalance());
         } finally {

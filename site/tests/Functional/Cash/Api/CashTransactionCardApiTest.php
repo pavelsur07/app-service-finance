@@ -60,7 +60,7 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         $form = $this->getJson($client, self::URL.'/form');
 
         self::assertSame((new \DateTimeImmutable('today'))->format('Y-m-d'), $form['default_date']);
-        self::assertSame([['id' => $account->getId(), 'name' => $account->getName(), 'currency' => 'RUB']], $form['accounts']);
+        self::assertSame([['id' => $account->getId(), 'name' => $account->getName(), 'currency' => 'RUB', 'is_default' => $account->isDefault()]], $form['accounts']);
         self::assertSame([
             ['id' => $group->getId(), 'name' => 'Офис', 'level' => 1, 'parent_id' => null, 'flow' => 'out', 'disabled' => true],
             ['id' => $leaf->getId(), 'name' => 'Аренда', 'level' => 2, 'parent_id' => $group->getId(), 'flow' => 'out', 'disabled' => false],
@@ -232,6 +232,15 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         $this->em()->persist(CompanyMemberBuilder::aMember()->withCompany($company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withAccessRole(null)->build());
         $this->em()->flush();
         $this->login($client, $member, $company);
+        $accountUrl = '/api/cash/accounts/'.$account->getId();
+        foreach (['export', $account->getId().'/daily'] as $path) {
+            $client->request('GET', '/api/cash/account-balances/'.$path.'?from=2025-01-01&to=2025-01-02');
+            self::assertResponseStatusCodeSame(403);
+        }
+        foreach ([['GET', '/api/cash/accounts'], ['POST', '/api/cash/accounts'], ['PUT', $accountUrl], ['POST', $accountUrl.'/close'], ['POST', $accountUrl.'/reopen']] as [$method,$path]) {
+            $this->call($client, $method, $path, 'GET' === $method ? null : ['name' => 'Test', 'type' => 'cash', 'currency' => 'RUB', 'opening_balance' => '0', 'is_default' => false, 'opening_balance_date' => '2025-01-01']);
+            self::assertResponseStatusCodeSame(403, $path);
+        }
 
         $url = self::URL.'/'.$tx->getId();
         foreach ([['GET', self::URL.'/form'], ['GET', $url], ['POST', self::URL], ['PUT', $url]] as [$method, $path]) {

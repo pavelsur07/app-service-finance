@@ -353,6 +353,13 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         self::assertSame([], $problems, "Мутирующие маршруты без корректного write-гейта:\n".implode("\n", $problems));
     }
 
+    public function testAccountWritesRequireFinanceWrite(): void
+    {
+        foreach (['Create', 'Update', 'Close', 'Reopen'] as $action) {
+            self::assertTrue($this->hasClassLevelWriteGate('App\\Cash\\Controller\\Api\\Accounts\\'.$action.'MoneyAccountController'));
+        }
+    }
+
     public function testBalancePolicyDoesNotAcceptReadOnlyOrWrongGrantControllers(): void
     {
         self::assertFalse($this->hasBalancePolicyGate(\App\Balance\Controller\BalanceAccountsController::class, '__invoke', 'balance-manage'));
