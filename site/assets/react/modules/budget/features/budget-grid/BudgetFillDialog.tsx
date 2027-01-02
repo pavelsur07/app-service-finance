@@ -1,11 +1,11 @@
+import { BudgetFillArticles } from './BudgetFillArticles';
+import { BudgetFillPreview } from './BudgetFillPreview';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, apiFetch } from '@/api/client';
-import { Amount } from '@/react/shared/ui/Amount';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { formatValue, isZero } from './amount';
 import type { BudgetFillHelper, BudgetFillResult, BudgetGridRow, SelectedPair } from './budget-grid.types';
 import {
     HELPERS,
@@ -13,9 +13,7 @@ import {
     MONTH_SHORT,
     fillGroups,
     fillTargets,
-    filterGroups,
     freeLeafIds,
-    groupState,
     helperParams,
     initialPlanMonth,
     isInputLeaf,
@@ -23,8 +21,6 @@ import {
     monthIndex,
     plural,
     previousFactMonth,
-    previewLine,
-    previewTable,
     quarterChips,
     setSelected,
     targetsLine,
@@ -52,9 +48,6 @@ export interface BudgetFillDialogProps {
     write: <T>(request: () => Promise<T>) => Promise<T>;
     onClose: () => void;
 }
-
-const money = (value: string): string => formatValue(value, 'MONEY').whole;
-const signedMoney = (value: string): string => (isZero(value) || value.startsWith('-') ? money(value) : `+${money(value)}`);
 
 /**
  * «Быстрое заполнение» (BUDGET-SPEC §5, refs 13, 26): шаг 1 — помощник, параметры, статьи и месяцы;
@@ -116,15 +109,11 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
     const fromMonth = helper === 'fact_month';
     const [factYear, sourceNumber] = (factMonth || `${props.year}-`).split('-');
     const monthPicker = usesMonthPicker(helper);
-    const visible = useMemo(() => filterGroups(groups, query), [groups, query]);
-    const visibleIds = useMemo(() => freeLeafIds(visible), [visible]);
     const targets = fillTargets(helper, props.rows, categoryIds, props.months, months, sourceMonth, targetMonth);
     const check = helperParams(helper, { average, amount, sourceMonth: fromMonth ? factMonth : sourceMonth, percent, baseId, replaceExisting });
     const fieldErrors = check.ok ? {} : check.errors;
     const cellCount = targets.categoryIds.length * targets.months.length;
     const canPreview = check.ok && cellCount > 0 && !(fromMonth && props.busy);
-    const selectedCount = groups.reduce((sum, group) => sum + groupState(group, categoryIds).selected, 0);
-    const selectableCount = freeLeafIds(groups).length;
 
     const request = async (body: Record<string, unknown>, apply: boolean, confirmOverwrite: boolean): Promise<void> => {
         const seq = ++seqRef.current;
@@ -197,7 +186,6 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
     };
 
     const current = HELPERS.find((item) => item.value === helper) ?? HELPERS[0];
-    const table = preview === null ? null : previewTable(preview.result, props.rows, props.months);
     const changed = preview?.result.changed ?? 0;
     const overwrite = preview?.result.overwrite ?? 0;
 
@@ -350,74 +338,14 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                     </div>
                 )}
 
-                <section aria-labelledby="budget-fill-articles">
-                    <div className={styles.fillSectionHead}>
-                        <span id="budget-fill-articles" className="form-label mb-0">
-                            Статьи <span className={styles.fillCount} data-budget-fill-count>· Выбрано {selectedCount} из {selectableCount}</span>
-                        </span>
-                        <span>
-                            <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setCategoryIds((ids) => setSelected(ids, visibleIds, true))}>все</button>
-                            <button type="button" className="btn btn-link btn-sm p-0 ms-3" onClick={() => setCategoryIds((ids) => setSelected(ids, visibleIds, false))}>ни одной</button>
-                        </span>
-                    </div>
-                    <input
-                        type="search"
-                        className="form-control mb-2"
-                        placeholder="Найти статью"
-                        aria-label="Найти статью"
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                    />
-                    <div className={styles.fillList} role="group" aria-labelledby="budget-fill-articles" data-budget-fill-list>
-                        {visible.map((group) => {
-                            const state = groupState(group, categoryIds);
-                            const free = group.leaves.filter((row) => !isLocked(row)).map((row) => row.id);
-
-                            return (
-                                <div key={group.id} role="group" aria-label={group.name}>
-                                    <label className={`${styles.fillRow} ${styles.fillGroupRow}`}>
-                                        <input
-                                            type="checkbox"
-                                            className="form-check-input m-0"
-                                            checked={state.state === 'on'}
-                                            disabled={state.total === 0}
-                                            aria-checked={state.state === 'mixed' ? 'mixed' : state.state === 'on'}
-                                            ref={(element) => {
-                                                if (element !== null) {
-                                                    element.indeterminate = state.state === 'mixed';
-                                                }
-                                            }}
-                                            onChange={() => setCategoryIds((ids) => setSelected(ids, free, state.state !== 'on'))}
-                                        />
-                                        <span className={styles.fillRowName}>{group.name}</span>
-                                        <span className={styles.fillCount}>{state.selected} из {state.total}</span>
-                                    </label>
-                                    {group.leaves.map((row) => {
-                                        const locked = isLocked(row);
-
-                                        return (
-                                            <label key={row.id} className={`${styles.fillRow} ${styles.fillLeafRow}${locked ? ` ${styles.fillLocked}` : ''}`}>
-                                                <input
-                                                    type="checkbox"
-                                                    className="form-check-input m-0"
-                                                    checked={!locked && categoryIds.has(row.id)}
-                                                    disabled={locked}
-                                                    onChange={() => setCategoryIds((ids) => setSelected(ids, [row.id], !ids.has(row.id)))}
-                                                />
-                                                <span className={styles.fillRowName}>{row.name}</span>
-                                                {locked && <span className={styles.fillBadge}>правило</span>}
-                                            </label>
-                                        );
-                                    })}
-                                </div>
-                            );
-                        })}
-                        {visible.length === 0 && <div className={styles.fillEmpty}>Ничего не найдено</div>}
-                    </div>
-                    {lockedNames.length > 0 && (
-                        <div className={styles.fillHint}>Статьи с правилом «% от строки» ({lockedNames.join(', ')}) пересчитаются автоматически.</div>
-                    )}
-                </section>
+                <BudgetFillArticles
+                    groups={groups}
+                    lockedNames={lockedNames}
+                    categoryIds={categoryIds}
+                    setCategoryIds={setCategoryIds}
+                    query={query}
+                    setQuery={setQuery}
+                />
 
                 {!fromMonth && <section aria-labelledby="budget-fill-months">
                     <div className={styles.fillSectionHead}>
@@ -459,65 +387,16 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
         </fieldset>
     );
 
-    const previewStep = preview !== null && table !== null && (
-        <div className={styles.fillPreview} data-budget-fill-preview>
-            {fromMonth && (
-                <div className="mb-2">
-                    Факт за <b>{MONTH_FULL[monthIndex(factMonth)].toLowerCase()} {factMonth.slice(0, 4)}</b>
-                    {' → '}план на <b>{MONTH_FULL[monthIndex(targetMonth)].toLowerCase()} {props.year}</b>
-                </div>
-            )}
-            <div className="fw-semibold mb-2" role="status">
-                {previewLine(preview.result)}
-                {preview.result.skipped > 0 ? `. Пропущено ячеек плана продаж и правил: ${preview.result.skipped}` : ''}
-            </div>
-            {overwrite > 0 && (
-                <div className={`alert alert-warning ${styles.fillWarn}`} role="alert">
-                    Перезаписать {overwrite} {plural(overwrite, 'заполненную ячейку', 'заполненные ячейки', 'заполненных ячеек')}? Отмены нет — прежние
-                    значения видны в ячейках «было …», вернуться можно только кнопкой «Назад».
-                </div>
-            )}
-            {table.rows.length > 0 && (
-                <div className={styles.fillTableWrap}>
-                    <table className={styles.fillTable} aria-label="Предпросмотр изменений" data-single-month={fromMonth || undefined}>
-                        <thead>
-                            <tr>
-                                <th scope="col">Статья</th>
-                                {table.months.map((month) => <th key={month} scope="col">{MONTH_SHORT[monthIndex(month)]}</th>)}
-                                <th scope="col" className={styles.fillDeltaCol}>Изменение</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {table.rows.map((row) => (
-                                <tr key={row.id}>
-                                    <th scope="row">{row.name}</th>
-                                    {row.cells.map((cell) => (
-                                        <td
-                                            key={cell.month}
-                                            className={cell.amount === null ? styles.fillSame : cell.overwrite ? styles.fillOverwrite : undefined}
-                                            data-budget-fill-cell={cell.amount === null ? 'same' : cell.overwrite ? 'overwrite' : 'new'}
-                                        >
-                                            {cell.amount === null ? (
-                                                <>
-                                                    <span className={styles.fillNew}>{money(cell.previous)}</span>
-                                                    <span className={styles.fillOld}>без изменений</span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <span className={styles.fillNew}>{fromMonth ? <Amount value={cell.amount} /> : money(cell.amount)}</span>
-                                                    {!isZero(cell.previous) && <del className={styles.fillOld}>было {fromMonth ? <Amount value={cell.previous} /> : money(cell.previous)}</del>}
-                                                </>
-                                            )}
-                                        </td>
-                                    ))}
-                                    <td className={styles.fillDeltaCol}>{fromMonth ? <Amount value={row.delta} signed /> : signedMoney(row.delta)}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
-        </div>
+    const previewStep = preview !== null && (
+        <BudgetFillPreview
+            result={preview.result}
+            rows={props.rows}
+            months={props.months}
+            year={props.year}
+            fromMonth={fromMonth}
+            factMonth={factMonth}
+            targetMonth={targetMonth}
+        />
     );
 
     return createPortal(

@@ -178,3 +178,12 @@ export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair;
         return [{ ...cell, name: described?.name ?? 'статья', flow: described?.flow ?? 'none', ...(cell.commentOnly === true ? { amountSaved: true } : {}) }];
     });
 }
+
+export const MONTH_NAMES = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+
+export function pendingCell(row: BudgetGridRow, month: string, amount: string, pair: SelectedPair): PendingCell {
+    return {
+        rowId: row.id, month, amount, comment: row.comments[month] ?? null,
+        projectDirectionId: pair.projectDirectionId, responsibilityCenterId: pair.responsibilityCenterId,
+    };
+}
