@@ -1,3 +1,4 @@
+import { money } from '../operation/money';
 import { ApiError } from '@/api/client';
 import { formatAmount, parseAmount } from '../operation/operationForm';
 import type { Card, FormOptions, FormRequest } from './transfer.api';
@@ -152,3 +153,37 @@ export function fieldLines(fields: FieldErrors): { name: FieldName | null; text:
 
 /** Курс без хвостовых нулей: `0.010526315789473684` → `0,010526315789473684`. */
 export const rateText = (rate: NonNullable<Card['rate']>): string => `1 ${rate.base} = ${rate.value.replace(/\.?0+$/, '').replace('.', ',')} ${rate.quote}`;
+
+export function swapSides(state: TransferState, accounts: Accounts): Partial<TransferState> {
+    return {
+        sourceAccount: state.targetAccount, targetAccount: state.sourceAccount,
+        sourceAmount: targetAmountOf(state, accounts), targetAmount: state.sourceAmount,
+    };
+}
+
+function minor(raw: string): bigint {
+    const [whole, fraction = ''] = raw.replace(/\s/g, '').replace(',', '.').split('.');
+    return BigInt(whole + fraction.padEnd(2, '0'));
+}
+
+export function balanceHint(state: TransferState, options: FormOptions): string {
+    const account = options.accounts.find(a => a.id === state.sourceAccount);
+    if (!account) return '';
+    const now = money(account.balance, account.currency);
+    if (state.occurredAt < options.default_date) return 'Сейчас на счёте ' + now;
+    const prefix = 'На счёте ' + now;
+    if (amountError(state.sourceAmount)) return prefix;
+    const rest = minor(account.balance) - minor(state.sourceAmount);
+    const digits = (rest < 0n ? -rest : rest).toString().padStart(3, '0');
+    return prefix + (rest < 0n ? ', не хватает ' : ', останется ') +
+        money(digits.slice(0, -2) + '.' + digits.slice(-2), account.currency);
+}
+
+export function enteredRate(state: TransferState, accounts: Accounts): string {
+    const source = currencyOf(accounts, state.sourceAccount);
+    const target = currencyOf(accounts, state.targetAccount);
+    if (!source || !target || source === target || amountError(state.sourceAmount) || amountError(state.targetAmount)) return '';
+    const divisor = minor(state.targetAmount);
+    const digits = ((minor(state.sourceAmount) * 100000000n + divisor / 2n) / divisor).toString().padStart(9, '0');
+    return rateText({ base: target, quote: source, value: digits.slice(0, -8) + '.' + digits.slice(-8) });
+}

@@ -1,3 +1,4 @@
+import '@/styles/pages/cash.css';
 import { TransferPages } from '@/react/modules/cash/features/transfer/TransferPages';
 import { mountIsland } from '@/react/shared/lib/mountIsland';
 

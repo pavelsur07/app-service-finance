@@ -47,8 +47,8 @@ final class CashTransferApiTest extends WebTestCaseBase
         $form = $this->send('GET', '/form');
         self::assertSame((new \DateTimeImmutable('today'))->format('Y-m-d'), $form['default_date']);
         self::assertSame([
-            ['id' => $this->rub->getId(), 'name' => $this->rub->getName(), 'currency' => 'RUB'],
-            ['id' => $this->usd->getId(), 'name' => $this->usd->getName(), 'currency' => 'USD'],
+            ['id' => $this->rub->getId(), 'name' => $this->rub->getName(), 'currency' => 'RUB', 'balance' => '0.00'],
+            ['id' => $this->usd->getId(), 'name' => $this->usd->getName(), 'currency' => 'USD', 'balance' => '0.00'],
         ], $form['accounts']);
 
         $id = $this->send('POST', '', $this->body(['source_amount' => '9500,25', 'description' => 'Покупка долларов']), 201)['id'];

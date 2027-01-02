@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { Card } from './transfer.api';
-import { cardState, fieldLines, isDirty, NO_FAILURE, newState, rateText, sameCurrency, saveFailure, toRequest, validate, withoutErrors } from './transferForm';
+import { swapSides, balanceHint, enteredRate, cardState, fieldLines, isDirty, NO_FAILURE, newState, rateText, sameCurrency, saveFailure, toRequest, validate, withoutErrors } from './transferForm';
 import type { TransferState } from './transferForm';
 
-const accounts = [{ id: 'rub', name: 'Касса', currency: 'RUB' }, { id: 'rub2', name: 'Банк', currency: 'RUB' }, { id: 'usd', name: 'Доллары', currency: 'USD' }];
+const accounts = [{ id: 'rub', name: 'Касса', currency: 'RUB' }, { id: 'rub2', name: 'Банк', currency: 'RUB' }, { id: 'usd', name: 'Доллары', currency: 'USD' }].map(account => ({ ...account, balance: '9501.25' }));
 const state: TransferState = { occurredAt: '2026-08-09', sourceAccount: 'rub', sourceAmount: '9 500,25', targetAccount: 'usd', targetAmount: '100', description: '' };
 const leg = (id: string, amount: string, currency: string) => ({ transaction_id: `tx-${id}`, account: { id, name: id }, amount, currency, category: [] });
 const card: Card = {
@@ -68,4 +68,14 @@ describe('transferForm', () => {
         expect(rateText({ base: 'RUB', quote: 'USD', value: '0.010500000000000000' })).toBe('1 RUB = 0,0105 USD');
         expect(rateText({ base: 'USD', quote: 'RUB', value: '100.000000000000000000' })).toBe('1 USD = 100 RUB');
     });
+});
+
+it('shows present balances, swaps both amounts and derives a live rate', () => {
+    const options = { default_date: state.occurredAt, accounts };
+    expect(balanceHint(state, options)).toContain('останется 1,00');
+    expect(balanceHint({ ...state, sourceAmount: '9502' }, options)).toContain('не хватает 0,75');
+    expect(balanceHint({ ...state, occurredAt: '2025-01-01' }, options)).toMatch(/^Сейчас на счёте [^,]+,25[^,]*$/);
+    expect(swapSides(state, accounts)).toMatchObject({ sourceAccount: 'usd', sourceAmount: '100', targetAccount: 'rub', targetAmount: '9 500,25' });
+    expect(enteredRate(state, accounts)).toBe('1 USD = 95,0025 RUB');
+    expect(swapSides({ ...state, targetAccount: 'rub2' }, accounts).sourceAmount).toBe(state.sourceAmount);
 });

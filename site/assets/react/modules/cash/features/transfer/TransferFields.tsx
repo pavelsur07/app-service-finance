@@ -5,7 +5,7 @@ import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
 import { formatAmount } from '../operation/operationForm';
 import type { FormOptions } from './transfer.api';
-import { currencyOf, DESCRIPTION_LIMIT, FIELD_LABELS, sameCurrency, targetAmountOf } from './transferForm';
+import { currencyOf, DESCRIPTION_LIMIT, FIELD_LABELS, sameCurrency, swapSides, enteredRate, balanceHint } from './transferForm';
 import type { FieldErrors, FieldName, TransferState } from './transferForm';
 
 export interface TransferFieldsProps {
@@ -21,6 +21,8 @@ export const fieldId = (name: FieldName): string => `cash-transfer-${name}`;
 /** Карточки «Списание» и «Поступление», дата и примечание. */
 export function TransferFields({ options, state, errors, disabled, onField }: TransferFieldsProps): JSX.Element {
     const mirrored = sameCurrency(state, options.accounts);
+    const rate = enteredRate(state, options.accounts);
+    const different = !mirrored && !!state.sourceAccount && !!state.targetAccount;
     const attrs = (name: FieldName, hint?: string) => ({
         id: fieldId(name),
         'aria-invalid': errors[name] === undefined ? undefined : true,
@@ -50,7 +52,6 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
     ));
     const amount = (name: 'sourceAmount' | 'targetAmount', accountId: string): JSX.Element => {
         const currency = currencyOf(options.accounts, accountId);
-        const copy = name === 'targetAmount' && mirrored;
 
         return field(name, (
             <>
@@ -63,20 +64,19 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
                         inputMode="decimal"
                         autoComplete="off"
                         placeholder="0,00"
-                        readOnly={copy}
-                        value={copy ? targetAmountOf(state, options.accounts) : state[name]}
+                        value={state[name]}
                         onChange={(e) => onField({ [name]: e.target.value })}
                         onBlur={() => {
                             // Без изменений не трогаем: правка поля снимает его ошибку.
                             const formatted = formatAmount(state[name]);
-                            if (!copy && formatted !== state[name]) {
+                            if (formatted !== state[name]) {
                                 onField({ [name]: formatted });
                             }
                         }}
                     />
                 </div>
                 <div className="dds-op__hint" id={`${fieldId(name)}-hint`}>
-                    {copy ? 'Счета в одной валюте: равна сумме списания' : currency === null ? 'Валюта берётся из счёта' : `Валюта счёта: ${currency}`}
+                    {currency === null ? 'Валюта берётся из счёта' : `Валюта счёта: ${currency}`}
                 </div>
             </>
         ));
@@ -84,15 +84,26 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
 
     return (
         <fieldset className="dds-op__fieldset" disabled={disabled}>
-            {([['source', 'Списание'], ['target', 'Поступление']] as const).map(([side, title]) => (
-                <section key={side} className="dds-card" aria-labelledby={`cash-transfer-${side}-title`}>
-                    <h2 className="dds-card__title" id={`cash-transfer-${side}-title`}>{title}</h2>
-                    <div className="dds-card__grid vf-reference-grid">
-                        {account(`${side}Account`)}
-                        {amount(`${side}Amount`, state[`${side}Account`])}
+            <section className="card">
+                <div className="vf-cx-move">
+                    <div className="d-grid gap-2">
+                        <h2 className="h3">Списание</h2>
+                        {account('sourceAccount')}
+                        {amount('sourceAmount', state.sourceAccount)}
+                        <p className="vf-cx-s" role="status">{balanceHint(state, options)}</p>
                     </div>
-                </section>
-            ))}
+                    <button type="button" className="vf-cx-move__ar" aria-label="Поменять местами" title="Поменять местами" onClick={() => onField(swapSides(state, options.accounts))}>
+                        <i className="ti ti-arrows-exchange" aria-hidden />
+                    </button>
+                    <div className="d-grid gap-2">
+                        <h2 className="h3">Поступление</h2>
+                        {account('targetAccount')}
+                        {different && amount('targetAmount', state.targetAccount)}
+                        {mirrored && <p className="vf-cx-s">Счета в одной валюте. Поступит сумма списания.</p>}
+                        {rate && <p className="vf-cx-s" role="status">Курс по введённым суммам · {rate}</p>}
+                    </div>
+                </div>
+            </section>
             <section className="dds-card" aria-labelledby="cash-transfer-details-title">
                 <h2 className="dds-card__title" id="cash-transfer-details-title">Дата и примечание</h2>
                 <div className="dds-card__grid vf-reference-grid">

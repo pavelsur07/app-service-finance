@@ -1,3 +1,4 @@
+import '@/styles/pages/cash.css';
 import { OperationPages } from '@/react/modules/cash/features/operation/OperationPages';
 import { mountIsland } from '@/react/shared/lib/mountIsland';
 

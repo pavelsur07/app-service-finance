@@ -9790,6 +9790,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                balance: string;
                 /** @example RUB */
                 currency: string;
             }[];
