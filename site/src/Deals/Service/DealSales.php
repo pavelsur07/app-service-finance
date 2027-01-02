@@ -47,15 +47,6 @@ final readonly class DealSales
         }
     }
 
-    public function checkProject(string $companyId, string $projectId): void
-    {
-        $available = array_column($this->companies->allocationProjects($companyId), 'selectable', 'id');
-        if (false === ($available[strtolower($projectId)] ?? null)) {
-            $message = 'Выберите конкретный проект. Для общих сумм есть проект „Общий“';
-            throw new ValidationFailed($message, ['projectId' => $message]);
-        }
-    }
-
     public function checkDeduction(string $companyId, \DateTimeImmutable $day, string $amount): void
     {
         $lock = $this->companies->getFinanceLockBefore($companyId);
@@ -97,9 +88,6 @@ final readonly class DealSales
         }
         if (!$deal->isConfirmed() || null === $party || $deal->getItems()->isEmpty()) {
             throw new InvalidDealState('Подтвердите сделку с покупателем и позициями.');
-        }
-        if (null !== $request->projectId) {
-            $this->checkProject($companyId, $request->projectId);
         }
         $breakdown = $this->breakdowns->calculate($deal, $request);
         if (null !== $request->previewVersion && ($breakdown['version'] ?? null) !== $request->previewVersion) {

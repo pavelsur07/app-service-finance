@@ -61,6 +61,7 @@ final class PayrollTest extends WebTestCaseBase
         self::assertTrue($past['historical']);
         $id = array_key_first($employee['shares']);
         $parent = $this->em()->getReference(ProjectDirection::class, $id);
+        self::assertNotNull($parent);
         $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $parent->getCompany(), 'Дочерний'))->setParent($parent));
         $this->em()->flush();
         $client->jsonRequest('POST', '/payroll/change', ['intent' => 'save', 'month' => '2026-04', 'version' => 0, 'lines' => [$employee]], $headers);
@@ -100,6 +101,7 @@ final class PayrollTest extends WebTestCaseBase
         $employee['bonuses'] = [$id => '10'];
         $action->change($company, $actor, '2026-02', 0, 'save', [$employee]);
         $parent = $this->em()->getReference(ProjectDirection::class, $id);
+        self::assertNotNull($parent);
         $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $parent->getCompany(), 'Дочерний'))->setParent($parent));
         $this->em()->flush();
         $action->employee($company, $employee, 1);

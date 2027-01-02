@@ -49,3 +49,7 @@ WITH groups AS (SELECT DISTINCT company_id, parent_id AS id FROM project_directi
 До правки SSH vf-prod-codex не разрешается. Повторный замер недоступен. Baseline PayrollTest 14/14, Vitest allocationChoices, references и slice 15/15.
 - Stage 6 HIGH-LOCAL от 0591bae1f. 6.1 CompanyFacade и Deals, 6.2 Payroll. Приёмка PHPUnit и PHPStan. Проверить границы компании, CODE_GENERAL с детьми, прежний id в своём поле и отказ переноса на новый месяц.
 - Stage 7 MEDIUM. 7.1 выбор в Deals и Payroll, 7.2 ошибки строки и пустой новый сотрудник. Приёмка Vitest, tsc, lint, build. Проверить группы с парой, кнопку добавления, неизменность Budget. Затем полные проверки и ревью PR.
+
+## Дополнение после внешнего ревью
+- Stage 8 HIGH-LOCAL от 8bfbd75fa. 8.1 Сервер проверяет замену группы в акте по условиям на дату. Приёмка PHPUnit Deals, недопустимые пары и пустой проект отклоняются, договор неизменён.
+- Stage 9 MEDIUM. 9.1 DealPair в акте только при группе на дату. Приёмка Chromium, сборка, tsc, lint, Vitest. Проверить смену даты и отсутствие автоподстановки.

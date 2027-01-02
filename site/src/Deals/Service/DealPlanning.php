@@ -264,7 +264,10 @@ final readonly class DealPlanning
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
             if (null !== $request->projectId && $request->projectId !== ($previous['project_id'] ?? null)) {
-                $this->sales->checkProject($companyId, $request->projectId);
+                $available = array_column($this->companies->allocationProjects($companyId), 'selectable', 'id');
+                if (false === ($available[strtolower($request->projectId)] ?? null)) {
+                    throw ValidationFailed::projectGroup();
+                }
             }
             $managerChanged = !$deal->isConfirmed() || $request->managerId !== ($previous['manager_id'] ?? null);
             $pairChanged = !$deal->isConfirmed() || $request->projectId !== ($previous['project_id'] ?? null) || $request->centerId !== ($previous['center_id'] ?? null);

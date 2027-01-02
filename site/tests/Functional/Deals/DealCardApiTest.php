@@ -743,6 +743,7 @@ final class DealCardApiTest extends WebTestCaseBase
         foreach ([$group, $general] as $index => $project) {
             $parent = $this->em()->getReference(ProjectDirection::class, $project->getId());
             $company = $this->em()->getReference(Company::class, $this->company->getId());
+            self::assertNotNull($company);
             $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний '.$index))->setParent($parent));
         }
         $this->em()->flush();
@@ -767,11 +768,29 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->em()->flush();
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
         $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/terms', ['version' => 0, 'projectId' => $leaf->getId()]);
         $this->call('POST', '/confirm');
         $body = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '122'];
         $response = $this->call('POST', '/sales', ['projectId' => $group->getId()] + $body, 422);
         self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
-        $this->call('POST', '/sales', ['projectId' => $leaf->getId()] + $body);
+        $company = $this->em()->getReference(Company::class, $companyId);
+        $parent = $this->em()->getReference(ProjectDirection::class, $leaf->getId());
+        self::assertNotNull($company);
+        $replacement = (new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Участок'))->setParent($parent);
+        $current = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Текущий');
+        $this->em()->persist($replacement);
+        $this->em()->persist($current);
+        $this->em()->flush();
+        $this->call('POST', '/amendments', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-1', 'signedAt' => '2026-03-01', 'reason' => 'Перенос', 'version' => 1, 'changes' => ['projectId' => (string) $current->getId()]]);
+        $body['termsVersion'] = 2;
+        $this->call('POST', '/sales', $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $leaf->getId()] + $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $replacement->getId(), 'centerId' => self::UNKNOWN] + $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $replacement->getId()] + $body);
+        $report = $this->call('GET', '/financials');
+        self::assertSame($current->getId(), $report['terms']['project_id']);
+        self::assertSame($leaf->getId(), $report['amendments'][0]['previous']['terms']['project_id']);
+        self::assertSame($replacement->getId(), $this->em()->getConnection()->fetchOne("SELECT request->>'projectId' FROM deal_sales WHERE company_id=? AND id=?", [$companyId, $body['requestId']]));
     }
 
     public function testTermsAndCalendar(): void
