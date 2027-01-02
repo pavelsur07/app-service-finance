@@ -124,10 +124,12 @@ final class SalesReportTranslator
         $gross = $money('retailPriceWithDisc')->multiply((string) (\is_int($row['quantity'] ?? null) ? $row['quantity'] : 0));
         $payout = $money('forPay')->add($money('acquiringFee'));
         if ('продажа' !== $doc && 'возврат' !== $doc) {
-            $add($components, self::unread('docTypeName:'.('' === $doc ? 'без типа' : $doc)), $payout->isZero() ? $gross : $payout, null);
+            // выплата и эквайринг могут погасить друг друга — строка всё равно должна остаться на виду
+            $amount = !$payout->isZero() ? $payout : ($gross->isZero() ? $money('forPay') : $gross);
+            $add($components, self::unread('docTypeName:'.('' === $doc ? 'без типа' : $doc)), $amount, null);
         }
         // В строке с ценой или выплатой ppvzReward уже внутри их разницы — второй раз не считаем.
-        if (self::PVZ_OPERATION !== $operation && $gross->isZero() && $payout->isZero()) {
+        if (self::PVZ_OPERATION !== $operation && $gross->isZero() && $money('forPay')->isZero() && $money('acquiringFee')->isZero()) {
             $add($components, self::unread('ppvzReward'), $money('ppvzReward'), null);
         }
         foreach (array_diff(array_keys($row), self::KNOWN_FIELDS) as $field) {
