@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Company;
 
 use App\Admin\Application\CreateAccountAction;
+use App\Balance\Application\CashPreset;
 use App\Cash\Application\Category\CashflowCoreTemplateReader;
 use App\Cash\Exception\CashflowCoreTemplateException;
 use App\Company\Application\CreateCompanyOwnerAccountAction;
@@ -17,6 +18,7 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Yaml\Exception\ParseException;
 
 /**
  * Сквозная проверка онбординга: что получает новая компания от всех подписчиков
@@ -34,6 +36,8 @@ final class CompanyOnboardingTest extends IntegrationTestCase
         'pl_categories' => 72,
         'balance_articles' => 34,
         'balance_accounts' => 'ACC_ACQUIRING, ACC_ADVANCES_PAID, ACC_ADVANCES_RECEIVED, ACC_AP_OTHER, ACC_AP_SUPPLIERS, ACC_AR_BUYERS, ACC_AR_OTHER, ACC_AR_OZON, ACC_AR_WB, ACC_CONTRIBUTED, ACC_DEPOSITS, ACC_FIXED_ASSETS, ACC_INTANGIBLES, ACC_INTEREST, ACC_INV_ADJUSTMENT, ACC_INV_FF, ACC_INV_OZON, ACC_INV_TRANSIT, ACC_INV_WAREHOUSE, ACC_INV_WB, ACC_LOANS_GIVEN, ACC_LONG_LOANS, ACC_LONG_OTHER, ACC_MAIN_BANK, ACC_MAIN_REGISTER, ACC_OWNER, ACC_PAYROLL, ACC_RETAINED, ACC_SERVICES, ACC_SHORT_LOANS, ACC_TAX_PAYABLE, ACC_VAT_RECEIVABLE',
+        // Правила проводок: ДДС, начисления ОПиУ, автопроведение.
+        'balance_rules' => '28:28:off',
         'billing' => 'base:true:14',
     ];
 
@@ -49,7 +53,7 @@ final class CompanyOnboardingTest extends IntegrationTestCase
         $company = (self::getContainer()->get(CreateCompanyOwnerAccountAction::class))($this->newUser(), 'plain-password', 'Universal Setup Co', false, BusinessProfile::UNIVERSAL);
         $companyId = (string) $company->getId();
 
-        self::assertSame(array_merge(self::FULL_SETUP, ['pl_categories' => 43, 'balance_articles' => 32, 'balance_accounts' => 'ACC_ACQUIRING, ACC_ADVANCES_PAID, ACC_ADVANCES_RECEIVED, ACC_AP_OTHER, ACC_AP_SUPPLIERS, ACC_AR_BUYERS, ACC_AR_OTHER, ACC_CONTRIBUTED, ACC_DEPOSITS, ACC_FIXED_ASSETS, ACC_INTANGIBLES, ACC_INTEREST, ACC_INV_ADJUSTMENT, ACC_INV_FF, ACC_INV_TRANSIT, ACC_INV_WAREHOUSE, ACC_LOANS_GIVEN, ACC_LONG_LOANS, ACC_LONG_OTHER, ACC_MAIN_BANK, ACC_MAIN_REGISTER, ACC_OWNER, ACC_PAYROLL, ACC_RETAINED, ACC_SERVICES, ACC_SHORT_LOANS, ACC_TAX_PAYABLE, ACC_VAT_RECEIVABLE']), $this->onboardingOf($companyId));
+        self::assertSame(array_merge(self::FULL_SETUP, ['pl_categories' => 43, 'balance_rules' => '29:22:off', 'balance_articles' => 32, 'balance_accounts' => 'ACC_ACQUIRING, ACC_ADVANCES_PAID, ACC_ADVANCES_RECEIVED, ACC_AP_OTHER, ACC_AP_SUPPLIERS, ACC_AR_BUYERS, ACC_AR_OTHER, ACC_CONTRIBUTED, ACC_DEPOSITS, ACC_FIXED_ASSETS, ACC_INTANGIBLES, ACC_INTEREST, ACC_INV_ADJUSTMENT, ACC_INV_FF, ACC_INV_TRANSIT, ACC_INV_WAREHOUSE, ACC_LOANS_GIVEN, ACC_LONG_LOANS, ACC_LONG_OTHER, ACC_MAIN_BANK, ACC_MAIN_REGISTER, ACC_OWNER, ACC_PAYROLL, ACC_RETAINED, ACC_SERVICES, ACC_SHORT_LOANS, ACC_TAX_PAYABLE, ACC_VAT_RECEIVABLE']), $this->onboardingOf($companyId));
         // Ни одной статьи маркетплейса: ни в ОПиУ, ни в Балансе.
         self::assertSame([], $this->connection->fetchFirstColumn(
             "SELECT code FROM pl_categories WHERE company_id = ? AND (code LIKE '%SPP%' OR code LIKE 'COGS_MP%' OR code ~ '^CM[0-9]' OR code LIKE 'PRODUCT_INFRA%' OR code LIKE 'OPEX_WH%' OR code LIKE 'PROMO%')",
@@ -126,6 +130,20 @@ final class CompanyOnboardingTest extends IntegrationTestCase
         self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM companies WHERE name = 'Cash Rollback Co'"));
     }
 
+    public function testBrokenPostingRulesTemplateRollsBackCompany(): void
+    {
+        self::getContainer()->set(CashPreset::class, new CashPreset('/nonexistent'));
+
+        try {
+            (self::getContainer()->get(CreateCompanyOwnerAccountAction::class))($this->newUser(), 'plain-password', 'Rules Rollback Co', false);
+            self::fail('Создание компании должно упасть вместе с шаблоном правил.');
+        } catch (ParseException $e) {
+            self::assertStringContainsString('common.yaml', $e->getMessage());
+        }
+
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM companies WHERE name = 'Rules Rollback Co'"));
+    }
+
     private function newUser(): User
     {
         return UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail(Uuid::uuid7()->toString().'@example.test')->build();
@@ -156,6 +174,11 @@ final class CompanyOnboardingTest extends IntegrationTestCase
             'pl_categories' => (int) $this->connection->fetchOne('SELECT COUNT(*) FROM pl_categories WHERE company_id = ?', [$companyId]),
             'balance_articles' => (int) $this->connection->fetchOne('SELECT COUNT(*) FROM balance_articles WHERE company_id = ?', [$companyId]),
             'balance_accounts' => $list('SELECT code FROM balance_accounts WHERE company_id = ? ORDER BY code'),
+            'balance_rules' => (string) $this->connection->fetchOne(
+                "SELECT COUNT(*) FILTER (WHERE rule NOT LIKE 'accrual:%') || ':' || COUNT(*) FILTER (WHERE rule LIKE 'accrual:%') || ':' || COALESCE(b.cash_settings->>'owner', 'off')
+                 FROM balance_books b CROSS JOIN LATERAL jsonb_object_keys(b.cash_settings->'rules') rule WHERE b.company_id = ? GROUP BY b.cash_settings",
+                [$companyId],
+            ),
             // Пробный период: тариф, признак, длина в днях.
             'billing' => $list("SELECT t.code || ':' || s.is_trial || ':' || (s.paid_until - s.paid_from + 1) FROM billing_company_subscriptions s JOIN billing_tariffs t ON t.id = s.tariff_id WHERE s.company_id = ?"),
         ];

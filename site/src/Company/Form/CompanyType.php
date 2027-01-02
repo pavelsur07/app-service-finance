@@ -48,7 +48,7 @@ class CompanyType extends AbstractType
         $company = $options['data'] ?? null;
         $builder->add('businessProfile', BusinessProfileType::class, $options['business_profile_help'] && $company instanceof Company
             ? [
-                'help' => 'Справочники компании не изменятся. «Базовый шаблон ОПиУ» будет брать шаблон нового профиля; к дереву ОПиУ, созданному шаблоном другого профиля, он не применится.',
+                'help' => 'Справочники компании не изменятся, правила проводок Баланса тоже: проверьте их вручную. «Базовый шаблон ОПиУ» будет брать шаблон нового профиля; к дереву ОПиУ, созданному шаблоном другого профиля, он не применится.',
                 // Запрос без поля не меняет профиль: значение по умолчанию — текущий, а не DEFAULT.
                 'empty_data' => $company->getBusinessProfile()->value,
             ]

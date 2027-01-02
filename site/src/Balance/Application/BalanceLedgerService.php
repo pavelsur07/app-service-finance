@@ -41,8 +41,31 @@ final readonly class BalanceLedgerService
                 throw new BalanceLedgerException('Удалите черновики перед изменением валюты учета.', 409);
             }
             $this->connection->update('balance_books', ['currency' => $currency, 'start_date' => $startDate, 'updated_at' => $now], ['company_id' => $companyId]);
+            if ($currency !== ($book['currency'] ?? CashPreset::DEFAULT_CURRENCY)) {
+                $this->releaseMoneyRules($companyId, $actorId, (string) $book['id']);
+            }
             $this->audit($companyId, $actorId, 'book', (string) $book['id'], 'configure', ['currency' => $currency, 'startDate' => $startDate]);
         });
+    }
+
+    /**
+     * Снимает денежные правила, которые поставил сам сервис при создании компании: в новой валюте их не видно,
+     * но они занимали бы её счета баланса. Выбранное человеком не трогает.
+     */
+    private function releaseMoneyRules(string $companyId, string $actorId, string $bookId): void
+    {
+        $json = $this->connection->fetchOne('SELECT cash_settings FROM balance_books WHERE company_id=?', [$companyId]);
+        $settings = $json ? json_decode($json, true, flags: \JSON_THROW_ON_ERROR) : [];
+        $automatic = array_filter($settings['installed'] ?? [], static fn (string $key): bool => str_starts_with($key, 'money:'));
+        $released = array_intersect_key($settings['rules'] ?? [], array_flip(array_intersect($automatic, $settings['presetKeys'] ?? [])));
+        if ([] === $released) {
+            return;
+        }
+        $settings['rules'] = array_diff_key($settings['rules'], $released);
+        $settings['presetKeys'] = array_values(array_diff($settings['presetKeys'], array_keys($released)));
+        ++$settings['revision'];
+        $this->connection->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
+        $this->audit($companyId, $actorId, 'book', $bookId, 'cash_settings', ['revision' => $settings['revision'], 'before' => ['rules' => $released], 'after' => ['rules' => []]]);
     }
 
     /** @param list<array{accountId: string, direction: string, amount: string}> $lines */
