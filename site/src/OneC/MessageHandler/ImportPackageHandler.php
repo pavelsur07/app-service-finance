@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OneC\MessageHandler;
 
+use App\Cash\Facade\CashFacade;
 use App\OneC\Application\ImportInvoicesAction;
 use App\OneC\Application\ImportStatementsAction;
 use App\OneC\Application\StatementV2;
@@ -20,17 +21,22 @@ final readonly class ImportPackageHandler
         private ObjectStorageInterface $storage,
         private ImportStatementsAction $statements,
         private ImportInvoicesAction $invoices,
+        private CashFacade $cash,
     ) {
     }
 
     public function __invoke(ImportPackage $message): void
     {
+        // До чтения хранилища: его сбой не должен скрыть недоступность подключения.
+        if ($this->em->wrapInTransaction(fn (): bool => $this->rejectUnavailable($message))) {
+            return;
+        }
         $db = $this->em->getConnection();
         $ids = [$message->connectionId, $message->packageId, $message->companyId];
         $parts = $db->fetchAllAssociative(<<<'SQL'
-            SELECT p.part, p.parts_total, p.storage_path, p.sha256, p.document_count
+            SELECT p.part, p.kind, p.parts_total, p.storage_path, p.sha256, p.document_count
             FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
-            WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
+            WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ?
             ORDER BY p.part
             SQL, $ids);
         if ([] === $parts || \count($parts) !== (int) $parts[0]['parts_total']) {
@@ -49,10 +55,17 @@ final readonly class ImportPackageHandler
         }
         $file->rewind();
         $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message, $parts): void {
+            if ('bank_statements' === $parts[0]['kind']) {
+                // Компания — первая блокировка: закрытие периода ждёт commit выписки.
+                $this->cash->lockFinancePeriodUntilCommit($message->companyId);
+            }
+            if ($this->rejectUnavailable($message)) {
+                return;
+            }
             $header = $db->fetchAssociative(<<<'SQL'
                 SELECT p.*, c.base_id FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
                 WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
-                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR CAST(? AS boolean))
+                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' IN ('processing_failed', 'connection_unavailable') OR CAST(? AS boolean))
                 FOR KEY SHARE OF c FOR UPDATE OF p
                 SQL, [...$ids, $message->reprocess ? 'true' : 'false']);
             if (false === $header) {
@@ -77,6 +90,28 @@ final readonly class ImportPackageHandler
             $db->executeStatement('UPDATE onec_package SET import_result = CAST(? AS jsonb) WHERE connection_id = ? AND package_id = ? AND part = 1',
                 [json_encode($result, \JSON_THROW_ON_ERROR), $message->connectionId, $message->packageId]);
         });
+    }
+
+    /**
+     * Подключение отключено или не поддерживается — пакет получает видимый отказ. Статус
+     * держит блокировка до commit. queued_at снимается: повтор части после восстановления
+     * подключения снова поставит пакет в очередь. Готовый результат не затирается.
+     */
+    private function rejectUnavailable(ImportPackage $message): bool
+    {
+        $db = $this->em->getConnection();
+        $status = $db->fetchOne('SELECT status FROM onec_connection WHERE id = ? AND company_id = ? FOR KEY SHARE', [$message->connectionId, $message->companyId]);
+        if (false === $status || 'connected' === $status) {
+            return false;
+        }
+        $db->executeStatement(<<<'SQL'
+            UPDATE onec_package SET queued_at = NULL,
+                import_result = '{"error":"Подключение было недоступно во время обработки. Повторите отправку пакета.","code":"connection_unavailable"}'::jsonb
+            WHERE connection_id = ? AND package_id = ? AND part = 1
+                AND (import_result IS NULL OR import_result->>'code' IN ('processing_failed', 'connection_unavailable'))
+            SQL, [$message->connectionId, $message->packageId]);
+
+        return true;
     }
 
     /**

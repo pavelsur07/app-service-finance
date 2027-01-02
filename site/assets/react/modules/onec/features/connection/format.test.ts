@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BankAccount, MoneyAccount, Package } from './connection.types';
-import { currentChoice, dateTimeRu, linkOptions, packageOutcome } from './format';
+import { currentChoice, dateTimeRu, errorsText, linkOptions, packageOutcome } from './format';
 
 const bank = (patch: Partial<BankAccount> = {}): BankAccount => ({
     id: 'b', number: '40702', bank_name: 'Банк', currency: 'RUB', present: true, money_account_id: null, ...patch,
@@ -46,8 +46,15 @@ describe('currentChoice', () => {
     });
 });
 
+describe('errorsText', () => {
+    it('выделяет закрытый период', () => {
+        expect(errorsText(7, 2)).toBe('Ошибок 7, из них в закрытом периоде 2');
+        expect(errorsText(0, 0)).toBe('Ошибок 0');
+    });
+});
+
 describe('packageOutcome', () => {
-    const result = { applied: 3, cancelled: 1, created: 5, duplicates: 2, skipped: 4, unlinked: 6, errors: 7 };
+    const result = { applied: 3, cancelled: 1, created: 5, duplicates: 2, skipped: 4, unlinked: 6, errors: 7, closed_period: 2 };
     const item = (patch: Partial<Package>): Package => ({
         package_id: 'p', kind: 'invoices', period_from: '2026-11-01', period_to: '2026-11-30', parts_total: 2, parts_received: 1,
         state: 'processed', error: null, result, warnings: [], parts: [], ...patch,

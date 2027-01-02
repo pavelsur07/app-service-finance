@@ -130,6 +130,22 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
         self::assertNotNull($rows[0]['responsibility_center_id']);
     }
 
+    public function testClosedPeriodGetsNoNewOperationsAndKeepsImportedOnesAsDuplicates(): void
+    {
+        $lock = new \DateTimeImmutable('today')->modify('-1 day');
+        $line = static fn (string $id, \DateTimeImmutable $date): BankStatementLineInput => new BankStatementLineInput($id, true, '10.00', 'RUB', $date, null);
+        $closed = $lock->modify('-1 day');
+        $this->importDay($this->accountId(), self::SOURCE, new BankStatementDayInput($closed, [$line('old', $closed)]));
+        $this->em->getConnection()->executeStatement('UPDATE companies SET finance_lock_before = ? WHERE id = ?', [$lock->format('Y-m-d'), $this->companyId()]);
+
+        $result = $this->importDay($this->accountId(), self::SOURCE, new BankStatementDayInput($closed, [$line('old', $closed), $line('late', $closed)]));
+        self::assertSame([0, 1, 0, 1], [$result->created, $result->skippedDuplicates, $result->errors, $result->closedPeriod]);
+
+        $open = $this->importDay($this->accountId(), self::SOURCE, new BankStatementDayInput($lock, [$line('first-open-day', $lock)]));
+        self::assertSame([1, 0], [$open->created, $open->closedPeriod]);
+        self::assertSame(2, $this->countTransactions());
+    }
+
     public function testCreatedOperationsKeepTheImportThatCreatedThem(): void
     {
         $day = $this->day([$this->line('uuid-1', true, '1500.50'), $this->line('uuid-2', false, '200.00')]);

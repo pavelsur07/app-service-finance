@@ -19,6 +19,7 @@ use App\Cash\Service\Accounts\AccountBalanceService;
 use App\Company\Domain\Service\CounterpartyNameNormalizer;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Enum\CounterpartyType;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\CounterpartyFacade;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -45,6 +46,7 @@ final readonly class ImportBankStatementDayAction
         private CounterpartyFacade $counterparties,
         private CounterpartyNameNormalizer $names,
         private ImportLogRepository $importLogs,
+        private CompanyFacade $companies,
     ) {
     }
 
@@ -80,7 +82,9 @@ final readonly class ImportBankStatementDayAction
         $created = 0;
         $duplicates = 0;
         $errors = 0;
+        $closedPeriod = 0;
         $firstDate = null;
+        $openFrom = $this->companies->getFinanceLockBefore($companyId)?->format('Y-m-d');
 
         $payees = [];
         foreach ($day->lines as $line) {
@@ -93,6 +97,11 @@ final readonly class ImportBankStatementDayAction
             $currency = null !== $line->currency ? strtoupper($line->currency) : $account->getCurrency();
             if ($currency !== $account->getCurrency()) {
                 ++$errors;
+                continue;
+            }
+
+            if (null !== $openFrom && $line->occurredAt->format('Y-m-d') < $openFrom) {
+                ++$closedPeriod;
                 continue;
             }
 
@@ -141,6 +150,16 @@ final readonly class ImportBankStatementDayAction
             ]);
         }
 
+        if ($closedPeriod > 0) {
+            $this->logger->warning('Bank statement lines skipped: financial period is closed', [
+                'company' => $companyId,
+                'money_account_id' => $moneyAccountId,
+                'source' => $source,
+                'open_from' => $openFrom,
+                'skipped' => $closedPeriod,
+            ]);
+        }
+
         if (null !== $firstDate) {
             $this->entityManager->flush();
             $this->accountBalanceService->recalculateDailyRange(
@@ -151,6 +170,6 @@ final readonly class ImportBankStatementDayAction
             );
         }
 
-        return new BankStatementDayResult($created, $duplicates, $errors);
+        return new BankStatementDayResult($created, $duplicates, $errors, $closedPeriod);
     }
 }

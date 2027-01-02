@@ -242,6 +242,7 @@ final readonly class SyncBankConnectionHandler
 
             /** @var BankStatementDayResult|null $result */
             $result = $this->entityManager->wrapInTransaction(function () use ($connection, $account, $target, $day, $cursor, $date, $importLogId): ?BankStatementDayResult {
+                $this->cashFacade->lockFinancePeriodUntilCommit($connection->getCompanyId());
                 // Привязку могли сменить, пока банк отдавал день: пишем только в счёт, к
                 // которому счёт банка привязан сейчас, и держим строку до commit.
                 if ($this->bankAccounts->lockLoadableMoneyAccountId($connection->getCompanyId(), $account->getId()) !== $target->moneyAccountId) {
@@ -271,7 +272,7 @@ final readonly class SyncBankConnectionHandler
 
             $counters->created += $result->created;
             $counters->skippedDuplicates += $result->skippedDuplicates;
-            $counters->errors += $result->errors;
+            $counters->errors += $result->errors + $result->closedPeriod;
         }
     }
 

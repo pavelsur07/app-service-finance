@@ -55,3 +55,8 @@ export function packageOutcome({ kind, state, error, result }: Package): Package
         errors: result.errors,
     };
 }
+
+/** «Ошибок 7, из них в закрытом периоде 2». */
+export function errorsText(errors: number, closedPeriod: number): string {
+    return `Ошибок ${errors}${closedPeriod > 0 ? `, из них в закрытом периоде ${closedPeriod}` : ''}`;
+}

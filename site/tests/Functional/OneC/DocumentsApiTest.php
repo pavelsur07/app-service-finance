@@ -103,7 +103,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         self::getContainer()->get(ImportPackageHandler::class)(new ImportPackage($company, $id, $statement['package_id']));
         self::assertSame([
             'package_id' => $statement['package_id'], 'period_from' => '2026-11-01', 'period_to' => '2026-11-30', 'state' => 'processed', 'error' => null,
-            'result' => ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 1, 'errors' => 0],
+            'result' => ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 1, 'errors' => 0, 'closed_period' => 0],
             'accounts' => [[
                 'id' => '29b49210-1111-4000-8000-000000000004', 'number' => '40702810900000000001', 'currency' => 'RUB',
                 'onec_opening' => '0.00', 'onec_closing' => '105.50', 'dds_opening' => null, 'dds_closing' => null,
@@ -190,7 +190,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->importResult($id, ['applied' => 3, 'cancelled' => 1, 'errors' => 2]);
         $package = $this->json($client, $url)['packages'][0];
         self::assertSame(['invoices', 'processed', null], [$package['kind'], $package['state'], $package['error']]);
-        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2], $package['result']);
+        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2, 'closed_period' => 0], $package['result']);
         $client->request('GET', '/onec/packages/'.$package['parts'][0]['id'].'/raw');
         self::assertResponseIsSuccessful();
 
