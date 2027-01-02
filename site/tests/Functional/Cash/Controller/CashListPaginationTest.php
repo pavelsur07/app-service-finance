@@ -27,6 +27,14 @@ final class CashListPaginationTest extends WebTestCaseBase
         [$client] = $this->context($kind, 51);
         $first = $client->request('GET', $url);
         self::assertResponseIsSuccessful();
+        if ('account' === $kind) {
+            self::assertCount(1, $first->filter('[data-island="money-accounts"]'));
+            $client->request('GET', '/api/cash/accounts');
+            $accounts = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['accounts'];
+            self::assertSame(array_map(static fn (int $i) => sprintf('Account %03d', $i), range(0, 50)), array_column($accounts, 'name'));
+
+            return;
+        }
         $ids = $first->filter($selector)->each(static fn ($a) => $a->attr('href'));
         self::assertCount(50, $ids);
         self::assertCount(1, $first->filter('nav[aria-label="Пагинация"]'));
@@ -71,7 +79,7 @@ final class CashListPaginationTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertCount(0, $crawler->filter('.content-max')->filter('a[href*="/new"], a[href*="/movement"], button[data-confirm-action], form[method="post"][action*="/status"]'));
         $mutation = match ($kind) {
-            'account' => '/accounts/new',
+            'account' => '/api/cash/accounts',
             'fund' => '/finance/funds/new',
             default => throw new \LogicException('Unknown list fixture.'),
         };

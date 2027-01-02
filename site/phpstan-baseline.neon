@@ -498,17 +498,7 @@ parameters:
 			count: 1
 			path: src/Cash/Entity/Transaction/CashflowCategory.php
 
-		-
-			message: '#^Class App\\Cash\\Form\\Accounts\\MoneyAccountType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Cash/Form/Accounts/MoneyAccountType.php
 
-		-
-			message: '#^Using nullsafe property access "\?\-\>value" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: src/Cash/Form/Accounts/MoneyAccountType.php
 
 		-
 			message: '#^Class App\\Cash\\Form\\Accounts\\MoneyFundMovementType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
@@ -6828,23 +6818,8 @@ parameters:
 			count: 1
 			path: tests/Functional/Finance/HomeCashflowActivityTest.php
 
-		-
-			message: '#^Cannot assign offset string\|null to Symfony\\Component\\DomCrawler\\Form\.$#'
-			identifier: offsetAssign.dimType
-			count: 11
-			path: tests/Functional/Finance/MoneyAccountNewControllerTest.php
 
-		-
-			message: '#^Cannot call method getValue\(\) on array\<array\<Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: tests/Functional/Finance/MoneyAccountNewControllerTest.php
 
-		-
-			message: '#^Offset string\|null might not exist on Symfony\\Component\\DomCrawler\\Form\.$#'
-			identifier: offsetAccess.notFound
-			count: 2
-			path: tests/Functional/Finance/MoneyAccountNewControllerTest.php
 
 		-
 			message: '#^Call to an undefined method object\:\:loginUser\(\)\.$#'

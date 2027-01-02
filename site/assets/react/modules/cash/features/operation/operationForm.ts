@@ -51,9 +51,10 @@ export function formatAmount(raw: string): string {
 }
 
 export function newState(options: FormOptions): OperationState {
+    const defaults = options.accounts.filter((account) => account.is_default);
     return {
         occurred_at: options.default_date,
-        money_account_id: options.accounts[0]?.id ?? '',
+        money_account_id: defaults.length === 1 ? defaults[0]?.id ?? '' : '',
         direction: 'INFLOW',
         amount: '',
         cashflow_category_id: '',
