@@ -6,6 +6,7 @@ namespace App\Cash\Application\Accounts;
 
 use App\Cash\Api\Request\SaveMoneyAccountRequest;
 use App\Cash\Application\Service\Accounts\AccountBalanceProvider;
+use App\Cash\Domain\Identifier\CanonicalUuid;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\FiatCurrency;
@@ -39,7 +40,7 @@ final readonly class SaveMoneyAccountAction
 
     public function existing(Company $company, string $id): MoneyAccount
     {
-        return (Uuid::isValid($id) ? $this->accounts->findOneByIdAndCompanyId($id, (string) $company->getId()) : null)
+        return (CanonicalUuid::isValid($id) ? $this->accounts->findOneByIdAndCompanyId($id, (string) $company->getId()) : null)
             ?? throw new MoneyAccountInputException('Счёт не найден.', 'not_found');
     }
 

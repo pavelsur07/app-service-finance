@@ -15189,22 +15189,8 @@ export interface operations {
                     "application/json": components["schemas"]["MoneyAccountsResponse"];
                 };
             };
-            /** @description Нет прав или неверный CSRF */
+            /** @description Нет прав */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Счёт не найден */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15241,14 +15227,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Счёт не найден */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            /** @description Ошибка ввода */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -15328,13 +15307,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
         };
     };
     put_api_cash_accounts_update: {
@@ -15375,7 +15347,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            /** @description Ошибка ввода */
             422: {
                 headers: {
                     [name: string]: unknown;

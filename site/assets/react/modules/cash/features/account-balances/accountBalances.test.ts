@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gapNote, operationsHref, periodSearch, readPeriod, recalcPeriod } from './accountBalances';
+import { presets, series, selection, gapNote, operationsHref, periodSearch, readPeriod, recalcPeriod } from './accountBalances';
 
 const fallback = { from: '2026-12-01', to: '2026-12-20' };
 
@@ -59,7 +59,6 @@ describe('recalcPeriod', () => {
     });
 });
 
-import { presets, series, selection } from './accountBalances';
 it('берёт границы года и квартала по дате сервера', () => {
     const periods = presets('2027-01-02');
     expect(periods.map((p) => p.label)).toEqual(['Этот месяц', 'Прошлый месяц', 'Квартал', 'С начала года']);
@@ -79,4 +78,14 @@ it('строит линию для одного дня и отрицательн
     );
     expect(chart?.min.closing).toBe('-2.00');
     expect(chart?.safe).not.toBeNull();
+});
+it('различает копейки больших дневных остатков в подписях и на графике', () => {
+    const days = [
+        { date: '2027-01-01', closing: '1000000000000000.00' },
+        { date: '2027-01-02', closing: '1000000000000000.01' },
+    ];
+    const chart = series(days, '0.00');
+    expect(chart?.min).toEqual(days[0]);
+    expect(chart?.max).toEqual(days[1]);
+    expect(chart?.minY).toBe(110);
 });

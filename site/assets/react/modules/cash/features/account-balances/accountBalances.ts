@@ -90,21 +90,22 @@ export function series(days: Day[], minimum: string): Series | null {
     const first = days[0],
         last = days[days.length - 1];
     if (!first || !last) return null;
-    const min = days.reduce((a, b) => (Number(a.closing) < Number(b.closing) ? a : b));
-    const max = days.reduce((a, b) => (Number(a.closing) > Number(b.closing) ? a : b));
-    const limit = Number(minimum);
-    const low = Math.min(Number(min.closing), limit > 0 ? limit : Infinity);
-    const high = Math.max(Number(max.closing), limit > 0 ? limit : -Infinity);
+    const cents = (value: string): bigint => BigInt(value.replace('.', ''));
+    const min = days.reduce((a, b) => (cents(a.closing) <= cents(b.closing) ? a : b));
+    const max = days.reduce((a, b) => (cents(a.closing) >= cents(b.closing) ? a : b));
+    const limit = cents(minimum);
+    const low = limit > 0n && limit < cents(min.closing) ? limit : cents(min.closing);
+    const high = limit > cents(max.closing) && limit > 0n ? limit : cents(max.closing);
     const start = Date.parse(first.date),
         duration = Date.parse(last.date) - start;
     const x = (day: Day): number => (duration ? 6 + (368 * (Date.parse(day.date) - start)) / duration : 190);
-    const y = (v: string): number => (high === low ? 60 : 110 - (100 * (Number(v) - low)) / (high - low));
+    const y = (v: string): number => (high === low ? 60 : 110 - (100 * Number(cents(v) - low)) / Number(high - low));
     return {
         min,
         max,
         minX: x(min),
         minY: y(min.closing),
-        safe: limit > 0 ? y(minimum) : null,
+        safe: limit > 0n ? y(minimum) : null,
         path: days.map((day, i) => (i ? 'L' : 'M') + x(day).toFixed(2) + ' ' + y(day.closing).toFixed(2)).join(' '),
     };
 }

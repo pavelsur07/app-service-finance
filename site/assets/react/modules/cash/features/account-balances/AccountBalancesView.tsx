@@ -188,8 +188,8 @@ function Report({ group, period, canWrite, show, toggle, fix, loading }: ReportP
     const issues = accounts.flatMap((a) => {
         const gap = a.gap ? gapNote(a.gap, currency) : null;
         const notes = [
-            gap?.text,
-            a.below_minimum && 'Остаток ниже неснижаемого',
+            a.gap?.reason !== 'initial_balance' && gap?.text,
+            !a.closed && a.below_minimum && 'Остаток ниже неснижаемого',
             a.stale && 'Нет операций больше 7 дней',
             a.closed_balance && 'Закрытый счёт с остатком',
         ].filter(Boolean);
@@ -329,6 +329,7 @@ function Report({ group, period, canWrite, show, toggle, fix, loading }: ReportP
                                                 <Amount value={a.closing} currency={symbol} />
                                             </span>
                                             <span className="vf-cx-report-card__sub">{info(a)}</span>
+                                            {a.gap && <span className="vf-cx-report-card__sub">{gapNote(a.gap, currency).text}</span>}
                                             {keys
                                                 .filter((k) => k !== 'closing')
                                                 .map((k) => (

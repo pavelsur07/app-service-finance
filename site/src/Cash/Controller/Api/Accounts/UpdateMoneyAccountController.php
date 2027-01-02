@@ -32,7 +32,7 @@ final class UpdateMoneyAccountController extends AbstractController
     #[OA\Response(response: 200, description: 'Счета и кассы', content: new OA\JsonContent(ref: new Model(type: MoneyAccountSavedResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет прав или неверный CSRF')]
     #[OA\Response(response: 404, description: 'Счёт не найден')]
-    #[OA\Response(response: 422, description: 'Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected)')]
+    #[OA\Response(response: 422, description: 'Ошибка ввода')]
     public function __invoke(string $id, #[MapRequestPayload(validationFailedStatusCode: 422)] SaveMoneyAccountRequest $input): JsonResponse
     {
         $company = $this->companyService->getActiveCompany();

@@ -169,7 +169,7 @@ final class AccountBalancesApiTest extends WebTestCaseBase
         $url = '/api/cash/accounts';
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
         $body = ['type' => 'bank', 'currency' => 'RUB', 'name' => 'Updated', 'opening_balance' => '0', 'is_default' => false, 'opening_balance_date' => '2024-01-01', 'account_number' => 'old'];
-        foreach ([$other->getId(), 'invalid'] as $id) {
+        foreach ([$other->getId(), 'invalid', 'urn:uuid:'.$local->getId()] as $id) {
             foreach (['', '/close', '/reopen'] as $suffix) {
                 $client->jsonRequest('' === $suffix ? 'PUT' : 'POST', "$url/$id$suffix", $body, $headers);
                 self::assertResponseStatusCodeSame(404);
