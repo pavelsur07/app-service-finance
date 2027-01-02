@@ -95,7 +95,7 @@ ozon-fetcher (`/internal/fetch-status`). Граница: поток, не при
 участвуют в проверке карантина. Свежесть их ревизии зависит от изменений в справочнике, поэтому 36-часовое окно к ним не применяется.
 
 Тринадцатый пример — `app:marketplace-ozon:health-check` (09:20 МСК): переводчик Ozon (`MarketplaceOzon`). Красное (`error`, exit 1) —
-код Ozon без решения (`moz_source_type.kind IS NULL`) лежит в карантине `moz_quarantine` дольше 24 ч, либо день с фактами не переведён
+код Ozon без решения (`moz_source_type.kind IS NULL`) лежит в карантине `moz_quarantine`, а впервые встретился (`first_seen_at`) больше 24 ч назад, либо день с фактами не переведён
 на текущей ревизии или версии правил. Починка: карантин — администратор выбирает вид кода на `/admin/marketplace/ozon-source-types` (черновик ИИ — там же),
 следующий прогон переводит дни сам;
 `ozon:unexplained` — разбор не объяснил часть `total_amount`, нужна правка переводчика и `RULES_VERSION`. Непереведённые дни —
@@ -108,7 +108,8 @@ ozon-fetcher и `app:source-facts:pull`; отключённый кабинет �
 
 Тот же гейт для WB — `app:marketplace-wb:health-check` (09:25 МСК, модуль `MarketplaceWb`, таблицы `mwb_*`): все кабинеты WB.
 Карантин решает администратор на `/admin/marketplace/wb-source-types` (черновика ИИ
-пока нет); `wb:payout:*` — выплата без выручки, вид выбирают по названию операции; непереведённые дни — `error` прогона
+пока нет); `wb:payout:*` — выплата без выручки, вид выбирают по названию операции;
+`wb:unread:*` — деньги отчёта, которые правила не читают: решения на экране нет, нужна правка `SalesReportTranslator` и `RULES_VERSION`; непереведённые дни — `error` прогона
 `app:marketplace-wb:translate`; отставание — покрытие wb-fetcher.
 
 Гейт таблицы воронки — `app:marketplace-funnel:health-check` (09:43 МСК, модуль `MarketplaceFunnel`, таблицы

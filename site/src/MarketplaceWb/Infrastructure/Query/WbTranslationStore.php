@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceWb\Infrastructure\Query;
 
 use App\MarketplaceOperations\Enum\OperationKind;
+use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Domain\WbSourceTypeSeed;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -180,7 +181,8 @@ final readonly class WbTranslationStore
     }
 
     /**
-     * Для гейта: коды без решения, которые лежат в карантине дольше порога.
+     * Для гейта: коды без решения, которые есть в карантине и впервые встретились раньше порога. Возраст — у кода,
+     * не у строки карантина: её каждый перевод дня записывает заново.
      *
      * @companyScopeExempt системный гейт по всем компаниям
      *
@@ -192,7 +194,7 @@ final readonly class WbTranslationStore
         $rows = $this->connection->fetchAllAssociative(
             'SELECT q.source_type, count(*)::int AS days, sum(q.amount_minor)::bigint AS amount_minor FROM mwb_quarantine q
              LEFT JOIN mwb_source_type t ON t.source_type = q.source_type
-             WHERE t.kind IS NULL AND q.quarantined_at < :before
+             WHERE t.kind IS NULL AND COALESCE(t.first_seen_at, q.quarantined_at) < :before
              GROUP BY q.source_type ORDER BY q.source_type',
             ['before' => $before->format('Y-m-d H:i:s')],
         );
@@ -201,7 +203,8 @@ final readonly class WbTranslationStore
     }
 
     /**
-     * Для экрана администратора: коды без решения с суммой и охватом карантина и черновиком ИИ.
+     * Для экрана администратора: коды без решения с суммой и охватом карантина и черновиком ИИ. Код непрочитанных
+     * денег закрывает правка правил, а не решение: карантин опустел — строка уходит с экрана.
      *
      * @companyScopeExempt справочник кодов общий для платформы
      *
@@ -215,9 +218,10 @@ final readonly class WbTranslationStore
                     COALESCE(sum(q.amount_minor), 0)::bigint AS amount_minor
              FROM mwb_source_type t
              LEFT JOIN mwb_quarantine q ON q.source_type = t.source_type
-             WHERE t.kind IS NULL
+             WHERE t.kind IS NULL AND (q.source_type IS NOT NULL OR NOT starts_with(t.source_type, :unread))
              GROUP BY t.source_type, t.name, t.ai_draft::text, t.first_seen_at
              ORDER BY t.first_seen_at',
+            ['unread' => SalesReportTranslator::UNREAD_PREFIX],
         );
 
         return array_map(static function (array $r): array {
@@ -252,9 +256,9 @@ final readonly class WbTranslationStore
             'SELECT t.source_type, t.name,
                     COALESCE((SELECT sum(q.amount_minor) FROM mwb_quarantine q WHERE q.source_type = t.source_type), 0) < 0 AS debit
              FROM mwb_source_type t
-             WHERE t.kind IS NULL AND (t.ai_draft IS NULL OR (t.ai_draft->>\'status\' = \'requested\' AND (t.ai_draft->>\'requested_at\')::timestamptz < :stale))
+             WHERE t.kind IS NULL AND NOT starts_with(t.source_type, :unread) AND (t.ai_draft IS NULL OR (t.ai_draft->>\'status\' = \'requested\' AND (t.ai_draft->>\'requested_at\')::timestamptz < :stale))
              ORDER BY t.first_seen_at',
-            ['stale' => $this->staleDraftBefore()],
+            ['stale' => $this->staleDraftBefore(), 'unread' => SalesReportTranslator::UNREAD_PREFIX],
         ));
     }
 

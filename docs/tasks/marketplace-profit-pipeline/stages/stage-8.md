@@ -94,6 +94,7 @@ R1–R3 и R10 по обоим каналам. Легаси WB (`Marketplace/Wil
 | `wb:field:cashbackAmount` | `−x` | `promo_reviews` |
 | `wb:field:cashbackDiscount`, `additionalPayment` | `+x` | `compensation` |
 | `wb:deduction:{причина}` (без «, документ №…» и « за <месяц> <год>») | `−deduction` | «WB Продвижение» → новый справочный вид `ads_settlement` (W6), «Джем» → `subscription`, утилизация → `disposal`; иначе карантин |
+| `wb:unread:{поле}`, `wb:unread:docTypeName:{тип}` — деньги, которые правила не читают (с 02.01.2027) | как в источнике | карантин без решения: нужна правка правил |
 
 Итог строки без справочных = `s × forPay` + поля затрат; `mwb_day.total` = Σ компонентов без
 справочных = `canon + quarantine`. `ppvzReward`, `vw`, `ppvzSalesCommission` в строке продажи — внутри

@@ -39,6 +39,10 @@ final class WbSourceTypeSeed
 
     public static function name(string $sourceType): string
     {
+        if (str_starts_with($sourceType, SalesReportTranslator::UNREAD_PREFIX)) {
+            return 'Деньги отчёта, которые переводчик не читает: '.substr($sourceType, \strlen(SalesReportTranslator::UNREAD_PREFIX));
+        }
+
         return self::TYPES[$sourceType][0] ?? (string) preg_replace('/^wb:(field|deduction|payout):/u', '', $sourceType);
     }
 }

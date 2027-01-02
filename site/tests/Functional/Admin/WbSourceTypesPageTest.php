@@ -63,6 +63,27 @@ final class WbSourceTypesPageTest extends WebTestCaseBase
         self::assertSame('Компенсация при возврате', $row->filter('input[name="name"]')->attr('value'));
     }
 
+    public function testUnreadMoneyIsShownWithoutDecisionForm(): void
+    {
+        $client = static::createClient();
+        $admin = UserBuilder::aUser()->withIndex(4)->withEmail('admin3+mwb@example.test')->withRoles(['ROLE_ADMIN'])->build();
+        $this->em()->persist($admin);
+        $this->em()->flush();
+        static::getContainer()->get(Connection::class)->executeStatement(
+            "INSERT INTO mwb_source_type (source_type, name, kind, status, first_seen_at) VALUES ('wb:unread:paymentSchedule', 'paymentSchedule', NULL, 'pending', now())",
+        );
+        static::getContainer()->get(Connection::class)->executeStatement(
+            "INSERT INTO mwb_quarantine (company_id, connection_ref, operation_date, source_type, amount_minor, currency, row_count, source_refs, quarantined_at)
+             VALUES (:company, 'wb-1', '2026-11-10', 'wb:unread:paymentSchedule', 1000, 'RUB', 1, '[]', now())",
+            ['company' => Uuid::uuid7()->toString()],
+        );
+
+        $client->loginUser($admin, 'admin');
+        $row = $client->request('GET', self::URL)->filter('[data-source-type="wb:unread:paymentSchedule"]');
+        self::assertStringContainsString('нужна правка правил', $row->text());
+        self::assertCount(0, $row->filter('form'));
+    }
+
     public function testNonAdminIsForbidden(): void
     {
         $client = static::createClient();

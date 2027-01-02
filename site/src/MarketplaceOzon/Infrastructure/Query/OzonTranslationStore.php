@@ -181,7 +181,8 @@ final readonly class OzonTranslationStore
     }
 
     /**
-     * Для гейта: коды без решения, которые лежат в карантине дольше порога.
+     * Для гейта: коды без решения, которые есть в карантине и впервые встретились раньше порога. Возраст — у кода,
+     * не у строки карантина: её каждый перевод дня записывает заново.
      *
      * @companyScopeExempt системный гейт по всем компаниям
      *
@@ -193,7 +194,7 @@ final readonly class OzonTranslationStore
         $rows = $this->connection->fetchAllAssociative(
             'SELECT q.source_type, count(*)::int AS days, sum(q.amount_minor)::bigint AS amount_minor FROM moz_quarantine q
              LEFT JOIN moz_source_type t ON t.source_type = q.source_type
-             WHERE t.kind IS NULL AND q.quarantined_at < :before
+             WHERE t.kind IS NULL AND COALESCE(t.first_seen_at, q.quarantined_at) < :before
              GROUP BY q.source_type ORDER BY q.source_type',
             ['before' => $before->format('Y-m-d H:i:s')],
         );
