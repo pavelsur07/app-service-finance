@@ -153,7 +153,12 @@ final readonly class ReceivePackageAction
                 return;
             }
             $this->bus->dispatch(new ImportPackage($companyId, $connectionId, $part->packageId));
-            $db->executeStatement('UPDATE onec_package SET queued_at = CURRENT_TIMESTAMP WHERE connection_id = ? AND package_id = ? AND part = 1', $ids);
+            // Прежний отказ из-за подключения больше не актуален; готовый результат не трогаем.
+            $db->executeStatement(<<<'SQL'
+                UPDATE onec_package SET queued_at = CURRENT_TIMESTAMP,
+                    import_result = CASE WHEN import_result->>'code' = 'connection_unavailable' THEN NULL ELSE import_result END
+                WHERE connection_id = ? AND package_id = ? AND part = 1
+                SQL, $ids);
         });
     }
 

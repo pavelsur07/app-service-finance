@@ -2031,7 +2031,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 - POST /api/cash/payment-calendar/preview для move с drag=true, original (текущая дата), ids и versions проверяет один платёж. Ответ day, balances и excluded сравнивает остатки компании, валюты и счёта на первый затронутый день. warning показывает худшее ухудшение отрицательного остатка за расчётный период. Сохранение и отмена через change.
 - `/finance/payment-calendar` — React-остров cash-calendar, других страниц плана нет. Из ссылок прежнего списка читаются `from`, `account_id` и `status`. Фильтры строк (направление, статус, поиск по контрагенту, статье и комментарию, оплаченные, перенесённые) хранятся в адресе и не меняют карточки и прогноз.
 - Поле `outside` ответа GET — планы видимого периода вне прогноза: отменённые и переводы (`TRANSFER`), с учётом accounts[] и currency. План-перевод можно только отменить (`cancel`) и вернуть отмену, остальные действия — 404. Действие `approve` переводит DRAFT и PLANNED в APPROVED.
-- Запись операции, переводов, документов из ДДС и категоризация с проверкой периода берут совместную блокировку строки компании до блокировки источника. Проверка даты использует актуальное значение. Импорт исторических выписок сохраняет собственный контракт.
+- Запись операции, переводов, документов из ДДС и категоризация с проверкой периода берут совместную блокировку строки компании до блокировки источника. Проверка даты использует актуальное значение. Загрузка выписок 1С и BankSync берёт ту же блокировку (`CashFacade::lockFinancePeriodUntilCommit()`) первой в транзакции и не создаёт операции в закрытом периоде. Импорт выписок из файла сохраняет собственный контракт.
 
 - Правила повтора (`PaymentRecurrenceRule`). Неделя или месяц до двух лет, короткие месяцы ограничены последним числом. При создании сохраняется вся серия. Уникальность — правило и неизменяемая original_date. Материализация покрывает также горизонт разрыва. Правка серии сохраняет даты следующих экземпляров и пропускает закрытые.
 - POST `/api/cash/payment-calendar/preview` и `/change` требуют FINANCE_WRITE и cash_api. Preview моделирует изменение в памяти. Запись блокирует планы по возрастанию UUID. Ручная оплата не создаёт факт, удаление отменяет. payment_plan_change хранит историю и предыдущее состояние, отмена последнего пакета проверяет автора, компанию, версию и отсутствие сопоставления.
@@ -2228,6 +2228,8 @@ startStatementImportLog(string $companyId, string $source): string
 finishStatementImportLog(string $companyId, string $importLogId, StatementImportSummary $summary): void
 // Только снятие lease, когда EM закрыт сбоем
 abandonStatementImportLog(string $importLogId): void
+// Совместная блокировка строки компании до commit, первой в транзакции загрузки: закрытие периода ждёт
+lockFinancePeriodUntilCommit(string $companyId): void
 // Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
 importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day, ?string $importLogId = null): BankStatementDayResult
 findStatementMovements(string $companyId, string $source, array $externalIds): array

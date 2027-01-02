@@ -176,6 +176,14 @@ class CompanyRepository extends ServiceEntityRepository
         return false === $value || null === $value ? null : new \DateTimeImmutable((string) $value);
     }
 
+    public function lockFinancePeriodUntilCommit(string $companyId): void
+    {
+        if (!$this->connection->isTransactionActive()) {
+            throw new \LogicException('Finance period lock requires transaction.');
+        }
+        $this->connection->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
+    }
+
     /** Maintenance serializes all financial writers before source and book locks. */
     public function lockFinancialMaintenance(string $companyId): void
     {

@@ -326,7 +326,11 @@ final class PackagesTest extends WebTestCaseBase
         $status = fn (string $value): int|string => $this->em()->getConnection()->executeStatement('UPDATE onec_connection SET status = ? WHERE id = ?', [$value, $message->connectionId]);
 
         $status('error');
+        // Сбой хранилища не скрывает недоступность подключения.
+        $path = $this->em()->getConnection()->fetchOne('SELECT storage_path FROM onec_package WHERE package_id = ?', [$id]);
+        $this->em()->getConnection()->executeStatement("UPDATE onec_package SET storage_path = 'missing' WHERE package_id = ?", [$id]);
         $handler($message);
+        $this->em()->getConnection()->executeStatement('UPDATE onec_package SET storage_path = ? WHERE package_id = ?', [$path, $id]);
         $status('connected');
 
         $client->request('GET', '/api/onec/v1/imports/'.$id.'/errors', server: $auth);
@@ -336,6 +340,8 @@ final class PackagesTest extends WebTestCaseBase
         self::assertTrue($this->send($client, $token, $body)['duplicate']);
         $queued = $this->pipeline()->getSent();
         self::assertCount(1, $queued);
+        $client->request('GET', '/api/onec/v1/imports/'.$id, server: $auth);
+        self::assertSame('queued', $this->decode($client)['status']);
         $again = $queued[0]->getMessage();
         self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $again);
         $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);

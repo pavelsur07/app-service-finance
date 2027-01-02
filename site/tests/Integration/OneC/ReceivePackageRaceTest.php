@@ -49,6 +49,27 @@ final class ReceivePackageRaceTest extends PostgresResetTestCase
         }
     }
 
+    public function testImportWaitsForConcurrentPeriodClosing(): void
+    {
+        $package = Uuid::uuid7()->toString();
+        $body = json_decode($this->body($package), true, flags: \JSON_THROW_ON_ERROR);
+        $body['kind'] = 'bank_statements';
+        $body['balances'] = [];
+        self::getContainer()->get(ReceivePackageAction::class)($this->token, static fn (): string => json_encode($body, \JSON_THROW_ON_ERROR));
+        $company = $this->writer->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$this->connectionId]);
+        $this->writer->beginTransaction();
+        try {
+            $this->writer->executeStatement("UPDATE companies SET finance_lock_before = '2026-12-01' WHERE id = ?", [$company]);
+            $this->connection->executeStatement("SET lock_timeout = '300ms'");
+            $this->expectException(\Doctrine\DBAL\Exception\DriverException::class);
+            $this->expectExceptionMessage('relation "companies"');
+            self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $this->connectionId, $package));
+        } finally {
+            $this->writer->rollBack();
+            $this->connection->executeStatement('RESET lock_timeout');
+        }
+    }
+
     public function testBusyAccountIsRetryable(): void
     {
         $account = Uuid::uuid7()->toString();

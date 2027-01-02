@@ -276,6 +276,15 @@ final readonly class CashFacade
         return $this->importAccountLock->tryAcquire($companyId, $moneyAccountId);
     }
 
+    /**
+     * Закрытие периода ждёт commit загрузки. Вызывать в транзакции первой блокировкой:
+     * компания → подключение и счёт → день.
+     */
+    public function lockFinancePeriodUntilCommit(string $companyId): void
+    {
+        $this->companyFacade->lockFinancePeriodUntilCommit($companyId);
+    }
+
     public function lockStatementImportUntilCommit(string $companyId, string $moneyAccountId): void
     {
         if (!$this->importAccountLock->tryAcquireUntilCommit($companyId, $moneyAccountId)) {
