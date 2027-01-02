@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OneC\Controller\Api;
 
+use App\Cash\Application\DTO\StatementLinkCandidate;
 use App\Cash\Facade\CashFacade;
 use App\Company\Security\ModuleAccess;
 use App\OneC\Api\Response\OneCConnectionCardResponse;
@@ -36,7 +37,8 @@ final class ConnectionCardController extends AbstractController
         $connection = $connections->getForCompany($id, $company);
         $banks = $connections->bankAccounts($connection);
         $moneyAccounts = [] === $banks ? [] : $cash->listStatementLinkCandidates($company, null);
-        $card = new OneCConnectionCardResponse($connection, $connections->organizations($connection), $banks, $moneyAccounts, $connections->packages($connection), $clock->now());
+        $lastDates = $cash->lastOperationDatesFromOtherSources($company, 'onec', array_map(static fn (StatementLinkCandidate $item): string => $item->moneyAccountId, $moneyAccounts));
+        $card = new OneCConnectionCardResponse($connection, $connections->organizations($connection), $banks, $moneyAccounts, $lastDates, $connections->packages($connection), $clock->now());
 
         return $this->json($card->toArray(), headers: ['Cache-Control' => 'private, no-store']);
     }

@@ -6609,6 +6609,12 @@ export interface components {
         };
         OneCBankLinkRequest: {
             money_account_id: string | null;
+            /**
+             * Format: date
+             * @description Операции раньше этой даты не создаются. null или пропущенное поле снимает дату. Обязательна, если на денежном счёте есть операции не из 1С.
+             * @default null
+             */
+            import_from: string | null;
         };
         OneCExportRequest: {
             allowed: boolean;
@@ -10781,6 +10787,11 @@ export interface components {
                  * @description null — не привязан, выписка не загружается
                  */
                 money_account_id: string | null;
+                /**
+                 * Format: date
+                 * @description Операции раньше этой даты не создаются; null — без ограничения
+                 */
+                import_from: string | null;
             }[];
             /** @description Активные денежные счета компании. Привязка доступна только при совпадении валют. */
             money_accounts: {
@@ -10790,6 +10801,11 @@ export interface components {
                 currency: string;
                 /** @description Только цифры номера */
                 number: string | null;
+                /**
+                 * Format: date
+                 * @description Последняя операция не из 1С, без будущих дат; null — таких нет
+                 */
+                last_operation_date: string | null;
             }[];
             packages: {
                 /** Format: uuid */
@@ -10819,6 +10835,8 @@ export interface components {
                     errors: number;
                     /** @description Входит в errors: операции закрытого периода не созданы */
                     closed_period: number;
+                    /** @description Входит в skipped: операции раньше даты начала загрузки */
+                    before_start: number;
                 } | null;
                 warnings: string[];
                 /** @description Первые части пакета для скачивания сырья */
@@ -10910,6 +10928,8 @@ export interface components {
                     errors: number;
                     /** @description Входит в errors: операции закрытого периода не созданы */
                     closed_period: number;
+                    /** @description Входит в skipped: операции раньше даты начала загрузки */
+                    before_start: number;
                 } | null;
                 accounts: {
                     /** Format: uuid */

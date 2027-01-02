@@ -1,7 +1,8 @@
 import { ReferenceCell } from '@/react/shared/reference-picker';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { formatDateRu } from '@/react/shared/period/periodPresets';
 import type { BankAccount, MoneyAccount, Pending } from './connection.types';
-import { currentChoice, linkOptions } from './format';
+import { currentChoice, linkOptions, overlapText, startHint, suggestedStart } from './format';
 
 export interface BankAccountsCardProps {
     items: readonly BankAccount[];
@@ -9,7 +10,7 @@ export interface BankAccountsCardProps {
     canWrite: boolean;
     busy: boolean;
     pending: Pending | null;
-    onLink: (account: BankAccount, moneyAccountId: string | null) => void;
+    onLink: (account: BankAccount, moneyAccountId: string | null, importFrom: string | null) => void;
 }
 
 export function BankAccountsCard({ items, moneyAccounts, canWrite, busy, pending, onLink }: BankAccountsCardProps): JSX.Element {
@@ -50,17 +51,29 @@ interface LinkProps extends Omit<BankAccountsCardProps, 'items' | 'pending'> {
 
 function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps): JSX.Element | null {
     const linked = item.money_account_id ?? '';
+    const savedFrom = item.import_from ?? '';
+    const hintId = useId();
     const [choice, setChoice] = useState(linked);
+    const [fromChoice, setFromChoice] = useState(savedFrom);
     // Новая привязка в карточке сбрасывает выбор.
-    useEffect(() => setChoice(linked), [linked]);
+    useEffect(() => {
+        setChoice(linked);
+        setFromChoice(savedFrom);
+    }, [linked, savedFrom]);
     const options = linkOptions(item, moneyAccounts);
     const selected = currentChoice(choice, linked, options);
+
+    // Выбранный счёт пропал из списка — дата тоже возвращается к сохранённой.
+    const from = selected === choice ? fromChoice : savedFrom;
+    const changed = selected !== linked || (selected !== '' && from !== savedFrom);
+    const moneyAccount = moneyAccounts.find(({ id }) => id === selected);
+    const overlap = changed ? overlapText(from, moneyAccount) : null;
 
     const account = options.find(({ id }) => id === selected);
     const title = account && [account.label, account.hint].filter(Boolean).join(' · ');
 
     if (!canWrite) {
-        return linked === '' ? null : <div className="text-secondary mt-1">Денежный счёт: {title}</div>;
+        return linked === '' ? null : <div className="text-secondary mt-1">Денежный счёт: {title}{savedFrom !== '' && `, загрузка с ${formatDateRu(savedFrom)}`}</div>;
     }
     if (!item.present && linked === '') {
         return null;
@@ -68,15 +81,15 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
 
     return (
         <form
-            className="d-flex flex-wrap gap-2 mt-2"
+            className="d-flex flex-wrap align-items-center gap-2 mt-2"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (busy || selected === linked) {
+                if (busy || !changed) {
                     return;
                 }
                 // Кнопка после сохранения исчезнет — фокус остаётся в строке.
                 event.currentTarget.querySelector<HTMLButtonElement>('button[type=button]')?.focus();
-                onLink(item, selected === '' ? null : selected);
+                onLink(item, selected === '' ? null : selected, selected === '' || from === '' ? null : from);
             }}
         >
             <div className="vf-reference-field">
@@ -87,11 +100,36 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
                     value={selected}
                     placeholder="Без привязки"
                     allLabel="Без привязки"
-                    onChange={(id) => !saving && setChoice(id)}
+                    onChange={(id) => {
+                        if (saving) {
+                            return;
+                        }
+                        setChoice(id);
+                        setFromChoice(id === linked ? savedFrom : suggestedStart(moneyAccounts.find((candidate) => candidate.id === id)));
+                    }}
                 />
             </div>
-            {(selected !== linked || saving) && (
+            {selected !== '' && (
+                <label className="d-flex align-items-center gap-2 text-nowrap">
+                    Загружать с
+                    <input
+                        type="date"
+                        className="form-control"
+                        value={from}
+                        required={changed && moneyAccount?.last_operation_date != null}
+                        readOnly={saving || !item.present || moneyAccount === undefined}
+                        aria-describedby={hintId}
+                        onChange={(event) => setFromChoice(event.target.value)}
+                    />
+                </label>
+            )}
+            {(changed || saving) && (
                 <button type="submit" className="btn btn-primary" aria-disabled={busy}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
+            )}
+            {selected !== '' && (
+                <div id={hintId} className={`w-100 small ${overlap === null ? 'text-secondary' : 'text-warning'}`}>
+                    {overlap ?? startHint(from, moneyAccount)}
+                </div>
             )}
         </form>
     );

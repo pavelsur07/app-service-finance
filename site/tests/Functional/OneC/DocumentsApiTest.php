@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\OneC;
 
+use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
 use App\Company\Facade\CompanyModules;
 use App\Finance\Facade\CustomerInvoiceFacade;
@@ -103,7 +106,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         self::getContainer()->get(ImportPackageHandler::class)(new ImportPackage($company, $id, $statement['package_id']));
         self::assertSame([
             'package_id' => $statement['package_id'], 'period_from' => '2026-11-01', 'period_to' => '2026-11-30', 'state' => 'processed', 'error' => null,
-            'result' => ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 1, 'errors' => 0, 'closed_period' => 0],
+            'result' => ['created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 1, 'errors' => 0, 'closed_period' => 0, 'before_start' => 0],
             'accounts' => [[
                 'id' => '29b49210-1111-4000-8000-000000000004', 'number' => '40702810900000000001', 'currency' => 'RUB',
                 'onec_opening' => '0.00', 'onec_closing' => '105.50', 'dds_opening' => null, 'dds_closing' => null,
@@ -165,8 +168,26 @@ final class DocumentsApiTest extends WebTestCaseBase
         self::assertSame(['link_rejected', 'Выберите активный денежный счёт в той же валюте без подключения к банку.'], [$rejected['code'], $rejected['message']]);
         $this->put($client, $link, ['money_account_id' => $accounts['RUB']], 204);
         self::assertSame($accounts['RUB'], $this->json($client, $url)['bank_accounts'][0]['money_account_id']);
+        self::assertNull($this->json($client, $url)['bank_accounts'][0]['import_from'], 'На пустом счёте дата не обязательна.');
+        foreach (['31.12.2026', ''] as $invalid) {
+            self::assertSame(['importFrom'], array_keys((array) $this->put($client, $link, ['money_account_id' => $accounts['RUB'], 'import_from' => $invalid], 422)['error']['fields']));
+        }
+        $this->put($client, $link, ['money_account_id' => $accounts['RUB'], 'import_from' => '2026-12-31'], 204);
+        self::assertSame('2026-12-31', $this->json($client, $url)['bank_accounts'][0]['import_from']);
         $this->put($client, $link, ['money_account_id' => null], 204);
-        self::assertNull($this->json($client, $url)['bank_accounts'][0]['money_account_id']);
+        $unlinked = $this->json($client, $url)['bank_accounts'][0];
+        self::assertSame([null, null], [$unlinked['money_account_id'], $unlinked['import_from']]);
+
+        self::assertSame([null, null], array_column($this->json($client, $url)['money_accounts'], 'last_operation_date'));
+        $account = $this->em()->find(MoneyAccount::class, $accounts['RUB']);
+        $owner = $this->em()->find(Company::class, $company);
+        self::assertNotNull($account);
+        self::assertNotNull($owner);
+        foreach (['2026-11-25' => 'file', '2026-11-28' => 'onec', '2099-01-01' => 'file'] as $date => $source) {
+            $this->em()->persist(new CashTransaction(Uuid::uuid7()->toString(), $owner, $account, CashDirection::INFLOW, '10.00', 'RUB', new \DateTimeImmutable($date))->setImportSource($source)->setExternalId($date));
+        }
+        $this->em()->flush();
+        self::assertSame('2026-11-25', array_column($this->json($client, $url)['money_accounts'], 'last_operation_date', 'id')[$accounts['RUB']], 'Операции 1С и будущие даты не учитываются.');
         self::assertSame('not_found', $this->put($client, $url.'/bank-accounts/'.self::INVOICE.'/link', ['money_account_id' => null], 404)['error']['code']);
 
         // Отказ в привязке закрыл EntityManager.
@@ -190,7 +211,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->importResult($id, ['applied' => 3, 'cancelled' => 1, 'errors' => 2]);
         $package = $this->json($client, $url)['packages'][0];
         self::assertSame(['invoices', 'processed', null], [$package['kind'], $package['state'], $package['error']]);
-        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2, 'closed_period' => 0], $package['result']);
+        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2, 'closed_period' => 0, 'before_start' => 0], $package['result']);
         $client->request('GET', '/onec/packages/'.$package['parts'][0]['id'].'/raw');
         self::assertResponseIsSuccessful();
 

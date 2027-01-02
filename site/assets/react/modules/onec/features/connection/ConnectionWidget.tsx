@@ -6,6 +6,7 @@ import type { Notice } from '@/react/shared/ui/Notice';
 import { cardUrl, connectionApi } from './connection.api';
 import type { ConnectionCard, ConnectionPageProps, IssuedToken, Pending } from './connection.types';
 import { ConnectionView } from './ConnectionView';
+import { linkNotice } from './format';
 
 /** Остров «Подключение 1С»: карточка из `/api/onec/connections/{id}`, после каждого действия перечитывается. */
 export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: ConnectionPageProps): JSX.Element {
@@ -60,10 +61,10 @@ export function ConnectionWidget({ connectionId, name, canWrite, csrfToken }: Co
                     api.setExport(id, allowed),
                     allowed ? `${organization}: загрузка включена.` : `${organization}: загрузка выключена.`,
                 )}
-                onLink={({ id, number }, moneyAccountId) => save(
+                onLink={({ id, number, money_account_id: linked }, moneyAccountId, importFrom) => save(
                     { kind: 'link', id },
-                    api.setLink(id, moneyAccountId),
-                    moneyAccountId === null ? `Привязка счёта ${number} снята.` : `Счёт ${number} привязан.`,
+                    api.setLink(id, moneyAccountId, importFrom),
+                    linkNotice(number, linked, moneyAccountId),
                 )}
                 onReissue={() => setDialog('reissue')}
                 onDisable={() => setDialog('disable')}

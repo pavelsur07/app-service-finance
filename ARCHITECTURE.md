@@ -2237,6 +2237,7 @@ lockFinancePeriodUntilCommit(string $companyId): void
 // Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
 importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day, ?string $importLogId = null): BankStatementDayResult
 findStatementMovements(string $companyId, string $source, array $externalIds): array
+lastOperationDatesFromOtherSources(string $companyId, string $source, array $moneyAccountIds): array<string,string>  // Y-m-d, без будущих дат и удалённых
 
 // Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
 createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
@@ -7477,6 +7478,8 @@ diagnostic/main pagers. Версии назначений/подтвержден
 ## Модуль OneC
 
 При наличии банковских счетов карточка получает money_accounts всех валют через CashFacade::listStatementLinkCandidates с null. Доступны только активные счета своей компании с совпадающей валютой. BankSync передаёт конкретную валюту.
+
+У привязки есть дата начала загрузки `onec_bank_account.import_from` (`PUT …/bank-accounts/{guid}/link`, поле `import_from`). Импорт ищет повторы только среди операций `onec`, поэтому при операциях из других источников (`CashFacade::lastOperationDatesFromOtherSources`, поле карточки `last_operation_date`) привязка без даты отклоняется с `link_rejected`. Движения раньше даты не создаются: они входят в `skipped` и отдельно в `before_start`. Уже загруженные из 1С сверяются независимо от даты. Дата снимается вместе с привязкой; у привязок, созданных до появления поля, она NULL — без ограничения.
 
 ### OneC — подключение баз и приём пакетов
 
