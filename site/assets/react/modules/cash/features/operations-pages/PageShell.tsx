@@ -30,6 +30,16 @@ export function PageShell({ tab, title, lead, actions, notice = null, onNoticeCl
             <NoticeBar notice={notice} onClose={onNoticeClose} />
             <div className="card cashflow-ops vf-ops mb-4">
                 <OperationsTabs active={tab} />
+                {tab === 'deleted' && (
+                    <nav className="vf-cx-h" aria-label="Вид удалённых записей">
+                        <div className="vf-seg">
+                            {[[ROUTES.deleted, 'Операции'], [ROUTES.deletedTransfers, 'Переводы']].map(([href, label]) => {
+                                const active = window.location.pathname === href;
+                                return <a key={href} href={href} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>{label}</a>;
+                            })}
+                        </div>
+                    </nav>
+                )}
                 {children}
             </div>
         </>

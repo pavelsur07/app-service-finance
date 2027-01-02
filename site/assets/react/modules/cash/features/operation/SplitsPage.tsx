@@ -102,8 +102,9 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
             {card.description !== null && <p className="text-break">{card.description}</p>}
             {failure.messages.length > 0 && <div className="alert alert-danger d-block" role="alert">{failure.messages.map((text) => <div key={text}>{text}</div>)}</div>}
 
-            <form ref={formRef} className="dds-card" noValidate onSubmit={submit}>
-                <h2 className="dds-card__title">Статьи ДДС</h2>
+            <div className="vf-cx-grid">
+            <form ref={formRef} className="card" noValidate onSubmit={submit}>
+                <div className="vf-cx-h"><h2>На какие статьи разбить {money(card.amount, card.currency)}</h2></div>
                 <fieldset className="dds-splits__rows" disabled={!editable || saving}>
                     <table className="table card-table align-middle dds-splits">
                         <thead>
@@ -178,6 +179,15 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
                     {editable && <button type="submit" className="btn btn-primary dds-op__save" disabled={saving}>{saving ? 'Сохраняю…' : 'Сохранить разбивку'}</button>}
                 </div>
             </form>
+            <aside className="card">
+                <div className="vf-cx-h"><h2>Операция</h2></div>
+                <dl className="vf-cx-dl">
+                    <div><dt>Дата</dt><dd>{formatDateRu(card.occurred_at)}</dd></div>
+                    <div><dt>Контрагент</dt><dd>{card.counterparty?.name ?? '—'}</dd></div>
+                    <div><dt>Счёт</dt><dd>{card.account.name}</dd></div>
+                </dl>
+            </aside>
+            </div>
         </div>
     );
 }

@@ -2,10 +2,10 @@ import { ROUTES } from './transactions.api';
 
 const TABS = [
     { id: 'all', label: 'Все', href: ROUTES.index },
+    { id: 'review', label: 'Проверка', href: ROUTES.review },
     { id: 'audit', label: 'История', href: ROUTES.audit },
     { id: 'deleted', label: 'Удалённые', href: ROUTES.deleted },
-    { id: 'auto-rule-apply', label: 'Авто-правило применено', href: ROUTES.autoRuleApply },
-    { id: 'review', label: 'Проверка', href: ROUTES.review },
+    { id: 'auto-rule-apply', label: 'Пересчёт автоправил', href: ROUTES.autoRuleApply },
 ] as const;
 
 export type OperationsTab = (typeof TABS)[number]['id'];

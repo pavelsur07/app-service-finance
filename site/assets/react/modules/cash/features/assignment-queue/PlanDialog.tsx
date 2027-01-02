@@ -6,6 +6,7 @@ import styles from './Assignment.module.css';
 
 export interface PlanDialogProps {
     plan: Plan;
+    oppositeSelected?: boolean;
     busy: boolean;
     /** Ответ не получен: повтор с тем же ключом безопасен. */
     error: string | null;
@@ -14,7 +15,7 @@ export interface PlanDialogProps {
 }
 
 /** Точный состав назначения до записи: что изменится, что исключено и почему. */
-export function PlanDialog({ plan, busy, error, onConfirm, onClose }: PlanDialogProps): JSX.Element {
+export function PlanDialog({ plan, oppositeSelected, busy, error, onConfirm, onClose }: PlanDialogProps): JSX.Element {
     const reversals = plan.items.filter((item) => item.reversal).length;
 
     return (
@@ -26,6 +27,7 @@ export function PlanDialog({ plan, busy, error, onConfirm, onClose }: PlanDialog
         </>}>
             {error !== null && <div className="alert alert-danger" role="alert">{error}</div>}
             <p>Получат статью: <strong>{plan.items.length}</strong>{plan.totals.length > 0 && <> · {totalsText(plan.totals)}</>}</p>
+            {oppositeSelected && !reversals && <div className="alert alert-warning">Среди выбранных есть операции противоположного направления. Проверьте исключения перед подтверждением.</div>}
             {reversals > 0 && <div className="alert alert-warning">Направление обратно направлению статьи: {reversals}. Так разносят возвраты — проверьте, что это они.</div>}
             {plan.excluded.length > 0 && (
                 <div className="mb-3">

@@ -89,3 +89,14 @@ describe('план назначения', () => {
         expect(dialog()).toContain('Направление обратно направлению статьи: 1');
     });
 });
+
+it('hides the panel when everything is allocated', () => {
+    const data = page({ rows: [], total: 0, summary: { ...page().summary, open_count: 0 } });
+    expect(render({ data, selection: new Map([[row.id, row]]), panel: 'Дерево статей' })).not.toContain('Дерево статей');
+});
+
+it('warns for opposite selected operations even if excluded from the plan', () => {
+    const plan = { category: { name: 'Статья' }, totals: [], excluded: [], items: [] } as unknown as Plan;
+    const html = renderToStaticMarkup(createElement(PlanDialog, { plan, oppositeSelected: true, busy: false, error: null, onConfirm: noop, onClose: noop }));
+    expect(html).toContain('противоположного направления');
+});

@@ -58,7 +58,7 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
     };
     const submit = (event: FormEvent): void => {
         event.preventDefault();
-        if (saving || !editable) {
+        if (saving || !editable || failure.conflict !== null) {
             return;
         }
         const fields = validate(state, accounts);
@@ -95,14 +95,15 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
             </div>
             <FailureSummary failure={failure} onReload={() => { allowLeave(); onReload(); }} />
             {canWrite && card !== null && card.edit_blocked_reason !== null && <div className="dds-op__banner dds-op__banner--info" role="note">{card.edit_blocked_reason}</div>}
-            <div className="dds-op__grid">
+            <div className="vf-cx-grid">
                 <div className="dds-op__main">
                     <form id="cash-transfer-form" className="dds-op__form" noValidate onSubmit={submit}>
                         <TransferFields
+                            original={card}
                             options={options}
                             state={state}
                             errors={failure.fields}
-                            disabled={!editable || saving}
+                            disabled={!editable || saving || failure.conflict !== null}
                             onField={(patch) => {
                                 setState((current) => ({ ...current, ...patch }));
                                 setFailure((current) => withoutErrors(current, patch, sameCurrency({ ...state, ...patch }, accounts)));
@@ -123,7 +124,7 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
                 <div className="dds-op__actions">
                     <a href={card === null ? ROUTES.index : ROUTES.transfer(card.id)} className="btn dds-op__btn">{editable ? 'Отмена' : 'Назад'}</a>
                     {editable && (
-                        <button type="submit" form="cash-transfer-form" className="btn btn-primary dds-op__save" disabled={saving || (card !== null && !dirty)}>
+                        <button type="submit" form="cash-transfer-form" className="btn btn-primary dds-op__save" disabled={saving || failure.conflict !== null || (card !== null && !dirty)}>
                             {saving ? 'Сохраняю…' : card === null ? 'Создать перевод' : 'Сохранить перевод'}
                         </button>
                     )}
@@ -164,7 +165,7 @@ function FailureSummary({ failure, onReload }: { failure: SaveFailure; onReload:
                     </li>
                 ))}
             </ul>
-            {failure.conflict === 'changed' && <button type="button" className="btn btn-sm" onClick={onReload}>Открыть заново</button>}
+            {failure.conflict === 'changed' && <button type="button" className="btn btn-sm" onClick={onReload}>Открыть новую версию</button>}
             {failure.conflict === 'saved' && <a href={ROUTES.index} className="alert-link">К операциям ДДС</a>}
         </div>
     );

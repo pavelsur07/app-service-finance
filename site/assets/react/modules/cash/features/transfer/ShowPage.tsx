@@ -75,11 +75,13 @@ function TransferCard({ card, csrfToken, canWrite, onReload }: TransferCardProps
             {canWrite && card.deleted_at === null && card.edit_blocked_reason !== null && <div className="dds-op__banner dds-op__banner--info" role="note">{card.edit_blocked_reason}</div>}
 
             <div className="dds-op__main">
+                <div className="vf-cx-2">
                 <LegCard title="Списание" leg={card.source} />
                 <LegCard title="Поступление" leg={card.target} />
+                </div>
                 <section className="dds-card" aria-labelledby="cash-transfer-details-title">
                     <h2 className="dds-card__title" id="cash-transfer-details-title">Сведения</h2>
-                    <dl className="dds-info">
+                    <dl className="dds-info vf-cx-dl">
                         {card.rate !== null && <div><dt>Эффективный курс</dt><dd>{rateText(card.rate)}<div className="text-muted">Рассчитан по фактическим суммам</div></dd></div>}
                         <div><dt>Примечание</dt><dd className="text-break">{card.description || '—'}</dd></div>
                     </dl>
@@ -124,7 +126,7 @@ function LegCard({ title, leg }: { title: string; leg: Leg }): JSX.Element {
     return (
         <section className="dds-card" aria-labelledby={id}>
             <h2 className="dds-card__title" id={id}>{title}</h2>
-            <dl className="dds-info">
+            <dl className="dds-info vf-cx-dl">
                 <div><dt>Счёт</dt><dd>{leg.account.name}</dd></div>
                 <div><dt>Сумма</dt><dd><strong>{money(leg.amount, leg.currency)}</strong></dd></div>
                 <div><dt>Техническая статья</dt><dd>{leg.category.join(' / ') || '—'}</dd></div>

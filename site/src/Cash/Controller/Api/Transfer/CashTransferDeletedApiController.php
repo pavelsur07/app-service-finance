@@ -6,6 +6,8 @@ namespace App\Cash\Controller\Api\Transfer;
 
 use App\Cash\Api\Request\CashPageRequest;
 use App\Cash\Api\Response\CashDeletedTransferListResponse;
+use App\Cash\Entity\Transfer\CashTransfer;
+use App\Cash\Infrastructure\Query\CashTransactionAuditQuery;
 use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -26,6 +28,7 @@ final class CashTransferDeletedApiController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companyService,
+        private readonly CashTransactionAuditQuery $audit,
         private readonly CashTransferRepository $transfers,
     ) {
     }
@@ -36,13 +39,18 @@ final class CashTransferDeletedApiController extends AbstractController
     #[OA\Response(response: 422, description: 'Неверный номер страницы')]
     public function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] CashPageRequest $request = new CashPageRequest()): JsonResponse
     {
-        $pager = $this->transfers->paginateDeletedByCompanyId((string) $this->companyService->getActiveCompany()->getId(), $request->page, CashPageRequest::LIMIT);
+        $companyId = (string) $this->companyService->getActiveCompany()->getId();
+        $pager = $this->transfers->paginateDeletedByCompanyId($companyId, $request->page, CashPageRequest::LIMIT);
+
+        $transfers = array_values(iterator_to_array($pager->getCurrentPageResults()));
+        $ids = array_map(static fn (CashTransfer $transfer): string => (string) $transfer->getSourceTransaction()->getId(), $transfers);
 
         return $this->json((new CashDeletedTransferListResponse(
-            array_values(iterator_to_array($pager->getCurrentPageResults())),
+            $transfers,
             $pager->getNbResults(),
             $request->page,
             CashPageRequest::LIMIT,
+            $this->audit->deletionAuthors($companyId, $ids),
         ))->toArray());
     }
 }

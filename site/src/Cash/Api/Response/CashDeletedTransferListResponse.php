@@ -12,8 +12,9 @@ use OpenApi\Attributes as OA;
     schema: 'CashDeletedTransferListResponse',
     required: ['items', 'total', 'page', 'limit'],
     properties: [
-        new OA\Property(property: 'items', type: 'array', items: new OA\Items(required: ['id', 'deleted_at', 'occurred_at', 'source', 'target'], properties: [
+        new OA\Property(property: 'items', type: 'array', items: new OA\Items(required: ['id', 'deleted_by', 'deleted_at', 'occurred_at', 'source', 'target'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'deleted_by', type: 'string', nullable: true),
             new OA\Property(property: 'deleted_at', type: 'string', format: 'date-time', nullable: true),
             new OA\Property(property: 'occurred_at', type: 'string', format: 'date'),
             new OA\Property(property: 'source', ref: new Model(type: CashTransferSide::class)),
@@ -26,8 +27,11 @@ use OpenApi\Attributes as OA;
 )]
 final readonly class CashDeletedTransferListResponse
 {
-    /** @param list<CashTransfer> $transfers */
-    public function __construct(private array $transfers, private int $total, private int $page, private int $limit)
+    /**
+     * @param list<CashTransfer> $transfers
+     * @param array<string,string> $authors
+     */
+    public function __construct(private array $transfers, private int $total, private int $page, private int $limit, private array $authors)
     {
     }
 
@@ -35,8 +39,9 @@ final readonly class CashDeletedTransferListResponse
     public function toArray(): array
     {
         return [
-            'items' => array_map(static fn (CashTransfer $transfer): array => [
+            'items' => array_map(fn (CashTransfer $transfer): array => [
                 'id' => $transfer->getId(),
+                'deleted_by' => $this->authors[(string) $transfer->getSourceTransaction()->getId()] ?? null,
                 'deleted_at' => $transfer->getDeletedAt()?->format(\DATE_ATOM),
                 'occurred_at' => $transfer->getSourceTransaction()->getOccurredAt()->format('Y-m-d'),
                 'source' => (new CashTransferSide($transfer->getSourceTransaction()))->toArray(),

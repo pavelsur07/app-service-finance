@@ -42,7 +42,7 @@ export function RefundPlPage({ id, csrfToken }: OperationPageProps): JSX.Element
                     notFound={{ href: ROUTES.index, label: 'К списку операций' }}
                     skeleton={<BlockSkeleton label="Загружаю возврат" lines={6} />}
                 >
-                    {(data) => <Plan plan={data} busy={busy} onDecide={(choice) => decide(choice, data.version)} />}
+                    {(data) => <Plan key={data.version} plan={data} busy={busy} onDecide={(choice) => decide(choice, data.version)} />}
                 </LoadState>
             </div>
         </section>
@@ -56,6 +56,7 @@ interface PlanProps {
 }
 
 function Plan({ plan, busy, onDecide }: PlanProps): JSX.Element {
+    const [selected, select] = useState<RefundChoice | null>(null);
     const canReverse = plan.choices.some(({ choice }) => choice === 'reverse');
 
     return (
@@ -77,15 +78,22 @@ function Plan({ plan, busy, onDecide }: PlanProps): JSX.Element {
             {plan.can_decide && plan.choices.length > 0 && (
                 <>
                     <p className="text-muted">Показано изменение прибыли за обе даты в валюте операции. Новые документы будут датированы соответствующими операциями ДДС.</p>
-                    {plan.choices.map(({ choice, profit_change: change }) => (
-                        <div key={choice} className="border-top py-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
-                            <div>
-                                <div>Изменение прибыли · {money(change, plan.currency)}</div>
-                                <div className="text-muted">{choiceNote(plan, choice)}</div>
-                            </div>
-                            <button type="button" className="btn btn-outline-primary text-wrap" disabled={busy} onClick={() => onDecide(choice)}>{choiceLabel(plan, choice)}</button>
-                        </div>
-                    ))}
+                    <div className="vf-cx-h"><h2>Как учесть возврат в прибыли</h2></div>
+                    <div className="vf-cx-pick">
+                        {plan.choices.map(({ choice, profit_change: change }) => (
+                            <button type="button" key={choice} disabled={busy} aria-pressed={selected === choice}
+                                className={selected === choice ? 'active' : ''} onClick={() => select(choice)}>
+                                <i className={selected === choice ? 'ti ti-circle-dot' : 'ti ti-circle'} aria-hidden />
+                                <span><strong>{choiceLabel(plan, choice)}</strong><span className="vf-cx-s d-block">{choiceNote(plan, choice)}</span></span>
+                                <b className="n"><span className="visually-hidden">Изменение прибыли </span>{money(change, plan.currency)}</b>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="vf-cx-foot">
+                        <span className="vf-cx-s">Изменение прибыли указано справа от варианта.</span>
+                        <button className="btn btn-primary is-end" disabled={busy || !selected} type="button"
+                            onClick={() => selected && onDecide(selected)}>{busy ? 'Сохраняю…' : 'Сохранить решение'}</button>
+                    </div>
                 </>
             )}
         </>

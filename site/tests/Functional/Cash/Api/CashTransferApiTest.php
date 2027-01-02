@@ -47,8 +47,8 @@ final class CashTransferApiTest extends WebTestCaseBase
         $form = $this->send('GET', '/form');
         self::assertSame((new \DateTimeImmutable('today'))->format('Y-m-d'), $form['default_date']);
         self::assertSame([
-            ['id' => $this->rub->getId(), 'name' => $this->rub->getName(), 'currency' => 'RUB'],
-            ['id' => $this->usd->getId(), 'name' => $this->usd->getName(), 'currency' => 'USD'],
+            ['id' => $this->rub->getId(), 'name' => $this->rub->getName(), 'currency' => 'RUB', 'balance' => '0.00'],
+            ['id' => $this->usd->getId(), 'name' => $this->usd->getName(), 'currency' => 'USD', 'balance' => '0.00'],
         ], $form['accounts']);
 
         $id = $this->send('POST', '', $this->body(['source_amount' => '9500,25', 'description' => 'Покупка долларов']), 201)['id'];
@@ -71,6 +71,8 @@ final class CashTransferApiTest extends WebTestCaseBase
 
         $this->send('DELETE', '/'.$id, status: 204);
         $deleted = $this->send('GET', '/deleted');
+        self::assertArrayHasKey('deleted_by', $deleted['items'][0]);
+        self::assertStringStartsWith('cash-transfer-ui-', (string) $deleted['items'][0]['deleted_by']);
         self::assertSame([1, 1, 50], [$deleted['total'], $deleted['page'], $deleted['limit']]);
         self::assertSame([$id, '2026-08-09'], [$deleted['items'][0]['id'], $deleted['items'][0]['occurred_at']]);
         self::assertSame(['account' => $this->rub->getName(), 'amount' => '9500.25', 'currency' => 'RUB'], $deleted['items'][0]['source']);

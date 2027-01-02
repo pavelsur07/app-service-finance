@@ -16,6 +16,7 @@ use App\Cash\Repository\Transfer\CashTransferRepository;
 final readonly class CashDeletedTransactionQuery
 {
     public function __construct(
+        private CashTransactionAuditQuery $audit,
         private CashTransactionRepository $transactions,
         private CashTransferRepository $transfers,
         private CashTransactionPage $page,
@@ -29,14 +30,16 @@ final readonly class CashDeletedTransactionQuery
         $transactions = array_values(iterator_to_array($pager->getCurrentPageResults()));
         $this->transactions->warmSplits($transactions);
         $ids = array_map(static fn (CashTransaction $tx): string => (string) $tx->getId(), $transactions);
+        $authors = $this->audit->deletionAuthors($companyId, $ids);
         $transferByLeg = $this->page->mapTransfersToLegIds($this->transfers->findByTransactionIdsAndCompanyId($ids, $companyId));
 
         return new CashDeletedTransactionListResponse(
-            array_map(static function (CashTransaction $tx) use ($transferByLeg): array {
+            array_map(static function (CashTransaction $tx) use ($transferByLeg, $authors): array {
                 $transfer = $transferByLeg[(string) $tx->getId()] ?? null;
 
                 return [
                     'id' => (string) $tx->getId(),
+                    'deleted_by' => $authors[(string) $tx->getId()] ?? null,
                     'deleted_at' => $tx->getDeletedAt()?->format(\DateTimeInterface::ATOM),
                     'occurred_at' => $tx->getOccurredAt()->format('Y-m-d'),
                     'amount' => $tx->getAmount(),

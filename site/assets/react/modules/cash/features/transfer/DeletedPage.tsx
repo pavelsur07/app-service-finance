@@ -24,12 +24,13 @@ export function DeletedPage({ csrfToken, canWrite }: PageProps): JSX.Element {
         setBusy(true);
         setNotice(null);
         api.restore(item.id).then(
-            () => setNotice({ variant: 'success', text: 'Перевод восстановлен вместе с обеими операциями.' }),
+            () => {
+                setNotice({ variant: 'success', text:  'Перевод восстановлен вместе с обеими операциями.' });
+                list.resource.reload();
+            },
             (error: unknown) => setNotice({ variant: 'danger', text: errorText(error) }),
         ).finally(() => {
             setBusy(false);
-            // И после отказа: перевод могли восстановить в другой вкладке.
-            list.resource.reload();
         });
     };
 
@@ -38,7 +39,6 @@ export function DeletedPage({ csrfToken, canWrite }: PageProps): JSX.Element {
             tab="deleted"
             title="Удалённые переводы"
             lead="Перевод восстанавливается вместе с обеими операциями: списанием и поступлением."
-            actions={<a href={ROUTES.deleted} className="btn">Удалённые операции</a>}
             notice={notice}
             onNoticeClose={() => setNotice(null)}
         >
@@ -49,7 +49,7 @@ export function DeletedPage({ csrfToken, canWrite }: PageProps): JSX.Element {
                 head={() => <tr><th>Удалён</th><th>Дата перевода</th><th>Перевод</th><th><span className="visually-hidden">Действия</span></th></tr>}
                 rows={(data) => data.items.map((item) => (
                     <tr key={item.id}>
-                        <td className="text-nowrap">{item.deleted_at === null ? '—' : dateTimeRu(item.deleted_at)}</td>
+                        <td className="text-nowrap">{item.deleted_at === null ? '—' : dateTimeRu(item.deleted_at)}{item.deleted_by && <div className="vf-ops-sub text-wrap text-break">{item.deleted_by}</div>}</td>
                         <td className="text-nowrap vf-ops-date"><a href={ROUTES.transfer(item.id)}>{formatDateRu(item.occurred_at)}</a></td>
                         <td>
                             <div>{item.source.account} → {item.target.account}</div>

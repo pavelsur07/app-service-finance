@@ -14,6 +14,7 @@ use Ramsey\Uuid\Uuid;
 #[ORM\Table(name: 'audit_log')]
 #[ORM\Index(name: 'idx_audit_log_company_created_at', columns: ['company_id', 'created_at'])]
 #[ORM\Index(name: 'idx_audit_log_entity_created_at', columns: ['entity_class', 'entity_id', 'created_at'])]
+#[ORM\Index(name: 'idx_audit_company_class_date_id', columns: ['company_id', 'entity_class', 'created_at', 'id', 'actor_user_id'])]
 class AuditLog
 {
     #[ORM\Id]

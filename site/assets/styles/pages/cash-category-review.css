@@ -192,11 +192,17 @@
 }
 
 /* Месяц проверки — компактный select в полосе сводки. */
-.vf-review-month .form-select {
-  width: auto;
-  min-height: 32px;
-  padding: 4px 32px 4px 10px;
-  font-size: var(--vf-size-sm);
+.vf-review-month {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vf-review-decision .vf-reference-cell {
+  width: min(100%, var(--vf-ref-m));
+}
+
+.vf-review-decision .vf-reference-cell button {
+  width: 100%;
 }
 
 /* Группы: тот же вид строк, что у таблицы ниже; список операций раскрывается. */

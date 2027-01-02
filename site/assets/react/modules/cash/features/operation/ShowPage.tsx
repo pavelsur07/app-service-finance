@@ -6,7 +6,7 @@ import { errorText, NoticeBar } from '@/react/shared/ui/Notice';
 import type { Notice } from '@/react/shared/ui/Notice';
 import { BlockSkeleton, LoadState } from '../auto-rules/common/LoadState';
 import { cashApi, ROUTES } from '../transactions-list/transactions.api';
-import { Badges, DeletedBanner, DeleteDialog } from './CardParts';
+import { DeletedBanner, DeleteDialog } from './CardParts';
 import { CreateDocumentButton } from './CreateDocumentButton';
 import { money } from './money';
 import { API_URLS, LINKS, operationApi } from './operation.api';
@@ -49,7 +49,9 @@ function OperationCard({ card, csrfToken, canWrite, onReload }: OperationCardPro
             <div className="dds-op__head">
                 <div className="dds-op__heading">
                     <h1 className="dds-op__title">Операция ДДС от {formatDateRu(card.occurred_at)}</h1>
-                    <Badges card={card} />
+                    <span className="badge">{card.direction === 'INFLOW' ? 'Приток' : 'Отток'}</span>
+                    {card.source.from_bank && <span className="dds-badge dds-badge--bank">Из выписки</span>}
+                    {card.deleted_at !== null && <span className="dds-badge dds-badge--deleted">Удалена</span>}
                 </div>
                 <div className="d-flex flex-wrap gap-2">
                     {actions.edit && <a href={ROUTES.splits(card.id)} className="btn dds-op__btn">{card.splits.length > 1 ? 'Изменить разбивку' : 'Разбить по статьям'}</a>}
@@ -67,28 +69,40 @@ function OperationCard({ card, csrfToken, canWrite, onReload }: OperationCardPro
                 </div>
             )}
 
-            <div className="dds-op__grid">
+            <div className="vf-cx-grid">
                 <div className="dds-op__main">
-                    <section className="dds-card" aria-labelledby="dds-op-details-title">
-                        <h2 className="dds-card__title" id="dds-op-details-title">Операция</h2>
+                    <section className="card" aria-labelledby="dds-op-details-title">
+                        <div className="vf-cx-hero">
+                            <div className="text-break">
+                                <h2 className="vf-cx-hero__sum" id="dds-op-details-title">
+                                    {card.direction === 'INFLOW' ? '+' : '−'}{money(card.amount, card.currency)}
+                                </h2>
+                                <p>{card.counterparty?.name ?? card.description ?? 'Операция'}</p>
+                            </div>
+                        </div>
                         <Details card={card} />
                     </section>
+                    {!card.is_transfer && <>
                     <OperationDocuments
                         card={card}
                         documentHref={LINKS.document}
                         action={<CreateDocumentButton action={actions.create_document} busy={pnlDocument.busy} onClick={pnlDocument.start} />}
                     />
+                    {actions.create_document?.reason && !actions.create_document.allowed && <p className="vf-cx-s">{actions.create_document.reason}</p>}
                     {/* Для удалённой раздел скрыт: после восстановления возвраты читаются заново. */}
                     <RefundsSection key={card.deleted_at ?? ''} card={card} api={api} />
+                    </>}
                 </div>
                 <aside className="dds-op__aside">
-                    <section className="dds-card" aria-labelledby="dds-op-links-title">
-                        <h2 className="dds-card__title" id="dds-op-links-title">Взаиморасчёты</h2>
+                    <section className="card" aria-labelledby="dds-op-links-title">
+                        <div className="vf-cx-h"><h2 id="dds-op-links-title">Что ещё можно</h2></div>
                         <div className="card-body d-grid gap-2">
                             {card.counterparty === null
                                 ? <span className="text-muted">Контрагент не указан.</span>
                                 : <a href={LINKS.settlements(card.counterparty.id)}>Взаиморасчёты контрагента</a>}
-                            {canWrite && card.transfer_id === null && <a href={LINKS.settlementSource(card.id)}>Учесть оплату во взаиморасчётах</a>}
+                            {canWrite && actions.edit && <a href={LINKS.settlementSource(card.id)}>Учесть оплату во взаиморасчётах</a>}
+                            {actions.edit && <a href={ROUTES.newRuleFrom(card.id)}>Создать правило</a>}
+                            <a href={ROUTES.audit + '?transaction=' + encodeURIComponent(card.id)}>История</a>
                         </div>
                     </section>
                 </aside>
@@ -117,7 +131,8 @@ function Details({ card }: { card: Card }): JSX.Element {
     const { counterparty, responsibility_center: center } = card;
 
     return (
-        <dl className="dds-info">
+        <dl className="vf-cx-dl">
+            <div><dt>Дата</dt><dd>{formatDateRu(card.occurred_at)}</dd></div>
             <div><dt>Источник</dt><dd>{card.source.label}</dd></div>
             <div><dt>Счёт</dt><dd>{card.account.name}</dd></div>
             <div>

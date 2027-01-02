@@ -1,3 +1,4 @@
+import { ApiError, apiFetch } from '@/api/client';
 import { EmptyState } from '@/react/shared/ui/EmptyState';
 import { useEffect, useState } from 'react';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -34,10 +35,42 @@ interface RunPanelProps {
 }
 
 function RunPanel({ runId, page, csrfToken, hrefFor, navigate, onNotice, onConfirmed }: RunPanelProps): JSX.Element {
-    const resource = useResource<AutoRuleRun>(API_URLS.run(runId, page));
+    const url = API_URLS.run(runId, page);
+    const resource = useResource<AutoRuleRun>(url);
+    const [progress, setProgress] = useState<{ initial: AutoRuleRun; latest: AutoRuleRun } | null>(null);
     const [busy, setBusy] = useState(false);
     const active = useActive();
+    const { currentData, reload } = resource;
+    const displayed = progress && progress.initial === currentData ? progress.latest : currentData;
+    // Фоновый GET не переводит всю таблицу в inert и не отнимает фокус.
+    useEffect(() => {
+        if (busy || !currentData || !displayed?.confirmed_at || displayed.pending <= 0) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        let running = false;
+        const refresh = async (): Promise<void> => {
+            if (document.hidden || running) return;
+            running = true;
+            try {
+                const latest = await apiFetch<AutoRuleRun>(url, { signal });
+                if (!signal.aborted) setProgress({ initial: currentData, latest });
+            } catch (error) {
+                // На сетевом сбое и 5xx остаётся последний результат до следующей попытки.
+                if (!signal.aborted && error instanceof ApiError && error.status >= 400 && error.status < 500) reload();
+            } finally {
+                running = false;
+            }
+        };
+        const timer = window.setInterval(refresh, 3000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            controller.abort();
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [busy, currentData, displayed, reload, url]);
     const confirm = (confirmReplace: boolean): void => {
+        if (busy) return;
         setBusy(true);
         onNotice(null);
         confirmRun(runId, confirmReplace, csrfToken).then(
@@ -56,8 +89,8 @@ function RunPanel({ runId, page, csrfToken, hrefFor, navigate, onNotice, onConfi
         <LoadState resource={resource} skeleton={<BlockSkeleton label="Загружаю запуск" lines={6} />} resetHref={hrefFor({ run: runId })} notFound={START} inCard>
             {(run) => (
                 <RunResult
-                    run={run}
-                    busy={busy}
+                    run={displayed ?? run}
+                    busy={busy || resource.loading}
                     onConfirm={confirm}
                     onReload={resource.reload}
                     editHref={hrefFor({ edit: runId })}
@@ -133,11 +166,11 @@ export function AutoRuleApplyPage({ accounts, rules, defaultPeriod, csrfToken, c
             )}
             {recent.data !== null && recent.data.items.length > 0 && (
                 <section className="card">
-                    <div className="card-body">
-                        <h2 className="card-title">Последние запуски</h2>
+                    <div>
+                        <div className="vf-cx-h"><h2>Последние запуски</h2></div>
                         <ul className="list-unstyled mb-0">
                             {recent.data.items.map((run) => (
-                                <li key={run.id}>
+                                <li className="vf-cx-row" key={run.id}>
                                     <a href={hrefFor({ run: run.id })} aria-current={run.id === state.run ? 'true' : undefined} onClick={navClick(() => go({ run: run.id }))}>{dateTimeRu(run.confirmed_at, true)}</a>
                                 </li>
                             ))}

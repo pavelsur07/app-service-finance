@@ -32,13 +32,13 @@ exports.testIsland = async (api, scenario) => {
       if (!['fetch', 'xhr'].includes(req.resourceType())) return req.abort();
       const data = api(url, req.postData() ? JSON.parse(req.postData()) : undefined, req.method());
       if (data === undefined) errors.push('Неожиданный запрос ' + url.pathname);
-      return req.respond({ status: data === undefined ? 404 : data.status === 500 ? 500 : 200,
+      return req.respond({ status: data === undefined ? 404 : Number.isInteger(data.status) && data.status >= 400 ? data.status : 200,
         contentType: 'application/json', body: JSON.stringify(data ?? {}) });
     });
-    const open = async (entry, name, props, search = '') => {
+    const open = async (entry, name, props, search = '', screen = '') => {
       const css = ['design_tokens', 'vf_custom_classes', 'legacy_app', entry].flatMap(k => entries[k].css);
       html = '<!doctype html><meta charset="utf-8">' + css.map(href => '<link rel="stylesheet" href="' + href + '">').join('') +
-        `<main data-island="${name}" data-props='${JSON.stringify(props).replaceAll("'", '&#39;')}'></main>` +
+        `<main data-page="${screen}" data-island="${name}" data-props='${JSON.stringify(props).replaceAll("'", '&#39;')}'></main>` +
         `<script type="module" src="${entries[entry].js[0]}"></script>`;
       await page.goto('http://localhost/' + name + search);
       await page.waitForSelector('[data-mounted="1"]');

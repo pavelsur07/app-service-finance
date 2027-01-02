@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Api\Transfer;
 
 use App\Cash\Api\Response\CashTransferFormResponse;
 use App\Cash\Application\DTO\CashTransferFormData;
+use App\Cash\Application\Service\Accounts\AccountBalanceProvider;
 use App\Cash\Http\CashTransferPage;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -26,6 +27,8 @@ final class CashTransferFormApiController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companyService,
+        private readonly AccountBalanceProvider $balances,
+        private readonly \Psr\Clock\ClockInterface $clock,
         private readonly CashTransferPage $page,
     ) {
     }
@@ -36,8 +39,13 @@ final class CashTransferFormApiController extends AbstractController
     public function __invoke(): JsonResponse
     {
         $data = new CashTransferFormData(Uuid::uuid7()->toString());
-        $form = $this->page->form($this->companyService->getActiveCompany(), $data);
+        $company = $this->companyService->getActiveCompany();
+        $today = $this->clock->now()->setTimezone(new \DateTimeZone('Europe/Moscow'));
+        $form = $this->page->form($company, $data);
+        $accounts = $form->get('sourceAccount')->getConfig()->getOption('choices');
+        $ids = array_map(static fn ($account): string => (string) $account->getId(), $accounts);
+        $balances = $this->balances->getClosingBalancesUpToDate($company, $today, $ids);
 
-        return $this->json((new CashTransferFormResponse($data->requiredOccurredAt(), $form->get('sourceAccount')->getConfig()->getOption('choices')))->toArray());
+        return $this->json((new CashTransferFormResponse($today, $accounts, $balances))->toArray());
     }
 }

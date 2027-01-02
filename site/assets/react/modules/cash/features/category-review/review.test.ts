@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReviewBar } from './ReviewBar';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { Review, ReviewRow } from './review.api';
@@ -58,4 +61,13 @@ describe('review', () => {
         expect(decisionError(new ApiError(409, 'c', 'Компания сменилась'))).toBe('Компания сменилась');
         expect(decisionError(new ApiError(0, 'c', 'x'))).toContain('Проверьте соединение');
     });
+});
+
+it('shows remaining decisions beside the disabled close button', () => {
+    const noop = (): void => undefined;
+    const html = renderToStaticMarkup(createElement(ReviewBar, {
+        view: review([]), canWrite: true, waiting: false, showAll: false, hrefFor: () => '/', onMonth: noop, onShow: noop, onClose: noop, onThreshold: async () => undefined,
+    }));
+    expect(html).toContain('Осталось решить 4');
+    expect(html).toContain('10 крупнейших');
 });
