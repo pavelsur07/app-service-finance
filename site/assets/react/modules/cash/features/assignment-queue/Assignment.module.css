@@ -1,12 +1,14 @@
-/* «Разнести операции»: список слева, статья справа; уже 992px — статья в окне, снизу полоса выбора. */
+/* «Разнести операции»: список слева, статья справа; уже 1200px — статья в окне, снизу полоса выбора. */
 .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) 400px;
     gap: var(--vf-space-4);
     align-items: start;
 }
 
 .panel {
+    max-height: calc(100dvh - 2 * var(--vf-space-4));
+    overflow-y: auto;
     position: sticky;
     top: var(--vf-space-4);
 }
@@ -111,7 +113,7 @@
     overflow-wrap: anywhere;
 }
 
-@media (max-width: 991.98px) {
+@media (max-width: 1199.98px) {
     .layout {
         grid-template-columns: minmax(0, 1fr);
     }

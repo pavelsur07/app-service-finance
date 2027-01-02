@@ -57,6 +57,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
     const link = (next: QueueState): { href: string; onClick: ReturnType<typeof navClick> } => ({ href: hrefFor(next), onClick: navClick(() => onNavigate(next)) });
     const count = (status: string): number => data?.summary.statuses.find((item) => item.status === status)?.count ?? 0;
     const counts = data === null ? null : tabCounts(data.summary);
+    const showPanel = canWrite && data !== null && data.summary.open_count > 0;
     const selected = `Выбрано ${selection.size}${selection.size > 0 ? ` · ${totalsText(totalsOf(selection.values()))}` : ''}`;
     // Пустой отбор — не «всё разнесено».
     const nothingFound = data !== null && data.summary.statuses.every((item) => item.count === 0);
@@ -67,7 +68,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
         <>
             <PageHeader
                 breadcrumbs={['Деньги', <a href={props.registryHref}>Операции ДДС</a>, 'Разнести']}
-                title="Разнести операции"
+                title="Разнести по статьям"
                 lead="Выберите похожие операции и назначьте им статью. Остатки на счетах не меняются."
             />
 
@@ -94,7 +95,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
             {props.foreign ? (
                 <div className="alert alert-danger" role="alert">Активна другая компания. <a href={props.registryHref}>Открыть её операции</a></div>
             ) : (
-                <div className={canWrite ? styles.layout : undefined}>
+                <div className={showPanel ? styles.layout : undefined}>
                     <div className="card cashflow-ops vf-ops mb-4">
                         <div className="card-header">
                             <ul className="nav nav-tabs card-header-tabs">
@@ -156,7 +157,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                         )}
                     </div>
 
-                    {canWrite && (
+                    {showPanel && (
                         <aside className={`card ${styles.panel}`} aria-label="Статья">
                             <div className={styles.panelHead} aria-live="polite">
                                 <div>{selected}</div>
@@ -164,10 +165,10 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                                     ? <button type="button" className="btn btn-link btn-sm p-0" onClick={props.onClear}>Снять выбор</button>
                                     : <div className={styles.sub}>Отметьте операции, затем выберите статью</div>}
                             </div>
-                            {props.panel}
+                            {selection.size > 0 && props.panel}
                         </aside>
                     )}
-                    {canWrite && selection.size > 0 && (
+                    {showPanel && selection.size > 0 && (
                         <div className={styles.bottom}>
                             <span>{selected}</span>
                             <span className="btn-list">

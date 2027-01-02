@@ -9,8 +9,19 @@ const side = {id:props.id,occurred_at:day,amount:'100.00',document:null};
 const card = {...side,account:accounts[0],source:{label:'Банк'},currency:'RUB',description:'Оплата',
   direction:'INFLOW',counterparty:{id:'p',name:'Клиент'},responsibility_center:null,splits:[],documents:[],
   deleted_at:null, transfer_id:null, is_transfer:false, actions:{edit:true,delete:true,create_document:{allowed:false,reason:'Сначала выберите статью'}}};
+const categories = [{id:'one',name:'Продажи',parentId:null,level:1,flow:'in'}];
+const row = { ...side, version:'v',kind:'queue',direction:'INFLOW',currency:'RUB',description:'Платёж',counterparty:null,
+  category:'Продажи',source:'Вручную',reasons:[],suggestions:[],verdict:null,ai_category:null };
+const review = {month:'2026-10', months:[{key:'2026-10',label:'октябрь'}], closed:false,items:[row],total:1,page:1,limit:50,
+  counts:{queue:{total:1,pending:1},sample:{total:0,pending:0}},groups:[],materiality:{source:'top',threshold:null,top_size:10},
+  ai_check:{refusal:null,checked:0,disagreed:0},totals:[],accuracy:[],history:[]};
+const queue = {company_id:'own',page:1,limit:50,total:1,groups:[],rows:[{...row,status:'unassigned',account:accounts[0],open_amount:'100.00',group:'g'}],
+  summary:{statuses:[{status:'unassigned',count:1,totals:[]}],open_count:1,conflicts:0,processing:0,open_from:null}};
 function api(url) {
   switch(url.pathname) {
+    case '/api/cash/category-review': return review;
+    case '/api/cash/assignment-queue': return queue;
+    case '/api/cash/assignment-batches/last': return {batch:null};
     case '/api/cash/transfers/form': return {default_date:day,accounts};
     case '/api/cash/transactions/operation': return card;
     case '/api/cash/transactions/operation/refunds': return {visible:true,links:[],can_link:false};
@@ -21,6 +32,7 @@ function api(url) {
 }
 testIsland(api, async ({page,open,clickText}) => {
   page.on('dialog', dialog => dialog.accept());
+  const pages = (screen, search='') => open('cash_operations_pages','cash-operations-pages',{...props,categories},search,screen);
   const operation = screen => open('cash_operation_pages','cash-operation-pages',props,'',screen);
   const body = () => page.evaluate(() => document.body.innerText);
   async function fits(selector) {
@@ -68,4 +80,19 @@ testIsland(api, async ({page,open,clickText}) => {
   await page.click('button[aria-label="Поменять местами"]');
   assert.equal(await page.$eval(field('sourceAccount'),el=>el.value),'a1');
   await fits(field('sourceAccount'));
+  await pages('review');
+  await fits('.vf-review-close');
+  assert.ok(await page.$('.vf-review-close:disabled'));
+  assert.ok((await body()).includes('Осталось решить 1'));
+  await page.click('.vf-review-decision .vf-reference-cell button');
+  await page.waitForSelector('.vf-reference-window');
+  await page.keyboard.press('Escape');
+  await open('cash_assignment_page','cash-assignment',{...props,companyId:'own',categories,accounts,recentCategoryIds:['one']},'?view=rows');
+  await fits('input[aria-label^="Выбрать операцию"]');
+  await page.click('input[aria-label^="Выбрать операцию"]');
+  await clickText('Выбрать статью');
+  await page.waitForSelector('[role=dialog] [data-reference-list]');
+  await page.keyboard.press('Escape');
+  await page.setViewport({width:1280,height:820});
+  await page.waitForSelector('aside [data-reference-list]',{visible:true});
 });

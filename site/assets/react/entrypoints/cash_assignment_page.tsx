@@ -1,3 +1,4 @@
+import '@/styles/pages/cash.css';
 import { AssignmentQueueWidget } from '@/react/modules/cash/features/assignment-queue/AssignmentQueueWidget';
 import type { AssignmentPageProps } from '@/react/modules/cash/features/assignment-queue/queue.types';
 import { mountIsland } from '@/react/shared/lib/mountIsland';

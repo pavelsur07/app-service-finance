@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { formatDecimal } from '@/react/shared/format/amount';
@@ -29,9 +30,11 @@ export function ReviewBar({ view, showAll, canWrite, waiting, hrefFor, onMonth, 
     return (
         <div className="vf-ops-bar vf-review-bar">
             <div className="vf-review-month">
-                <select className="form-select form-select-sm" aria-label="Месяц проверки" value={view.month} onChange={(e) => onMonth(e.target.value)}>
-                    {view.months.map((month) => <option key={month.key} value={month.key}>{capitalize(month.label)}</option>)}
-                </select>
+                <ReferenceField
+                    items={view.months.map(month => ({ id: month.key, label: capitalize(month.label) }))}
+                    buttonProps={{ 'aria-label': 'Месяц проверки' }}
+                    placeholder="Месяц проверки" value={view.month} onChange={onMonth}
+                />
             </div>
             <span className="vf-review-threshold">
                 {'Порог: '}
@@ -51,9 +54,13 @@ export function ReviewBar({ view, showAll, canWrite, waiting, hrefFor, onMonth, 
                     ))}
                 </div>
             )}
-            <span className="vf-review-bar__end vf-review-progress" role="status">Решено <strong>{decided}</strong> из {total}</span>
+            <div className="vf-review-bar__end vf-cx-prog" role="status">
+                <span>Решено <strong>{decided}</strong> из {total}</span>
+                <progress className="w-100" max={total || 1} value={decided} aria-label="Ход проверки" />
+            </div>
+            {canWrite && !view.closed && decided < total && <span id="review-pending" className="vf-cx-s">Осталось решить {total - decided}</span>}
             {canWrite && !view.closed && (
-                <button type="button" className="btn btn-primary btn-sm vf-review-close" disabled={waiting || decided < total} title={decided < total ? 'Закрыть можно, когда решены все операции' : undefined} onClick={onClose}>
+                <button type="button" className="btn btn-primary btn-sm vf-review-close" disabled={waiting || decided < total} aria-describedby={decided < total ? "review-pending" : undefined} title={decided < total ? 'Закрыть можно, когда решены все операции' : undefined} onClick={onClose}>
                     Закрыть проверку
                 </button>
             )}

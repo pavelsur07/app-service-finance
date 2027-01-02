@@ -138,6 +138,8 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
 
     const flow = selectionFlow(selection);
     const named = (ids: readonly string[]): { id: string; name: string }[] => ids.flatMap((id) => props.categories.filter((c) => c.id === id && (flow === null || c.flow === 'both' || c.flow === flow)));
+    const targetFlow = props.categories.find(category => category.id === dialog?.plan.category.id)?.flow;
+    const oppositeSelected = (targetFlow === 'in' || targetFlow === 'out') && selection.size > 0 && flow !== targetFlow;
     const panel = (
         <CategoryPanel
             tree={tree}
@@ -196,7 +198,7 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
                 onReload={queue.reload}
             />
             {panelOpen && <Modal title="Выберите статью" onClose={() => setPanelOpen(false)} scrollable>{panel}</Modal>}
-            {dialog !== null && <PlanDialog plan={dialog.plan} error={dialog.error} busy={busy} onConfirm={() => void confirm()} onClose={() => {
+            {dialog !== null && <PlanDialog oppositeSelected={oppositeSelected} plan={dialog.plan} error={dialog.error} busy={busy} onConfirm={() => void confirm()} onClose={() => {
                 setDialog(null);
                 // Исход неизвестен — список перечитываем: статья могла уже назначиться.
                 if (dialog.error !== null) refresh();

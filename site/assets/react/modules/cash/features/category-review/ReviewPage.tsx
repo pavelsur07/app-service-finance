@@ -98,6 +98,7 @@ export function ReviewPage({ csrfToken, canWrite, categories }: ReviewPageProps)
                     onDecide={(key, group, categoryId) => decide({ key, month: data.month, ids: group.operations.map(({ id }) => id), request: () => api.decide(data.month, group.operations, categoryId) })}
                 />
             )}
+            <div className="vf-cx-h"><h2>По одной</h2><span className="vf-cx-s">Сначала крупные</span></div>
             {data.items.length === 0 ? <Empty view={data} canWrite={canWrite} /> : (
                 <ReviewTable
                     view={data}
@@ -134,11 +135,16 @@ export function ReviewPage({ csrfToken, canWrite, categories }: ReviewPageProps)
                 onNoticeClose={() => setNotice(null)}
             >
                 <div className="vf-category-review">
-                    <Howto />
                     <LoadState resource={resource} skeleton={<BlockSkeleton label="Загружаю проверку" lines={8} />} resetHref={ROUTES.review} inCard>{content}</LoadState>
                 </div>
             </PageShell>
-            {view !== null && <Summaries view={view} />}
+            <div className="mt-3">
+                <details open={view?.closed}>
+                    <summary className="h3">Итоги</summary>
+                    {view !== null && <Summaries view={view} />}
+                </details>
+                <Howto />
+            </div>
         </>
     );
 }
