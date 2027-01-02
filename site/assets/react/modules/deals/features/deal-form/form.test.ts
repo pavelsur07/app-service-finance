@@ -26,6 +26,7 @@ it('ошибки относятся к UUID расхода', () => {
 });
 it('при смене типа только редактор финансов сбрасывает индивидуальную статью', () => {
     const row = { ...emptyCharge('x', ''), chargeTypeId: 'old', expenseCategoryId: 'article' };
+    expect(changeType(row, 'old', true)).toEqual({ chargeTypeId: 'old', expenseCategoryId: 'article' });
     expect(changeType(row, 'new', false)).toEqual({ chargeTypeId: 'new', expenseCategoryId: 'article' });
     expect(changeType(row, 'new', true)).toEqual({ chargeTypeId: 'new', expenseCategoryId: '' });
 });

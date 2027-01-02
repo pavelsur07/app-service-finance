@@ -46,6 +46,7 @@ export function PaymentFields({ choices, onValid }: Props): JSX.Element {
                     hint: 'Доступно ' + row.available + ' ₽ · ' + row.id.slice(-6),
                 }))}
                 onChange={(id) => {
+                    if (id === cash) return;
                     select(id);
                     setValues({});
                     onValid(false);

@@ -15,7 +15,9 @@ function api(url, body, method) {
   dates.push(url.searchParams.get('asOf'));
   return {
     summary: { gross: '100.00', unrealized: '100.00', received: '0.00', unallocated: '0.00', refund_due: '0.00', adjustment: '0.00' },
-    terms: null, choices: { members: [], projects: [], pairs: [], receipts: [] },
+    terms: null, choices: { members: [], projects: [], pairs: [],
+      receipts: ['r1', 'r2'].map(id => ({ id, occurred_at: '2026-02-01', amount: '100.00', available: '100.00' })),
+      paymentTargets: [{ id: 'x', number: '1' }] },
     sales: [], corrections: [], payments: [], refunds: [], amendments: [], schedule: [], allocations: [],
   };
 }
@@ -53,6 +55,21 @@ testIsland(api, async ({ page, open, clickText }) => {
   await page.evaluate(() => document.querySelector('form').requestSubmit());
   await page.waitForSelector('.vf-docform-summary:focus');
 
+  const categories = ['base', 'custom'].map(id => ({ id, name: id, flow: 'EXPENSE' }));
+  await open('deal_form', 'deal-form', { ...form,
+    card: { ...card, charges: [{ id: 'row', charge_type_id: 't1', amount: '10.00',
+      recognized_at: card.recognized_at, expenseCategoryId: 'custom' }] },
+    chargeTypes: ['t1', 't2'].map(id => ({ id, name: id, kind: 'goods', is_active: true })),
+    costSettings: { categories, expenseMappings: { t1: 'base', t2: 'base' } },
+  });
+  const chooseType = async id => {
+    await (await page.waitForSelector('button[aria-label="Тип расхода 1"]')).click();
+    await (await page.waitForSelector('.vf-reference-window button[value="' + id + '"]')).click();
+    return page.$eval('button[aria-label="Статья ОПиУ 1"]', el => el.value);
+  };
+  const sameType = await chooseType('t1');
+  page.once('dialog', dialog => dialog.accept());
+  assert.equal(await chooseType('t2'), 'base');
   await open('deal_form', 'deal-form', { ...form, card });
   await page.waitForSelector('.vf-df-facts');
   await open('deal_card_page', 'deal-card', { ...props, dealId: 'x', canWrite: true, canFinanceRead: true }, '?section=contract');
@@ -72,4 +89,17 @@ testIsland(api, async ({ page, open, clickText }) => {
   await clickText('Деньги');
   await page.waitForFunction(() => document.body.innerText.includes('Нет привязанных поступлений.'));
   assert.deepEqual(dates, [null, '2026-02-02', null]);
+
+  card.status = 'confirmed';
+  await open('deal_card_page', 'deal-card', { ...props, dealId: 'x', canWrite: true, canFinanceRead: true }, '?section=contract');
+  await clickText('Деньги');
+  await page.waitForSelector('#deal-receipt');
+  await pick('deal-receipt', 'r1');
+  const advance = 'input[name="advances.x"]';
+  await page.type(advance, '25');
+  await pick('deal-receipt', 'r1');
+  const samePayment = await page.$eval(advance, el => el.value);
+  await pick('deal-receipt', 'r2');
+  assert.equal(await page.$eval(advance, el => el.value), '');
+  assert.deepEqual([sameType, samePayment], ['custom', '25']);
 });
