@@ -321,6 +321,25 @@ final class CompanyFacade
         );
     }
 
+    /** @return list<array{id:string,name:string,level:int,selectable:bool}> */
+    public function allocationProjects(string $companyId): array
+    {
+        $projects = $this->listProjectDirectionEntities($companyId, treeOrder: true);
+        $parents = [];
+        foreach ($projects as $project) {
+            if (null !== $parent = $project->getParent()) {
+                $parents[(string) $parent->getId()] = true;
+            }
+        }
+
+        return array_map(static fn (ProjectDirection $project): array => [
+            'id' => (string) $project->getId(),
+            'name' => $project->getName(),
+            'level' => $project->getLevel(),
+            'selectable' => ProjectDirection::CODE_GENERAL === $project->getSystemCode() || !isset($parents[$project->getId()]),
+        ], $projects);
+    }
+
     /**
      * Системный проект «Основной» компании — для документов, которым проект не указан.
      */

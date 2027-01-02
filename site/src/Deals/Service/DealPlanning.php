@@ -47,7 +47,7 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function formChoices(string $companyId): array
     {
-        return ['members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId)];
+        return ['members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->allocationProjects($companyId), 'pairs' => $this->centers->getActivePairs($companyId)];
     }
 
     /** @return array<string,mixed>|null */
@@ -263,6 +263,9 @@ final readonly class DealPlanning
         if ($request instanceof TermsRequest) {
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
+            if (null !== $request->projectId && $request->projectId !== ($previous['project_id'] ?? null)) {
+                $this->sales->checkProject($companyId, $request->projectId);
+            }
             $managerChanged = !$deal->isConfirmed() || $request->managerId !== ($previous['manager_id'] ?? null);
             $pairChanged = !$deal->isConfirmed() || $request->projectId !== ($previous['project_id'] ?? null) || $request->centerId !== ($previous['center_id'] ?? null);
             if (($managerChanged && null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))

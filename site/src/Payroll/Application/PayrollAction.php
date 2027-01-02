@@ -27,7 +27,9 @@ final readonly class PayrollAction
             throw new \DomainException('Укажите сотрудника.');
         }
         $id = Uuid::fromString($id)->toString();
-        $line = $this->line(['bonus' => '0', 'bonuses' => []] + $input, $this->query->choices($companyId));
+        $previous = 0 === $version ? [] : ($this->query->employees($companyId, $id)[$id] ?? []);
+        $choices = $this->allocationChoices($companyId);
+        $line = $this->line(['bonus' => '0', 'bonuses' => []] + $input, $choices, $id, $previous);
         $this->calculator->calculate([$line]);
         $profile = ['id' => $id, 'name' => $name, 'position' => self::text($input['position'] ?? ''), 'archived' => true === ($input['archived'] ?? false)] + $line;
         $db = $this->em->getConnection();
@@ -110,7 +112,7 @@ final readonly class PayrollAction
     {
         $employees = $this->query->employees($companyId);
         $saved = array_column($previous, null, 'id');
-        $choices = $this->query->choices($companyId);
+        $choices = $this->allocationChoices($companyId);
         $lines = [];
         foreach ($input as $row) {
             $id = is_string($row['id'] ?? null) ? strtolower($row['id']) : null;
@@ -118,7 +120,7 @@ final readonly class PayrollAction
                 throw new \DomainException('Проверьте состав ведомости и исключите повторы сотрудников.');
             }
             $profile = $saved[$id] ?? $employees[$id];
-            $lines[$id] = ['id' => $id, 'name' => $profile['name'], 'position' => $profile['position']] + $this->line($row, $choices);
+            $lines[$id] = ['id' => $id, 'name' => $profile['name'], 'position' => $profile['position']] + $this->line($row, $choices, $id, $saved[$id] ?? []);
         }
 
         return array_values($lines);
@@ -126,11 +128,12 @@ final readonly class PayrollAction
 
     /**
      * @param array<string,mixed> $row
+     * @param array<string,mixed> $previous
      * @param array<string,mixed> $choices
      *
      * @return Line
      */
-    private function line(array $row, array $choices): array
+    private function line(array $row, array $choices, string $id, array $previous): array
     {
         $category = self::text($row['category'] ?? null);
         $center = self::text($row['center'] ?? null);
@@ -145,6 +148,9 @@ final readonly class PayrollAction
             }
             $parts[$field] = [];
             foreach ($values as $project => $value) {
+                if (false === ($choices['selectable'][$project] ?? null) && !isset($previous[$field][$project])) {
+                    throw new InvalidPayrollProject($id, $field, (string) $project);
+                }
                 if (!is_string($project) || !isset($choices['projects'][$project]) || ('' !== $center && !isset($choices['pairs'][$center][$project]))) {
                     throw new \DomainException('Выберите проект компании, доступный для этого ЦФО.');
                 }
@@ -153,6 +159,15 @@ final readonly class PayrollAction
         }
 
         return ['category' => $category, 'center' => $center, 'fixed' => self::text($row['fixed'] ?? null), 'bonus' => self::text($row['bonus'] ?? null), 'shares' => $parts['shares'], 'bonuses' => $parts['bonuses']];
+    }
+
+    /** @return array<string,mixed> */
+    private function allocationChoices(string $companyId): array
+    {
+        $choices = $this->query->choices($companyId);
+        $choices['selectable'] = array_column($choices['projectTree'], 'selectable', 'id');
+
+        return $choices;
     }
 
     /** @param list<array{id:string,day:string,amount:string,currency:string}> $documents */

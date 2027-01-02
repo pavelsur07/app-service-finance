@@ -16,7 +16,7 @@ final readonly class PayrollQuery
     {
     }
 
-    /** @return array{categoryTree:list<array<string,mixed>>,projectTree:array<\App\Company\Application\DTO\ProjectDirectionDTO>,categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
+    /** @return array{categoryTree:list<array<string,mixed>>,projectTree:list<array{id:string,name:string,level:int,selectable:bool}>,categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
     public function choices(string $companyId): array
     {
         $categories = $pairs = [];
@@ -26,7 +26,7 @@ final readonly class PayrollQuery
                 $categories[$row['id']] = $row['name'];
             }
         }
-        $projects = $this->companies->listProjectDirections($companyId);
+        $projects = $this->companies->allocationProjects($companyId);
         foreach ($this->centers->getActivePairs($companyId) as $pair) {
             $pairs[$pair->responsibilityCenterId][$pair->projectDirectionId] = true;
         }
@@ -35,10 +35,16 @@ final readonly class PayrollQuery
     }
 
     /** @return array<string,array<string,mixed>> */
-    public function employees(string $companyId): array
+    public function employees(string $companyId, ?string $employeeId = null): array
     {
         $employees = [];
-        foreach ($this->db->iterateAssociative("SELECT employee_id, profile, version FROM payroll_employee WHERE company_id=? ORDER BY profile->>'name', employee_id", [$companyId]) as $row) {
+        $sql = 'SELECT employee_id, profile, version FROM payroll_employee WHERE company_id=?';
+        $params = [$companyId];
+        if (null !== $employeeId) {
+            $sql .= ' AND employee_id=?';
+            $params[] = $employeeId;
+        }
+        foreach ($this->db->iterateAssociative($sql." ORDER BY profile->>'name', employee_id", $params) as $row) {
             $employees[$row['employee_id']] = ['version' => (int) $row['version']] + json_decode($row['profile'], true, 32, \JSON_THROW_ON_ERROR);
         }
 

@@ -10,6 +10,7 @@ use App\Company\Entity\CompanyMember;
 use App\Company\Entity\CompanyRole;
 use App\Company\Entity\CompanyTaxProfile;
 use App\Company\Entity\Counterparty;
+use App\Company\Entity\ProjectDirection;
 use App\Company\Entity\User;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
@@ -729,6 +730,28 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('732000.00', $after['unrealized']);
     }
 
+    public function testProjectGroup(): void
+    {
+        $this->open(9596);
+        $group = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Общий');
+        $general = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Переименован', ProjectDirection::CODE_GENERAL);
+        foreach ([$group, $general] as $project) {
+            $this->em()->persist($project);
+        }
+        $this->em()->flush();
+        $this->call('POST', '/terms', ['version' => 0, 'projectId' => $group->getId()]);
+        foreach ([$group, $general] as $index => $project) {
+            $parent = $this->em()->getReference(ProjectDirection::class, $project->getId());
+            $company = $this->em()->getReference(Company::class, $this->company->getId());
+            $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний '.$index))->setParent($parent));
+        }
+        $this->em()->flush();
+        $this->call('POST', '/terms', ['version' => 1, 'projectId' => $group->getId(), 'comment' => 'Изменение']);
+        $this->call('POST', '/terms', ['version' => 2, 'projectId' => $general->getId()]);
+        $response = $this->call('POST', '/terms', ['version' => 3, 'projectId' => $group->getId()], 422);
+        self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
+    }
+
     public function testTermsAndCalendar(): void
     {
         $this->open(9597);
@@ -1227,7 +1250,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $extra = $builder->withId(Uuid::uuid7()->toString())->withAmount('73.20')->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-16'));
         $companyId = (string) $this->company->getId();
         $profile = new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable());
-        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Услуги');
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Услуги');
         foreach ([$project, $account, $incoming, $outgoing, $extra, $late, $old, $category, $profile] as $entity) {
             $this->em()->persist($entity);
         }
@@ -1646,7 +1669,7 @@ final class DealCardApiTest extends WebTestCaseBase
     {
         $this->open(9734);
         $party = $this->counterparty($this->company, 9734);
-        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Новый проект');
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Новый проект');
         $this->em()->persist($project);
         $this->deal->setCounterparty($party);
         $this->em()->flush();

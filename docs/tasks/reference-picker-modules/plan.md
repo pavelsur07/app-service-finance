@@ -21,7 +21,7 @@ F — ReferenceField, C — ReferenceCell, P — ReferencePill. Для пуст�
 | Charges, ChargeTypeFormView | C типы активные, старый отключённый виден. Подпись по expenseMappings. C/F видимые LEAF_INPUT расхода из costSettings, без превращения умолчания в ручной выбор. |
 | DealDialogs, FinancialPanel, SaleFields, PaymentFields, Payments | C/F активные типы, статьи дохода или расхода по контексту, исходные cashCategories, card.items и общий расход, receipts, выплаты с доступным остатком. Сохранить FormData и блокировки. |
 | FinancialRegistry | P клиент по поиску. Отдельного фильтра типа сделки нет, канал и показатели — константы. |
-| Payroll Allocation | C видимые LEAF_INPUT только EXPENSE. Все проекты компании без ЦФО, иначе разрешённые для центра, без дубликатов внутри shares или bonuses. Центры активные с учётом обоих распределений. Группы остаются допустимыми. |
+| Payroll Allocation | C видимые LEAF_INPUT только EXPENSE. Все проекты компании без ЦФО, иначе разрешённые для центра, без дубликатов внутри shares или bonuses. Центры активные с учётом обоих распределений. Группы только для навигации, кроме CODE_GENERAL. |
 | PayrollView | F активные сотрудники вне текущей ведомости. |
 | BudgetSlicePills | P projectOptions(pairs,center) и centerOptions(pairs,project), null все. Группы со своей парой выбираются точно, остальные предки только навигация. |
 | PlanFactToolbar | P несколько projectOptions с вложенными и centerOptions, явная группа включает детей, пустое применение запрещено, все → [] по selectedQuery. |
@@ -30,7 +30,7 @@ F — ReferenceField, C — ReferenceCell, P — ReferencePill. Для пуст�
 
 ## Данные
 
-Только чтение через codex-psql-ro. Проект с детьми той же компании, текущие deal_terms и последняя ревизия каждой ведомости по компании и периоду. Одна строка считается один раз по ключам shares и bonuses. Сделок 0, строк 0. Условия выбора групп не сужаем.
+Только чтение через codex-psql-ro. Проект с детьми той же компании, текущие deal_terms и последняя ревизия каждой ведомости по компании и периоду. Одна строка считается один раз по ключам shares и bonuses. Сделок 0, строк 0. Исторический замер. Для Deals и Payroll действует дополнение ниже.
 
 ~~~sql
 WITH groups AS (SELECT DISTINCT company_id, parent_id AS id FROM project_directions WHERE parent_id IS NOT NULL), latest AS (SELECT DISTINCT ON (company_id, period) company_id, snapshot FROM payroll_revision ORDER BY company_id, period, version DESC) SELECT (SELECT count(*) FROM deal_terms t JOIN groups g ON g.company_id=t.company_id AND g.id=t.project_id) AS deals, (SELECT count(*) FROM latest l CROSS JOIN LATERAL jsonb_array_elements(l.snapshot::jsonb->'lines') x WHERE EXISTS (SELECT 1 FROM groups g WHERE g.company_id=l.company_id AND (jsonb_exists(x->'shares',g.id::text) OR jsonb_exists(x->'bonuses',g.id::text)))) AS payroll;
@@ -44,3 +44,8 @@ WITH groups AS (SELECT DISTINCT company_id, parent_id AS id FROM project_directi
 - Stage 3 HIGH-LOCAL. 3.1 иерархия разреза, 3.2 план-факт и правила. DoD точные пары, все и ничего, денежные основы. PHPUnit и Vitest budget, проверка точного id и неизменности расчётов.
 
 Нумерация по заданию владельца. Серверные изменения проверять отдельно до клиентских внутри каждого этапа. Для этапов lint, типы, PHPStan затронутых файлов, самопроверка и внешний обзор по §7.2. Handoff — полные гейты, независимые ревью, Chromium 1920/1280/1024/768/390 × 1080/768/600, ширины и сравнение id на одинаковых данных. Без слияния до решения владельца.
+
+## Дополнение к PR #3418
+До правки SSH vf-prod-codex не разрешается. Повторный замер недоступен. Baseline PayrollTest 14/14, Vitest allocationChoices, references и slice 15/15.
+- Stage 6 HIGH-LOCAL от 0591bae1f. 6.1 CompanyFacade и Deals, 6.2 Payroll. Приёмка PHPUnit и PHPStan. Проверить границы компании, CODE_GENERAL с детьми, прежний id в своём поле и отказ переноса на новый месяц.
+- Stage 7 MEDIUM. 7.1 выбор в Deals и Payroll, 7.2 ошибки строки и пустой новый сотрудник. Приёмка Vitest, tsc, lint, build. Проверить группы с парой, кнопку добавления, неизменность Budget. Затем полные проверки и ревью PR.
