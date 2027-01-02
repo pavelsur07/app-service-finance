@@ -26,11 +26,17 @@ it('operationsHref: фильтры списка операций — счёт и
 
 describe('gapNote', () => {
     it('расхождение с операциями предлагает пересчёт', () => {
-        expect(gapNote({ reason: 'mismatch', amount: '-70.5', opening_date: null }, 'RUB')).toEqual({ text: 'Не сходится с операциями на −70,50 ₽', recalculable: true });
+        expect(gapNote({ reason: 'mismatch', amount: '-70.5', opening_date: null }, 'RUB')).toEqual({
+            text: 'Не сходится с операциями на −70,50 ₽',
+            recalculable: true,
+        });
     });
 
     it('начальный остаток внутри периода — пояснение без пересчёта', () => {
-        expect(gapNote({ reason: 'initial_balance', amount: '500.00', opening_date: '2026-12-10' }, 'USD')).toEqual({ text: 'Начальный остаток 500,00 $ введён 10.12.2026', recalculable: false });
+        expect(gapNote({ reason: 'initial_balance', amount: '500.00', opening_date: '2026-12-10' }, 'USD')).toEqual({
+            text: 'Начальный остаток 500,00 $ введён 10.12.2026',
+            recalculable: false,
+        });
         expect(gapNote({ reason: 'before_opening', amount: '460.00', opening_date: '2026-12-10' }, 'RUB').recalculable).toBe(false);
     });
 });
@@ -51,4 +57,26 @@ describe('recalcPeriod', () => {
     it('закрытый период позже отчёта не даёт перевёрнутых границ', () => {
         expect(recalcPeriod(january, '2026-03-01', false)).toEqual(january);
     });
+});
+
+import { presets, series, selection } from './accountBalances';
+it('берёт границы года и квартала по дате сервера', () => {
+    const periods = presets('2027-01-02');
+    expect(periods.map((p) => p.label)).toEqual(['Этот месяц', 'Прошлый месяц', 'Квартал', 'С начала года']);
+    expect(periods[1]?.from).toBe('2026-12-01');
+    expect(periods[3]?.to).toBe('2027-01-02');
+    expect(selection('?currency=USD&show=1')).toEqual({ currency: 'USD', show: true });
+});
+it('строит линию для одного дня и отрицательных остатков', () => {
+    expect(series([], '0.00')).toBeNull();
+    expect(series([{ date: '2027-01-01', closing: '-10.00' }], '0.00')?.path).not.toContain('NaN');
+    const chart = series(
+        [
+            { date: '2027-01-01', closing: '2.00' },
+            { date: '2027-01-02', closing: '-2.00' },
+        ],
+        '1.00',
+    );
+    expect(chart?.min.closing).toBe('-2.00');
+    expect(chart?.safe).not.toBeNull();
 });

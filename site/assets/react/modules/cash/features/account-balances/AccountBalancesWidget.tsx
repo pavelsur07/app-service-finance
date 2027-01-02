@@ -3,7 +3,8 @@ import { recalcPeriod } from './accountBalances';
 import type { AccountBalancesPageProps, Period } from './accountBalances.types';
 import { AccountBalancesView } from './AccountBalancesView';
 import { RecalcDialog } from './RecalcDialog';
-import { recalculateBalances, useAccountBalances } from './useAccountBalances';
+import { recalculateBalances } from './accountBalances.api';
+import { useAccountBalances } from './useAccountBalances';
 
 /** Остров «Остатки и счета»: период в адресе, отчёт и пересчёт остатков — через /api/cash/account-balances. */
 export function AccountBalancesWidget({ csrfToken, canWrite, defaultPeriod }: AccountBalancesPageProps): JSX.Element {
@@ -29,7 +30,7 @@ export function AccountBalancesWidget({ csrfToken, canWrite, defaultPeriod }: Ac
             {dialog !== null && (
                 <RecalcDialog
                     initial={dialog}
-                    recalculate={(period) => recalculateBalances(period, csrfToken)}
+                    recalculate={(period, signal) => recalculateBalances(period, csrfToken, signal)}
                     onDone={() => {
                         setDialog(null);
                         setNotice('Остатки пересчитаны по операциям.');

@@ -18,3 +18,5 @@ export interface AccountBalancesPageProps {
     /** Период без параметров в адресе: с начала месяца по сегодня, даты сервера. */
     defaultPeriod: Period;
 }
+
+export type Daily = components['schemas']['AccountDailyBalancesResponse'];

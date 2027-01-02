@@ -46,7 +46,7 @@ export function AccountsView({ data, url, types, canWrite, onEdit, onStatus }: V
                             onClick={() => navigate({ ...state, page: 1, closed: value })}
                         >
                             {value ? 'Закрытые' : 'Действующие'}{' '}
-                            <span className="ms-1 badge">{data.accounts.filter((a) => a.closed === value).length}</span>
+                            <span className="ms-1 badge bg-secondary-lt">{data.accounts.filter((a) => a.closed === value).length}</span>
                         </button>
                     ))}
                 </div>

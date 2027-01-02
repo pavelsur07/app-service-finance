@@ -1,16 +1,19 @@
+import { API } from './accountBalances.api';
+import { selection, queryFor } from './accountBalances';
+import type { Selection } from './accountBalances';
 import { useMemo } from 'react';
-import { apiFetch } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { periodSearch, readPeriod } from './accountBalances';
 import type { AccountBalances, Period } from './accountBalances.types';
 
-const API = '/api/cash/account-balances';
-
 /** Состояние — сама строка запроса; период по умолчанию знает только страница. */
 const asIs = (search: string): string => search;
 
 export interface AccountBalancesState {
+    choice: Selection;
+    setChoice: (value: Selection) => void;
+    today: string;
     period: Period;
     setPeriod: (period: Period) => void;
     data: AccountBalances | null;
@@ -26,9 +29,16 @@ export function useAccountBalances(defaultPeriod: Period): AccountBalancesState 
     const query = periodSearch(period);
     const { data, loading, error, reload } = useResource<AccountBalances>(`${API}${query}`);
 
-    return { period, setPeriod: (next) => navigate(periodSearch(next)), data, loading, error, reload };
-}
-
-export function recalculateBalances(period: Period, csrfToken: string): Promise<void> {
-    return apiFetch<void>(`${API}/recalculate`, { method: 'POST', body: period, csrfToken });
+    const choice = selection(search);
+    return {
+        today: defaultPeriod.to,
+        choice,
+        setChoice: (value) => navigate(queryFor(period, value)),
+        period,
+        setPeriod: (next) => navigate(queryFor(next, choice)),
+        data,
+        loading,
+        error,
+        reload,
+    };
 }
