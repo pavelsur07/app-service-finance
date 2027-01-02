@@ -2750,6 +2750,7 @@ companyId только из сессии, ответ `[{id, name, displayName, i
 `name` — сырое, `displayName` — отображаемое или `null` (с 14.10.2026, этап 5
 `docs/plan/counterparty-display-name.md`; показывать `displayName ?? name`).
 `legalFormHint` в ответе намеренно отсутствует.
+Режим `?ids=id1,id2` того же маршрута возвращает объект id → подпись для первых пяти ключей. Только активные контрагенты текущей компании, тот же контроль доступа.
 
 `name_core` в БД пока nullable: `SET NOT NULL` — contract-миграцией после
 backfill на PROD (`docs/tasks/counterparty-name-normalization/plan.md`).

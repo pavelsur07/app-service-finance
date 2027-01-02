@@ -86,12 +86,29 @@ export function ReferencePanel({
             ),
     );
     const [recent] = useState(() => (dictionary ? recentIds(dictionary) : []));
+    const loadRecent = search?.loadRecent;
+    const [resolved, setResolved] = useState<PickerItem[]>([]);
+    useEffect(() => {
+        if (!loadRecent || !recent.length || onApply) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        loadRecent(recent, signal).then(
+            (items) => {
+                if (!signal.aborted) setResolved(items);
+            },
+            () => {
+                // Недавние необязательны, обычный поиск остаётся доступен.
+            },
+        );
+        return () => controller.abort();
+    }, [loadRecent, recent, onApply]);
     const isTree = (tree || data.groups.size > 0) && !q;
     const searchable = !!load || tree || data.groups.size > 0 || items.length >= 8;
     const rows = useMemo(() => {
         const result = rowsFor(data, expanded, load ? '' : q);
-        const prefix: typeof result = (!q && items.length >= 8 && !onApply ? recent : []).flatMap((id) => {
-            const item = data.map.get(id);
+        const recentItems = loadRecent ? indexItems(resolved) : data;
+        const prefix: typeof result = (!q && (loadRecent || items.length >= 8) && !onApply ? recent : []).flatMap((id) => {
+            const item = recentItems.map.get(id);
             return item?.selectable
                 ? [
                       {
@@ -117,7 +134,7 @@ export function ReferencePanel({
                 last: false,
             });
         return [...prefix, ...result];
-    }, [data, expanded, q, load, recent, items.length, allLabel, onApply]);
+    }, [data, expanded, q, load, recent, loadRecent, resolved, items.length, allLabel, onApply]);
     const checked = new Set(draft.flatMap((id) => leaves(data, id)));
     const selected = rows.findIndex((r) => r.item.id === selectedId || initial.has(r.item.id));
     const active = Math.min(cursor ?? (q ? 0 : Math.max(0, selected)), rows.length - 1);
