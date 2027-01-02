@@ -342,6 +342,10 @@ final class PackagesTest extends WebTestCaseBase
         self::assertCount(1, $queued);
         $client->request('GET', '/api/onec/v1/imports/'.$id, server: $auth);
         self::assertSame('queued', $this->decode($client)['status']);
+        $failed = new \Symfony\Component\Messenger\Event\WorkerMessageFailedEvent($queued[0], 'async_pipeline', new \RuntimeException('storage'));
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportFailureSubscriber::class)->onFailure($failed);
+        $client->request('GET', '/api/onec/v1/imports/'.$id.'/errors', server: $auth);
+        self::assertSame('processing_failed', $this->decode($client)['items'][0]['code']);
         $again = $queued[0]->getMessage();
         self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $again);
         $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);

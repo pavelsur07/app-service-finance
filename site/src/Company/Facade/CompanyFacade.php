@@ -132,7 +132,7 @@ final class CompanyFacade
         return $this->repository->getFinanceLockBefore($companyId);
     }
 
-    /** Дата закрытия не изменится до commit вызывающего; другие писатели не блокируются. */
+    /** Любое изменение строки компании ждёт commit вызывающего; параллельные загрузки друг другу не мешают. */
     public function lockFinancePeriodUntilCommit(string $companyId): void
     {
         $this->repository->lockFinancePeriodUntilCommit($companyId);

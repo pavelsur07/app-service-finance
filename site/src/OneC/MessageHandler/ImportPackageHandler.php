@@ -34,7 +34,7 @@ final readonly class ImportPackageHandler
         $db = $this->em->getConnection();
         $ids = [$message->connectionId, $message->packageId, $message->companyId];
         $parts = $db->fetchAllAssociative(<<<'SQL'
-            SELECT p.part, p.parts_total, p.storage_path, p.sha256, p.document_count
+            SELECT p.part, p.kind, p.parts_total, p.storage_path, p.sha256, p.document_count
             FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
             WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ?
             ORDER BY p.part
@@ -55,8 +55,10 @@ final readonly class ImportPackageHandler
         }
         $file->rewind();
         $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message, $parts): void {
-            // Компания — первая: закрытие периода ждёт commit пакета.
-            $this->cash->lockFinancePeriodUntilCommit($message->companyId);
+            if ('bank_statements' === $parts[0]['kind']) {
+                // Компания — первая блокировка: закрытие периода ждёт commit выписки.
+                $this->cash->lockFinancePeriodUntilCommit($message->companyId);
+            }
             if ($this->rejectUnavailable($message)) {
                 return;
             }
