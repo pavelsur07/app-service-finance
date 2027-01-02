@@ -56,7 +56,7 @@ WITH groups AS (SELECT DISTINCT company_id, parent_id AS id FROM project_directi
 
 ## Stage 4 — отдельный PR от d3c92e38c
 
-Подготовка сервера вынесена в Stage 10, поскольку номера 6–9 заняты. Изменения интерфейса остаются в Stage 4. Образцы выбора в Balance, Payroll, Budget. Baseline до правок — DocumentsApiTest и StatementLinkFacadeTest 12/12, Vitest modules/onec modules/company modules/marketplace reference-picker 254/254. Доступ к vf-prod-codex проверен, SSH не разрешил алиас, данных не меняли.
+Подготовка сервера вынесена в Stage 10, поскольку номера 6–9 заняты. Изменения интерфейса остаются в Stage 4. Образцы выбора в Balance, Payroll, Budget. Baseline до правок — DocumentsApiTest и StatementLinkFacadeTest 12/12, Vitest modules/onec modules/company modules/marketplace reference-picker 254/254. До правок SSH не разрешил vf-prod-codex. После восстановления доступа оба запроса выполнены 02.01.2027, все шесть показателей равны 0. Данных не меняли.
 
 - Stage 10 HIGH-LOCAL от d3c92e38c. 10.1 Выдать активные счета своей компании для карточки с банковскими счетами всех валют. Сохранить фильтр BankSync и запрет привязки другой валюты. Приёмка PHPUnit, PHPStan, стиль, OpenAPI.
 - Stage 4 HIGH-LOCAL. 4.1 Привязка счёта в ячейке, просмотр организаций и фильтр подключений. 4.2 Исполнитель и передача в партнёрах. 4.3 SKU, категории, метки и товар. 4.4 Уборка устаревших окон и проверка описи. Приёмка Vitest, Chromium, tsc, lint, build. Проверить совпадение id, сохранение без изменений, 400 px, края экрана, телефон, поиск и лимиты. Финал — полные гейты и ревью.
