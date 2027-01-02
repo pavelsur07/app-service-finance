@@ -17,6 +17,7 @@ readonly class FinancialResponsibilityCenterFacade
     public function __construct(
         private FinancialResponsibilityCenterRepository $centerRepository,
         private FinancialResponsibilityCenterProjectRepository $projectRepository,
+        private CompanyFacade $companies,
     ) {
     }
 
@@ -85,13 +86,16 @@ readonly class FinancialResponsibilityCenterFacade
     /**
      * @return list<FinancialResponsibilityCenterProjectDTO>
      */
-    public function getActivePairs(string $companyId): array
+    public function getActivePairs(string $companyId, bool $forAllocation = false): array
     {
+        $availability = $forAllocation ? $this->companies->allocationProjectFlags($companyId) : [];
+
         return \array_map(
             static fn (FinancialResponsibilityCenterProject $pair): FinancialResponsibilityCenterProjectDTO => new FinancialResponsibilityCenterProjectDTO(
                 projectDirectionId: (string) $pair->getProjectDirection()->getId(),
                 responsibilityCenterId: $pair->getResponsibilityCenter()->getId(),
                 responsibilityCenterName: $pair->getResponsibilityCenter()->getName(),
+                selectable: !$forAllocation || ($availability[(string) $pair->getProjectDirection()->getId()] ?? false),
                 system: ProjectDirection::CODE_GENERAL === $pair->getProjectDirection()->getSystemCode()
                     && $pair->getResponsibilityCenter()->isSystem(),
             ),

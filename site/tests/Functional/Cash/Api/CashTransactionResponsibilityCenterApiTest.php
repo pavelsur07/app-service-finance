@@ -17,6 +17,53 @@ use Ramsey\Uuid\Uuid;
 
 final class CashTransactionResponsibilityCenterApiTest extends WebTestCaseBase
 {
+    public function testAllocationGeneralRemainsAvailableInBothCashForms(): void
+    {
+        $client = static::createClient();
+        [$user, $company, , $project] = $this->seedCompanyGraph();
+        $general = $this->em()->find(ProjectDirection::class, '44444444-4444-4444-4444-000000007621');
+        self::assertInstanceOf(ProjectDirection::class, $general);
+        $project->setParent($general);
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        foreach (['transactions', 'auto-rules'] as $path) {
+            $client->request('GET', '/api/cash/'.$path.'/form');
+            self::assertResponseIsSuccessful();
+            $response = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+            self::assertFalse(array_column(($response['options'] ?? $response)['projects'], 'disabled', 'id')[$general->getId()]);
+        }
+    }
+
+    public function testAllocationGroupCannotBeCreated(): void
+    {
+        $client = static::createClient();
+        [$user, $company, $account, $project, $center] = $this->seedCompanyGraph();
+        $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $client->jsonRequest('POST', '/api/cash/transactions', [
+            'idempotency_key' => Uuid::uuid7()->toString(),
+        ] + $this->values((string) $account->getId(), '1000', (string) $project->getId(), $center->getId()), ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('конкретный проект', json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['message']);
+    }
+
+    public function testAllocationGroupCannotReplaceProject(): void
+    {
+        $client = static::createClient();
+        [$user, $company, $account, $project, $center] = $this->seedCompanyGraph();
+        $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+        $tx = new CashTransaction(Uuid::uuid7()->toString(), $company, $account, CashDirection::OUTFLOW, '1000', 'RUB', new \DateTimeImmutable('2026-07-18'));
+        $this->em()->persist($tx);
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $client->jsonRequest('PUT', '/api/cash/transactions/'.$tx->getId(), $this->values((string) $account->getId(), '1001', (string) $project->getId(), $center->getId()), ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function testManualCreateAcceptsAllowedProjectAndResponsibilityCenterPair(): void
     {
         $client = static::createClient();
@@ -41,6 +88,7 @@ final class CashTransactionResponsibilityCenterApiTest extends WebTestCaseBase
         $client = static::createClient();
 
         [$user, $company, $account, $project, $center] = $this->seedCompanyGraph();
+        $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
         $center->archive();
         $tx = new CashTransaction(
             '66666666-6666-6666-8666-000000007621',

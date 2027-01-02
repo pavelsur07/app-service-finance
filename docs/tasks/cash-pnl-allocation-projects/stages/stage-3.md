@@ -1,0 +1,1 @@
+Stage 3 от 855ab3a1c. TypeScript, ESLint, 1023 Vitest, сборка, сверка OpenAPI и Chromium (reference-modules, project-groups, deals, budget) прошли. Независимое внутреннее ревью 0 BLOCKER, 0 IMPORTANT. Исправлены 2 MINOR, проверены повторно 13 тестов обработчика и Chromium.

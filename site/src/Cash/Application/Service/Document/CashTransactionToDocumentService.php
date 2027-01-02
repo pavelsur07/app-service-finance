@@ -98,6 +98,9 @@ class CashTransactionToDocumentService
         }
 
         $projectDirection = null === $source ? ($this->resolveProjectDirection($transaction) ?? throw new \DomainException('Не найден системный проект "Основной".')) : ($line?->getProjectDirection() ?? $source->getProjectDirection());
+        if (null !== $projectDirection) {
+            $this->companyFacade->assertAllocationProjects((string) $transaction->getCompany()->getId(), [(string) $projectDirection->getId()]);
+        }
         $center = null === $source ? $transaction->getResponsibilityCenterId() : ($line?->getResponsibilityCenterId() ?? $source->getResponsibilityCenterId());
         $document = new Document(Uuid::uuid4()->toString(), $transaction->getCompany());
         $document

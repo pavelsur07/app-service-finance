@@ -67,7 +67,7 @@ final class FinancialResponsibilityCenterRepositoryTest extends IntegrationTestC
         $centerRepository = self::getContainer()->get(FinancialResponsibilityCenterRepository::class);
         /** @var FinancialResponsibilityCenterProjectRepository $pairRepository */
         $pairRepository = self::getContainer()->get(FinancialResponsibilityCenterProjectRepository::class);
-        $facade = new FinancialResponsibilityCenterFacade($centerRepository, $pairRepository);
+        $facade = self::getContainer()->get(FinancialResponsibilityCenterFacade::class);
 
         self::assertSame([$centerA], $centerRepository->findActiveByCompanyId((string) $companyA->getId()));
         self::assertSame($centerA, $centerRepository->findOneByIdAndCompanyId($centerA->getId(), (string) $companyA->getId()));

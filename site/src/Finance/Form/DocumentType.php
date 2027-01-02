@@ -72,7 +72,6 @@ class DocumentType extends AbstractType
                 'choice_label' => static function (ProjectDirection $item) {
                     return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
                 },
-                'choice_attr' => static fn (ProjectDirection $item) => !$item->getChildren()->isEmpty() ? ['disabled' => 'disabled'] : [],
                 'placeholder' => '—',
                 'required' => false,
                 'label' => 'Проект',

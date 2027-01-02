@@ -7,6 +7,7 @@ namespace App\Company\Controller\ProjectDirection;
 use App\Company\Api\Request\CreateProjectRequest;
 use App\Company\Application\ProjectDirection\SaveProjectDirectionAction;
 use App\Company\Entity\ProjectDirection;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -22,6 +23,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final readonly class CreateProjectController
 {
     public function __construct(
+        private CompanyFacade $companies,
         private ActiveCompanyService $activeCompany,
         private ProjectDirectionRepository $projects,
         private SaveProjectDirectionAction $save,
@@ -31,9 +33,10 @@ final readonly class CreateProjectController
     #[OA\Post(summary: 'Создать проект', tags: ['Company'])]
     #[OA\Parameter(name: 'X-CSRF-Token', in: 'header', required: true, schema: new OA\Schema(type: 'string'))]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CreateProjectRequest::class)))]
-    #[OA\Response(response: 201, description: 'Создан или повторён', content: new OA\JsonContent(required: ['id', 'name'], properties: [
+    #[OA\Response(response: 201, description: 'Создан или повторён', content: new OA\JsonContent(required: ['id', 'name', 'parentSelectable'], properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'name', type: 'string'),
+        new OA\Property(property: 'parentSelectable', type: 'boolean', nullable: true),
     ]))]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный CSRF')]
     #[OA\Response(response: 409, description: 'Ключ повтора занят')]
@@ -54,6 +57,11 @@ final readonly class CreateProjectController
             throw new \DomainException($error['message']);
         }
 
-        return new JsonResponse(['id' => $draft->getId(), 'name' => $draft->getName()], 201);
+        return new JsonResponse([
+            'id' => $draft->getId(),
+            'name' => $draft->getName(),
+            'parentSelectable' => null === $request->parentId ? null
+                : ($this->companies->allocationProjectFlags((string) $company->getId())[strtolower($request->parentId)] ?? false),
+        ], 201);
     }
 }

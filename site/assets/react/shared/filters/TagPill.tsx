@@ -27,7 +27,7 @@ function TagPanel({ matchAll, apply, ...panel }: PanelProps & { matchAll: boolea
     const [all, setAll] = useState(matchAll);
     return (
         <ReferencePanel {...panel} onApply={(ids) => { panel.close?.(); apply(ids, all); }}>
-            <div className="border-top p-2" role="radiogroup" aria-label="Совпадение тегов">
+            <div className="vf-tag-match border-top p-2" role="radiogroup" aria-label="Совпадение тегов">
                 <label className="form-check mb-0">
                     <input className="form-check-input" type="radio" name="tags_mode" checked={!all} onChange={() => setAll(false)} />
                     <span className="form-check-label">Любой из выбранных</span>

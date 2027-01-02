@@ -72,7 +72,7 @@ interface Directory extends Base {
     allowCreate?: boolean;
 }
 const listeners = new Set<() => void>();
-const additions = new Map<string, ReferenceItem[]>();
+const additions = new Map<string, (ReferenceItem & { parentSelectable: boolean | null })[]>();
 const subscribe = (fn: () => void): (() => void) => {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -103,7 +103,7 @@ export function DirectoryReference({
     for (const entry of extra ?? []) {
         if (entry.parentId) {
             const parent = items.findIndex((i) => i.id === entry.parentId);
-            if (parent >= 0) items[parent] = { ...items[parent], disabled: true };
+            if (parent >= 0) items[parent] = { ...items[parent], disabled: !entry.parentSelectable };
         }
         if (!items.some((i) => i.id === entry.id)) items.push(entry);
     }
@@ -124,8 +124,8 @@ export function DirectoryReference({
                               project={!!projects}
                               items={items}
                               back={back}
-                              pick={(item, parentId) => {
-                                  additions.set(key, [...(extra ?? []), { ...item, parentId }]);
+                              pick={(item, parentId, parentSelectable) => {
+                                  additions.set(key, [...(extra ?? []), { ...item, parentId, parentSelectable }]);
                                   listeners.forEach((fn) => fn());
                                   pick(item);
                               }}

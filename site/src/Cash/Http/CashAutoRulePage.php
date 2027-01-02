@@ -341,7 +341,8 @@ final readonly class CashAutoRulePage
                 $rule->getResponsibilityCenterId(),
             );
         } catch (\DomainException $exception) {
-            $form->get('responsibilityCenterId')->addError(new FormError($exception->getMessage()));
+            $field = CompanyFacade::ALLOCATION_PROJECT_ERROR === $exception->getMessage() ? 'projectDirection' : 'responsibilityCenterId';
+            $form->get($field)->addError(new FormError($exception->getMessage()));
         }
     }
 }

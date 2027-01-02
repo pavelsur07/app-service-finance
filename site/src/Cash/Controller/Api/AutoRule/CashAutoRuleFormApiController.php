@@ -40,6 +40,7 @@ final class CashAutoRuleFormApiController extends AbstractController
         private readonly CashAutoRulePage $page,
         private readonly AuditContextProvider $audit,
         private readonly CounterpartyFacade $counterparties,
+        private readonly \App\Company\Facade\CompanyFacade $companies,
     ) {
     }
 
@@ -94,6 +95,7 @@ final class CashAutoRuleFormApiController extends AbstractController
             $form->createView(),
             $categories,
             array_values($form->get('projectDirection')->getConfig()->getOption('choices')),
+            $this->companies->allocationProjectFlags($companyId),
             $this->counterparties->getLabelsByIds($companyId, array_values(array_unique(array_filter($counterpartyIds)))),
             $source,
             $batch,

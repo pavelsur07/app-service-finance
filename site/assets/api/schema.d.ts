@@ -12202,6 +12202,7 @@ export interface operations {
                         /** Format: uuid */
                         id: string;
                         name: string;
+                        parentSelectable: boolean | null;
                     };
                 };
             };

@@ -34,6 +34,33 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 final class CashAutoRuleRunTest extends PostgresResetTestCase
 {
+    public function testAllocationAutoRuleRunSkipsOnlyGroupPair(): void
+    {
+        $owner = UserBuilder::aUser()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withAmount('1990.00');
+        $from = new \DateTimeImmutable('2026-01-01');
+        $to = new \DateTimeImmutable('2026-01-31');
+        $shown = $builder->withId(Uuid::uuid7()->toString())->withOccurredAt($from)->withDirection(CashDirection::OUTFLOW)->build()->setDescription('HOSTKEY');
+        $companyId = (string) $company->getId();
+        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $company, 'Группа');
+        $center = new \App\Company\Entity\FinancialResponsibilityCenter($companyId, 'SALE', 'Продажи');
+        $rule->setProjectDirection($project)->setResponsibilityCenterId($center->getId());
+        $child = (new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project);
+        foreach ([$owner, $company, $account, $category, $project, $center, $rule, $shown, $child, new \App\Company\Entity\FinancialResponsibilityCenterProject($companyId, $project, $center)] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $run = self::getContainer()->get(PreviewCashAutoRuleRunAction::class)($company, (string) $owner->getId(), new CashAutoRuleRunFilter($from, $to, CashTransactionAutoRuleApplyMode::SAFE));
+        $store = self::getContainer()->get(CashAutoRuleRunStore::class);
+        self::assertSame(1, $store->reasons($companyId, $run)['unavailable'] ?? 0);
+        self::assertSame(['OUTFLOW' => '1990.00'], array_column($store->totals($companyId, $run), 'amount', 'direction'));
+    }
+
     public function testConfirmedRunUsesOnlyShownTransactionsAndSkipsChangedPlans(): void
     {
         $owner = UserBuilder::aUser()->build();

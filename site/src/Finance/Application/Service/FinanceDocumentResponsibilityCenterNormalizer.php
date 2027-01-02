@@ -6,6 +6,7 @@ namespace App\Finance\Application\Service;
 
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Finance\Entity\Document;
@@ -15,6 +16,7 @@ final readonly class FinanceDocumentResponsibilityCenterNormalizer
 {
     public function __construct(
         private FinanceResponsibilityCenterPairValidator $pairValidator,
+        private CompanyFacade $companies,
         private FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private ProjectDirectionRepository $projectDirectionRepository,
     ) {
@@ -68,6 +70,7 @@ final readonly class FinanceDocumentResponsibilityCenterNormalizer
             $this->inheritFromDocument($operation, $document);
         }
 
+        $this->assertProjects($document, $company, null, []);
         $this->validateExplicitPair(
             $company,
             $document->getProjectDirection(),
@@ -115,6 +118,27 @@ final readonly class FinanceDocumentResponsibilityCenterNormalizer
                 $operationSnapshot,
             );
         }
+        $this->assertProjects($document, $company, $documentSnapshot, $operationSnapshots);
+    }
+
+    /**
+     * @param array{projectDirectionId: ?string, responsibilityCenterId: ?string}|null $header
+     * @param array<string, array{projectDirectionId: ?string, responsibilityCenterId: ?string}> $rows
+     */
+    private function assertProjects(Document $document, Company $company, ?array $header, array $rows): void
+    {
+        $ids = [];
+        $project = $document->getProjectDirection()?->getId();
+        if (null !== $project && $project !== ($header['projectDirectionId'] ?? null)) {
+            $ids[] = $project;
+        }
+        foreach ($document->getOperations() as $row) {
+            $project = $row->getProjectDirection()?->getId();
+            if (null !== $project && $project !== ($rows[(string) $row->getId()]['projectDirectionId'] ?? null)) {
+                $ids[] = $project;
+            }
+        }
+        $this->companies->assertAllocationProjects((string) $company->getId(), $ids);
     }
 
     /**

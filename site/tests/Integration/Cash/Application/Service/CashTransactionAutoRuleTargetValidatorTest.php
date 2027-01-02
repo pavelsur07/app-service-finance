@@ -9,8 +9,6 @@ use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Company\Repository\FinancialResponsibilityCenterProjectRepository;
-use App\Company\Repository\FinancialResponsibilityCenterRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
@@ -23,10 +21,7 @@ final class CashTransactionAutoRuleTargetValidatorTest extends IntegrationTestCa
     {
         parent::setUp();
 
-        $this->validator = new CashTransactionAutoRuleTargetValidator(new FinancialResponsibilityCenterFacade(
-            self::getContainer()->get(FinancialResponsibilityCenterRepository::class),
-            self::getContainer()->get(FinancialResponsibilityCenterProjectRepository::class),
-        ));
+        $this->validator = new CashTransactionAutoRuleTargetValidator(self::getContainer()->get(FinancialResponsibilityCenterFacade::class));
     }
 
     public function testAcceptsAllowedCompleteAndActiveCenterOnlyTargets(): void

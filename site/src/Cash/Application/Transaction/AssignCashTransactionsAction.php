@@ -27,6 +27,7 @@ final readonly class AssignCashTransactionsAction
 {
     public function __construct(
         private EntityManagerInterface $em,
+        private \App\Company\Facade\FinancialResponsibilityCenterFacade $centers,
         private CashTransactionRepository $repository,
         private CashTransactionService $transactions,
         private CashSettlementSourceLifecycle $lifecycle,
@@ -64,6 +65,7 @@ final readonly class AssignCashTransactionsAction
                 $this->lifecycle->lockWithComposition($tx);
                 $locked[$id] = $tx;
             }
+            $pairs = 'project' === $field ? $this->centers->getActivePairs($companyId, forAllocation: true) : null;
             $previous = [];
             $from = [];
             foreach ($locked as $id => $tx) {
@@ -86,7 +88,7 @@ final readonly class AssignCashTransactionsAction
                     if ($old === $value) {
                         continue;
                     }
-                    $this->guard->suppress(fn () => $this->apply($tx, $field, $value, $old));
+                    $this->guard->suppress(fn () => $this->apply($tx, $field, $value, $old, $pairs));
                     $previous[] = ['id' => $id, 'value' => $old];
                     $account = (string) $tx->getMoneyAccount()->getId();
                     $from[$account] = min($from[$account] ?? $tx->getOccurredAt(), $tx->getOccurredAt());
@@ -142,8 +144,9 @@ final readonly class AssignCashTransactionsAction
     /**
      * @param Value $value
      * @param Value $old
+     * @param list<\App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO>|null $pairs
      */
-    private function apply(CashTransaction $tx, string $field, string|array|null $value, string|array|null $old): void
+    private function apply(CashTransaction $tx, string $field, string|array|null $value, string|array|null $old, ?array $pairs): void
     {
         $companyId = (string) $tx->getCompany()->getId();
         if ('category' === $field) {
@@ -163,9 +166,6 @@ final readonly class AssignCashTransactionsAction
             $diff = ['counterparty' => [$old, $value]];
         } else {
             \assert(!is_string($value));
-            if (null !== $value && !$this->transactions->resolveProjectDirection($value['project_id'], $companyId)->getChildren()->isEmpty()) {
-                throw new \DomainException('Выберите конечный проект.');
-            }
             \assert(!is_string($old));
             $diff = [
                 'projectDirection' => [$old['project_id'] ?? null, $value['project_id'] ?? null],
@@ -175,6 +175,6 @@ final readonly class AssignCashTransactionsAction
             $dto->responsibilityCenterId = $value['center_id'] ?? null;
         }
         $this->em->persist(new AuditLog($companyId, CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE, $diff, $this->audit->getActorUserId()));
-        ($this->update)($tx, $dto, batch: true, clearPair: 'project' === $field && null === $value);
+        ($this->update)($tx, $dto, batch: true, clearPair: 'project' === $field && null === $value, pairs: $pairs);
     }
 }

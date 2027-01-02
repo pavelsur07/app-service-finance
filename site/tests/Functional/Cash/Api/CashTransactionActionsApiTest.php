@@ -239,6 +239,27 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame(100, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM audit_log WHERE company_id=? AND action='RESTORE'", [$company->getId()]));
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    public function testAllocationGroupBulkAssignment(bool $system): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9275);
+        $project = new \App\Company\Entity\ProjectDirection('19275000-0000-4000-8000-000000000001', $company, 'Общий', $system ? \App\Company\Entity\ProjectDirection::CODE_GENERAL : null);
+        $child = (new \App\Company\Entity\ProjectDirection('19275000-0000-4000-8000-000000000002', $company, 'Дочерний'))->setParent($project);
+        $center = new \App\Company\Entity\FinancialResponsibilityCenter((string) $company->getId(), 'CENTER', 'Склад');
+        foreach ([$project, $center, $child, new \App\Company\Entity\FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center)] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $tx = $this->tx($company, $account, 1);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $pair = ['project_id' => $project->getId(), 'center_id' => $center->getId()];
+        $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'project', 'items' => [['id' => $tx->getId(), 'expected' => null, 'value' => $pair]]]);
+        self::assertResponseStatusCodeSame($system ? 200 : 422);
+        self::assertSame($system ? $project->getId() : null, $this->reload($tx)->getProjectDirection()?->getId());
+    }
+
     public function testAssignPairAndCounterpartyAreReversible(): void
     {
         $client = static::createClient();

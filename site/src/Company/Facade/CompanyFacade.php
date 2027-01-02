@@ -28,6 +28,8 @@ use Ramsey\Uuid\Uuid;
  */
 final class CompanyFacade
 {
+    public const ALLOCATION_PROJECT_ERROR = 'Выберите конкретный проект. Для общих сумм есть проект „Общий“';
+
     // Must match companies_public_id_seq in Version20260913090000.
     private const MIN_PUBLIC_ID = 100_000;
 
@@ -344,6 +346,26 @@ final class CompanyFacade
             'level' => $project->getLevel(),
             'selectable' => ProjectDirection::CODE_GENERAL === $project->getSystemCode() || !isset($parents[$project->getId()]),
         ], $projects);
+    }
+
+    /** @return array<string, bool> */
+    public function allocationProjectFlags(string $companyId): array
+    {
+        return array_column($this->allocationProjects($companyId), 'selectable', 'id');
+    }
+
+    /** @param list<string> $projectIds */
+    public function assertAllocationProjects(string $companyId, array $projectIds): void
+    {
+        if ([] === $projectIds) {
+            return;
+        }
+        $selectable = $this->allocationProjectFlags($companyId);
+        foreach ($projectIds as $id) {
+            if (!($selectable[$id] ?? false)) {
+                throw new \DomainException(self::ALLOCATION_PROJECT_ERROR);
+            }
+        }
     }
 
     /**

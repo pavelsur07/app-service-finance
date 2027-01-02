@@ -89,7 +89,7 @@ class CashTransactionAutoRuleService
 
         $plan = $this->createApplicationPlan($resolvedMatch, $transaction, mode: $mode, provenance: $provenance);
         if (!$plan->hasChanges()) {
-            return null === $plan->categoryIssue ? null : $plan;
+            return null === $plan->categoryIssue && \App\Cash\Enum\Transaction\CashTransactionAutoRulePairIssue::PROJECT_GROUP !== $plan->pairIssue ? null : $plan;
         }
 
         $this->applyPlan($plan, $transaction);

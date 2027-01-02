@@ -150,7 +150,9 @@ final class CashAutoRuleCheckApiTest extends WebTestCaseBase
         self::assertEmpty($this->em()->getUnitOfWork()->getIdentityMap()[CashTransaction::class] ?? []);
     }
 
-    public function testPlanShowsAtomicProjectAndResponsibilityCenterWithoutMutation(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testAllocationAutoRulePreview(bool $group): void
     {
         $client = static::createClient();
 
@@ -194,11 +196,21 @@ final class CashAutoRuleCheckApiTest extends WebTestCaseBase
         foreach ([$user, $company, $account, $category, $project, $center, $pair, $rule, $transaction] as $entity) {
             $this->em()->persist($entity);
         }
+        if ($group) {
+            $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+        }
         $this->em()->flush();
 
         $this->login($client, $user, $company);
         $today = (new \DateTimeImmutable('today'))->format('Y-m-d');
         $body = $this->getJson($client, sprintf('/api/cash/auto-rules/%s/check?dateFrom=%s&dateTo=%s&limit=10', $rule->getId(), $today, $today));
+
+        if ($group) {
+            self::assertSame('PROJECT_GROUP', $body['rows'][0]['plan']['pair_issue']['code'] ?? null);
+            self::assertSame([], $body['rows'][0]['plan']['changes']);
+
+            return;
+        }
 
         self::assertSame([
             ['projectDirection', 'Проект', 'Не задано', 'Продажа компьютеров'],

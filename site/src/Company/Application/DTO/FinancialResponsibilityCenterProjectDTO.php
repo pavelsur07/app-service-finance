@@ -11,6 +11,7 @@ final readonly class FinancialResponsibilityCenterProjectDTO
         public string $responsibilityCenterId,
         public ?string $responsibilityCenterName = null,
         public bool $system = false,
+        public bool $selectable = true,
     ) {
     }
 }

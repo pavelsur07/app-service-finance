@@ -12,8 +12,6 @@ use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Company\Repository\FinancialResponsibilityCenterProjectRepository;
-use App\Company\Repository\FinancialResponsibilityCenterRepository;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -27,10 +25,7 @@ final class CashTransactionResponsibilityCenterResolverTest extends IntegrationT
     {
         parent::setUp();
 
-        $this->resolver = new CashTransactionResponsibilityCenterResolver(new FinancialResponsibilityCenterFacade(
-            self::getContainer()->get(FinancialResponsibilityCenterRepository::class),
-            self::getContainer()->get(FinancialResponsibilityCenterProjectRepository::class),
-        ));
+        $this->resolver = new CashTransactionResponsibilityCenterResolver(self::getContainer()->get(FinancialResponsibilityCenterFacade::class));
     }
 
     public function testResolvesSystemAndExplicitCompanyPairs(): void

@@ -405,13 +405,17 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
         self::assertEqualsCanonicalizing([$firstRule->getId(), $secondRule->getId()], $rows);
     }
 
-    public function testAppliesCompletePairOnceWithAuditProvenance(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['worker'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['manual'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['general'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['leaf'])]
+    public function testAllocationAutoRulePair(string $case): void
     {
         $user = UserBuilder::aUser()->withIndex(1)->build();
         $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
         $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
         $category = (new CashflowCategory(Uuid::uuid4()->toString(), $company))->setName('Аренда');
-        $project = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Краснодар — продажи');
+        $project = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Краснодар — продажи', 'general' === $case ? ProjectDirection::CODE_GENERAL : null);
         $center = new FinancialResponsibilityCenter(
             (string) $company->getId(),
             'CFO_KRASNODAR',
@@ -434,6 +438,25 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
         }
         $this->em->flush();
 
+        if ('leaf' !== $case) {
+            $this->em->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project));
+            $this->em->flush();
+        }
+        if ('manual' === $case) {
+            $result = self::getContainer()->get(ApplyAutoRuleToTransactionAction::class)((string) $company->getId(), (string) $transaction->getId(), (string) $rule->getId());
+            self::assertNotNull($result);
+            self::assertFalse($result['changed'] ?? null);
+            self::assertIsString($result['message'] ?? null);
+            self::assertStringContainsString('групп', $result['message']);
+
+            return;
+        }
+
+        $issues = [];
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->method('info')->willReturnCallback(static function (string $message, array $context) use (&$issues): void {
+            $issues[] = $context['pairIssue'] ?? null;
+        });
         $handler = new ApplyAutoRulesForTransactionHandler(
             $this->em,
             self::getContainer()->get(CashTransactionRepository::class),
@@ -442,7 +465,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashflowSystemCategoryService::class),
             self::getContainer()->get(AutoRuleDispatchGuard::class),
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
-            new NullLogger(),
+            $logger,
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
@@ -463,6 +486,13 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
 
         $reloaded = $this->em->find(CashTransaction::class, $transaction->getId());
         self::assertInstanceOf(CashTransaction::class, $reloaded);
+        if ('worker' === $case) {
+            self::assertContains('PROJECT_GROUP', $issues);
+            self::assertNull($reloaded->getProjectDirection());
+            self::assertNull($reloaded->getResponsibilityCenterId());
+
+            return;
+        }
         self::assertSame($project->getId(), $reloaded->getProjectDirection()?->getId());
         self::assertSame($center->getId(), $reloaded->getResponsibilityCenterId());
 

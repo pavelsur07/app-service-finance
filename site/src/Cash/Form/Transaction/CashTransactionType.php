@@ -77,7 +77,6 @@ class CashTransactionType extends AbstractType
                 'required' => false,
                 'choices' => $this->companyFacade->listProjectDirectionEntities((string) $company->getId(), treeOrder: true),
                 'choice_label' => static fn (ProjectDirection $projectDirection) => str_repeat("\u{a0}", $projectDirection->getLevel() - 1).$projectDirection->getName(),
-                'choice_attr' => static fn (ProjectDirection $projectDirection) => !$projectDirection->getChildren()->isEmpty() ? ['disabled' => 'disabled'] : [],
                 'mapped' => false,
             ])
             ->add('responsibilityCenterId', ChoiceType::class, [
