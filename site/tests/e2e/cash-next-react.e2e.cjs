@@ -17,14 +17,28 @@ const review = {month:'2026-10', months:[{key:'2026-10',label:'октябрь'}]
   ai_check:{refusal:null,checked:0,disagreed:0},totals:[],accuracy:[],history:[]};
 const queue = {company_id:'own',page:1,limit:50,total:1,groups:[],rows:[{...row,status:'unassigned',account:accounts[0],open_amount:'100.00',group:'g'}],
   summary:{statuses:[{status:'unassigned',count:1,totals:[]}],open_count:1,conflicts:0,processing:0,open_from:null}};
-function api(url) {
+const leg = (i) => ({transaction_id:'leg'+i,account:accounts[i],amount:'100.00',currency:'RUB',category:[]});
+const transfer = {id:props.id,occurred_at:day,version:'v',description:'Перевод',rate:null,source:leg(0),target:leg(2),
+  actions:{edit:true,delete:true,restore:false},deleted_at:null,edit_blocked_reason:null};
+const refunds = {visible:true,links:[],can_link:true,currency:'RUB',amount:'100.00',candidates:[{...side,id:'original',available:'100.00',account:'Банк'}]};
+function api(url, payload, method) {
+  if(method==='PUT') return {status:409,error:{code:'cash_transfer_changed',message:'Версия изменилась'}};
+  if(method==='POST') return {status:422,error:{code:'domain_rule_violated',message:'Период закрыт'}};
+  const deleted = {...side, deleted_at:day+'T12:00:00+03:00',deleted_by:'author@example.test', source:accounts[0],target:accounts[1],
+    account:'Банк',categories:[],direction:'INFLOW',currency:'RUB',transfer_id:null};
   switch(url.pathname) {
+    case '/api/cash/transactions/audit': return {actors:[{id:'owner',email:'author@example.test'}],page:1,total:2,limit:50,
+      items:[null,{date:day,label:'Продажи',amount:'-1000.00',currency:'RUB'}].map((operation,i)=>({id:String(i),created_at:deleted.deleted_at,
+        action:'UPDATE',actor:'author@example.test',transaction_id:side.id,operation,diff:{description:['до','после']}}))};
+    case '/api/cash/transactions/deleted':
+    case '/api/cash/transfers/deleted': return {items:[{...deleted,source:{account:'Банк',amount:'100.00',currency:'RUB'},target:{account:'Касса',amount:'100.00',currency:'RUB'}}],total:1,page:1,limit:50};
     case '/api/cash/category-review': return review;
     case '/api/cash/assignment-queue': return queue;
     case '/api/cash/assignment-batches/last': return {batch:null};
+    case '/api/cash/transfers/operation': return transfer;
     case '/api/cash/transfers/form': return {default_date:day,accounts};
     case '/api/cash/transactions/operation': return card;
-    case '/api/cash/transactions/operation/refunds': return {visible:true,links:[],can_link:false};
+    case '/api/cash/transactions/operation/refunds': return refunds;
     case '/api/cash/transactions/form': return {categories:[{id:'one',name:'Продажи',parent_id:null,flow:'in'}]};
     case '/api/cash/transactions/operation/refund-pl': return {original:side,refund:side,currency:'RUB',direction:'OUTFLOW',can_decide:true,
       decision:null,different_analytics:true,choices:['reverse','keep','exclude','balance','reset'].map(choice=>({choice,profit_change:'55.00'}))};
@@ -48,6 +62,23 @@ testIsland(api, async ({page,open,clickText}) => {
     await fits('#dds-op-docs-title');
     for (const text of ['Сначала выберите статью','Что ещё можно','Создать правило','История','Учесть оплату']) assert.ok((await body()).includes(text),text);
   }
+  const waitText = text=>page.waitForFunction(t=>document.body.innerText.includes(t),{},text);
+  await waitText('Подтвердить возврат');
+  refunds.links = [{...side,refund_id:'r',original_id:'o',decision:null,can_review:true}];
+  await operation('show');
+  await waitText('Как учесть в ОПиУ');
+  card.direction = 'OUTFLOW';
+  card.splits = ['Статья 1','Статья 2'].map(label=>({path:[label],amount:'50.00'}));
+  await operation('show');
+  await waitText('Изменить разбивку');
+  await clickText('Удалить');
+  await page.waitForSelector('[role=dialog]');
+  await page.keyboard.press('Escape');
+  card.deleted_at=day+'T12:00:00+03:00';
+  await operation('show');
+  await waitText('Удалена');
+  card.deleted_at=null;
+  card.splits=[];
   card.is_transfer = true;
   card.transfer_id = 'transfer';
   await operation('show');
@@ -70,6 +101,8 @@ testIsland(api, async ({page,open,clickText}) => {
   await open('cash_transfer_pages','cash-transfer-pages',props,'','new');
   const field = name => '#cash-transfer-'+name;
   await fits(field('sourceAccount'));
+  await clickText('Создать перевод');
+  await page.waitForSelector('.dds-op__summary');
   await chooseAccount(page,field('sourceAccount'),'a0');
   await chooseAccount(page,field('targetAccount'),'a2');
   await page.type(field('sourceAmount'),'100');
@@ -80,6 +113,30 @@ testIsland(api, async ({page,open,clickText}) => {
   await page.click('button[aria-label="Поменять местами"]');
   assert.equal(await page.$eval(field('sourceAccount'),el=>el.value),'a1');
   await fits(field('sourceAccount'));
+  const showTransfer = screen=>open('cash_transfer_pages','cash-transfer-pages',props,'',screen);
+  await showTransfer('edit');
+  await page.waitForSelector(field('description'));
+  await page.type(field('description'),'x');
+  await clickText('Сохранить перевод');
+  await waitText('Открыть новую версию');
+  assert.ok(await page.$('.dds-op__save:disabled'));
+  assert.ok(await page.$eval(field('description'),el=>el.value.includes('x')));
+  transfer.version='v2';
+  await clickText('Открыть новую версию');
+  await page.waitForFunction(()=>document.querySelector('#cash-transfer-description')?.value==='Перевод');
+  await showTransfer('show');
+  await fits('.dds-info');
+  await clickText('Удалить перевод');
+  await page.waitForSelector('[role=dialog]');
+  await page.keyboard.press('Escape');
+  transfer.actions.edit=false;
+  transfer.edit_blocked_reason='Период закрыт';
+  await showTransfer('show');
+  await waitText('Период закрыт');
+  transfer.deleted_at=day+'T12:00:00+03:00';
+  transfer.actions={restore:true};
+  await showTransfer('show');
+  await waitText('Восстановить перевод');
   await pages('review');
   await fits('.vf-review-close');
   assert.ok(await page.$('.vf-review-close:disabled'));
@@ -87,6 +144,14 @@ testIsland(api, async ({page,open,clickText}) => {
   await page.click('.vf-review-decision .vf-reference-cell button');
   await page.waitForSelector('.vf-reference-window');
   await page.keyboard.press('Escape');
+  review.items=[];
+  review.counts.queue.pending=0;
+  review.total=0;
+  await pages('review');
+  await waitText('Всё решено');
+  review.closed=true;
+  await pages('review');
+  await waitText('Закрытые проверки');
   await open('cash_assignment_page','cash-assignment',{...props,companyId:'own',categories,accounts,recentCategoryIds:['one']},'?view=rows');
   await fits('input[aria-label^="Выбрать операцию"]');
   await page.click('input[aria-label^="Выбрать операцию"]');
@@ -95,4 +160,29 @@ testIsland(api, async ({page,open,clickText}) => {
   await page.keyboard.press('Escape');
   await page.setViewport({width:1280,height:820});
   await page.waitForSelector('aside [data-reference-list]',{visible:true});
+  await page.type('aside input:not([type=checkbox])','Нет совпадения');
+  await page.waitForSelector('aside [role=option]',{hidden:true});
+  queue.summary={...queue.summary,open_count:0,statuses:[{status:'assigned',count:1}]};
+  queue.total=0;
+  queue.rows=[];
+  await open('cash_assignment_page','cash-assignment',{...props,companyId:'own',categories,accounts,recentCategoryIds:[]});
+  await waitText('Все операции разнесены');
+  assert.equal(await page.$('aside'),null);
+  await pages('audit','?action=UPDATE&page=3');
+  await fits('.vf-cx-log');
+  assert.equal(await page.$$eval('.vf-cx-log tbody a',a=>a.length),1);
+  await page.type('input[name=q]','1000');
+  await chooseAccount(page,'button[aria-label="Автор"]','owner');
+  await clickText('Применить');
+  await page.waitForFunction(()=>location.search.includes('actor=owner'));
+  assert.ok(page.url().includes('q=1000') && page.url().includes('action=UPDATE') && !page.url().includes('page=3'));
+  await pages('deleted');
+  await fits('.vf-cx-log');
+  assert.ok((await body()).includes('author@example.test'));
+  await clickText('Восстановить');
+  await waitText('Период закрыт');
+  assert.ok(await page.$('.vf-cx-log tbody tr'));
+  await open('cash_transfer_pages','cash-transfer-pages',props,'','deleted');
+  await fits('.vf-cx-log');
+  assert.ok((await body()).includes('author@example.test'));
 });

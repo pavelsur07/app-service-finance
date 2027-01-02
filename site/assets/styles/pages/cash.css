@@ -122,3 +122,15 @@ aside .vf-cx-row>:last-child{white-space:nowrap;flex:none}
 .vf-cx-report-grp__btn{flex-wrap:wrap}
 .vf-cx-report-bar .vf-cx-report-seg{flex-wrap:wrap}
 .vf-cx-report-dl dd{overflow-wrap:anywhere;min-width:0}
+
+/* История и удалённые операции. */
+@media (max-width: 767.98px) {
+    .vf-cx-log, .vf-cx-log tbody, .vf-cx-log tr, .vf-cx-log td {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+    .vf-cx-log thead { display: none; }
+    .vf-cx-log tr { padding: var(--vf-space-3); border-bottom: 1px solid var(--vf-border); }
+    .vf-cx-log.table tr td { padding: var(--vf-space-1); border: 0; overflow-wrap: anywhere; }
+}

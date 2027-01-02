@@ -27,7 +27,7 @@ export function DeletedRow({ item, allRub, canWrite, busy, onRestore }: RowProps
 
     return (
         <tr>
-            <td className="text-nowrap">{item.deleted_at === null ? '—' : dateTimeRu(item.deleted_at)}</td>
+            <td className="text-nowrap">{item.deleted_at === null ? '—' : dateTimeRu(item.deleted_at)}{item.deleted_by && <div className="vf-ops-sub text-wrap text-break">{item.deleted_by}</div>}</td>
             <td className="text-nowrap vf-ops-date"><a href={ROUTES.show(item.id)}>{formatDateRu(item.occurred_at)}</a></td>
             <td className="text-end vf-ops-amount">
                 <Amount value={item.amount} income={inflow} signed negate={!inflow} currency={allRub ? null : currencySymbol(item.currency)} />
@@ -60,12 +60,13 @@ export function DeletedPage({ csrfToken, canWrite }: BasePageProps): JSX.Element
         setBusy(true);
         setNotice(null);
         api.restore([item.id]).then(
-            () => setNotice({ variant: 'success', text: 'Операция восстановлена.' }),
-            (e: unknown) => setNotice({ variant: 'danger', text: errorText(e) }),
+            () => {
+                setNotice({ variant: 'success', text:  'Операция восстановлена.' });
+                list.resource.reload();
+            },
+            (error: unknown) => setNotice({ variant: 'danger', text: errorText(error) }),
         ).finally(() => {
             setBusy(false);
-            // И после отказа: операцию могли восстановить в другой вкладке.
-            list.resource.reload();
         });
     };
     const allRub = (data: DeletedList): boolean => data.items.every((item) => item.currency === 'RUB');
@@ -75,7 +76,6 @@ export function DeletedPage({ csrfToken, canWrite }: BasePageProps): JSX.Element
             tab="deleted"
             title="Удалённые"
             lead="Операции, удалённые из списка: их можно восстановить. Перевод восстанавливается целиком, со своей страницы."
-            actions={<a href={ROUTES.deletedTransfers} className="btn">Удалённые переводы</a>}
             notice={notice}
             onNoticeClose={() => setNotice(null)}
         >

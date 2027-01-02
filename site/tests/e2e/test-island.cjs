@@ -32,7 +32,7 @@ exports.testIsland = async (api, scenario) => {
       if (!['fetch', 'xhr'].includes(req.resourceType())) return req.abort();
       const data = api(url, req.postData() ? JSON.parse(req.postData()) : undefined, req.method());
       if (data === undefined) errors.push('Неожиданный запрос ' + url.pathname);
-      return req.respond({ status: data === undefined ? 404 : data.status === 500 ? 500 : 200,
+      return req.respond({ status: data === undefined ? 404 : Number.isInteger(data.status) && data.status >= 400 ? data.status : 200,
         contentType: 'application/json', body: JSON.stringify(data ?? {}) });
     });
     const open = async (entry, name, props, search = '', screen = '') => {

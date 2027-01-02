@@ -23,7 +23,7 @@ export function PagedTable<T extends { items: readonly unknown[]; total: number;
                 <>
                     {/* position-relative: иначе скрытая подпись колонки действий выходит из прокрутки и растягивает страницу на телефоне. */}
                     <div className="table-responsive position-relative">
-                        <table className="table card-table vf-ops-table">
+                        <table className="table card-table vf-ops-table vf-cx-log">
                             <thead>{head(data)}</thead>
                             <tbody>{rows(data)}</tbody>
                         </table>

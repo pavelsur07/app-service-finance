@@ -5811,6 +5811,25 @@ export interface components {
                 };
             }[];
         };
+        CashAuditRequest: {
+            /** @default 1 */
+            page: number;
+            /** @default null */
+            from: string | null;
+            /** @default null */
+            to: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            action: "CREATE" | "UPDATE" | "SOFT_DELETE" | "DELETE" | "RESTORE" | null;
+            /** @default null */
+            actor: string | null;
+            /** @default null */
+            q: string | null;
+            /** @default null */
+            transaction: string | null;
+        };
         CashTransactionBulkDeleteRequest: {
             /** @default [] */
             ids: string[];
@@ -9395,6 +9414,10 @@ export interface components {
             can_decide: boolean;
         };
         CashTransactionAuditListResponse: {
+            actors: {
+                id: string;
+                email: string;
+            }[];
             items: {
                 /** Format: uuid */
                 id: string;
@@ -9405,6 +9428,13 @@ export interface components {
                 /** @description E-mail автора, null — система */
                 actor: string | null;
                 transaction_id: string;
+                operation: {
+                    /** Format: date */
+                    date: string;
+                    label: string | null;
+                    amount: string;
+                    currency: string;
+                } | null;
                 diff: {
                     [key: string]: unknown;
                 } | null;
@@ -9596,6 +9626,7 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
+                deleted_by: string | null;
                 /** Format: date-time */
                 deleted_at: string | null;
                 /** Format: date */
@@ -9771,6 +9802,7 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
+                deleted_by: string | null;
                 /** Format: date-time */
                 deleted_at: string | null;
                 /** Format: date */
@@ -18372,6 +18404,12 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                from?: string | null;
+                to?: string | null;
+                action?: "CREATE" | "UPDATE" | "SOFT_DELETE" | "DELETE" | "RESTORE" | null;
+                actor?: string | null;
+                q?: string | null;
+                transaction?: string | null;
             };
             header?: never;
             path?: never;
@@ -18395,7 +18433,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Неверный номер страницы */
+            /** @description Автор не найден в истории компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры истории */
             422: {
                 headers: {
                     [name: string]: unknown;

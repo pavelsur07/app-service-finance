@@ -16,7 +16,7 @@ const RUNS = '/api/cash/auto-rule-runs';
 const pageSearch = (page: number): string => page > 1 ? `?page=${page}` : '';
 
 export const API_URLS = {
-    audit: (page: number): string => `/api/cash/transactions/audit${pageSearch(page)}`,
+    audit: '/api/cash/transactions/audit',
     deleted: (page: number): string => `/api/cash/transactions/deleted${pageSearch(page)}`,
     runs: RUNS,
     run: (id: string, page = 1): string => `${RUNS}/${encodeURIComponent(id)}${pageSearch(page)}`,

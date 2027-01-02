@@ -82,6 +82,7 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         self::assertSame([$owner->getEmail(), null], array_column($body['items'], 'actor'));
         self::assertSame($diff, $body['items'][0]['diff']);
         self::assertNull($body['items'][1]['diff']);
+        self::assertNull($body['items'][1]['operation']);
         self::assertStringStartsWith('2026-12-02T11:30:15', $body['items'][0]['created_at']);
 
         $client->request('GET', '/api/cash/transactions/audit?page=2');
@@ -92,6 +93,45 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
     }
 
     /** Форма `diff`, которую разбирает auditChanges.ts: сущность в журнале — `{}`, из API приходит как `[]`. */
+    public function testAuditCombinesPeriodAuthorActionAndSearchAcrossDeletedTransactions(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9461);
+        [$other, $foreign, $foreignAccount] = $this->seedCompany(9462);
+        $party = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid7()->toString())->withCompany($company)->withName('Север')->build();
+        $this->em()->persist($party);
+        $tx = $this->tx($company, $account)->setCounterparty($party)->setDescription('Платёж за аренду');
+        $tx->markDeleted(null);
+        $this->tx($foreign, $foreignAccount);
+        $this->em()->flush();
+        $date = new \DateTimeImmutable('2026-12-01 23:59:59');
+        $this->em()->persist(new AuditLog((string) $company->getId(), CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE, null, $owner->getId(), $date));
+        $this->em()->persist(new AuditLog((string) $foreign->getId(), CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE, null, $other->getId(), $date));
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $url = '/api/cash/transactions/audit?';
+        $filter = 'from=2026-12-01&to=2026-12-01&action=UPDATE&actor='.$owner->getId();
+        foreach (['Север', 'аренду', '1 000,00'] as $term) {
+            $client->request('GET', $url.$filter.'&q='.rawurlencode($term));
+            self::assertResponseIsSuccessful();
+            $data = $this->decode($client);
+            self::assertSame(1, $data['total']);
+            self::assertSame([$owner->getId()], array_column($data['actors'], 'id'));
+            self::assertSame('Север', $data['items'][0]['operation']['label']);
+            self::assertSame('-1000.00', $data['items'][0]['operation']['amount']);
+        }
+        foreach ([$filter.'&q=100', 'actor=system&action=UPDATE', 'from=2026-12-02&action=UPDATE', 'action=DELETE'] as $query) {
+            $client->request('GET', $url.$query);
+            self::assertSame(0, $this->decode($client)['total']);
+        }
+        $client->request('GET', $url.'actor='.$other->getId());
+        self::assertResponseStatusCodeSame(404);
+        foreach (['from=', 'to=', 'from=2026-02-31', 'from=2026-02-01&to=2026-01-01', 'action=oops', 'actor=invalid'] as $query) {
+            $client->request('GET', $url.$query);
+            self::assertResponseStatusCodeSame(422);
+        }
+    }
+
     public function testAuditKeepsShapeOfRelationChanges(): void
     {
         $client = static::createClient();
@@ -120,6 +160,7 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         $deleted = $this->tx($company, $account)->setCounterparty($counterparty)->setDescription('Оплата офиса');
         $deleted->replaceSplits([new CashTransactionSplit($deleted, $category, '1000.00', CashTransactionSplitSource::MANUAL)]);
         $deleted->markDeleted((string) $owner->getId());
+        $this->em()->persist(new AuditLog((string) $company->getId(), CashTransaction::class, (string) $deleted->getId(), AuditLogAction::SOFT_DELETE, null, $owner->getId()));
         $source = $this->tx($company, $account, transfer: true);
         $cash = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid7()->toString())->forCompany($company)->withName('Касса')->build();
         $this->em()->persist($cash);
@@ -138,6 +179,8 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         self::assertSame(3, $body['total']);
         $rows = array_column($body['items'], null, 'id');
         $row = $rows[(string) $deleted->getId()];
+        self::assertSame($owner->getEmail(), $row['deleted_by']);
+        self::assertNull($rows[(string) $source->getId()]['deleted_by']);
         self::assertSame('1000.00', $row['amount']);
         self::assertSame('OUTFLOW', $row['direction']);
         self::assertSame($account->getName(), $row['account']);

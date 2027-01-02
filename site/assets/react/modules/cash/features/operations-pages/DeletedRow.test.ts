@@ -5,7 +5,7 @@ import { DeletedRow } from './DeletedPage';
 import type { DeletedItem } from './operationsPages.api';
 
 const item: DeletedItem = {
-    id: 'operation', deleted_at: '2026-12-29T09:27:00+03:00', occurred_at: '2026-12-26', amount: '100.00', currency: 'RUB', direction: 'OUTFLOW',
+    id: 'operation', deleted_by: null, deleted_at: '2026-12-29T09:27:00+03:00', occurred_at: '2026-12-26', amount: '100.00', currency: 'RUB', direction: 'OUTFLOW',
     account: 'Расчётный', categories: ['Аренда'], counterparty: null, description: null, transfer_id: null,
 };
 const render = (overrides: Partial<DeletedItem>, canWrite: boolean): string => renderToStaticMarkup(createElement(DeletedRow, {
@@ -23,4 +23,9 @@ describe('Действие в строке удалённой операции',
         expect(html).toContain('href="/finance/cash-transfers/transfer"');
         expect(html).not.toContain('<button');
     });
+});
+
+it('displays the deletion author only if known', () => {
+    expect(render({ deleted_by: 'owner@example.test' }, false)).toContain('owner@example.test');
+    expect(render({}, false)).not.toContain('Система');
 });

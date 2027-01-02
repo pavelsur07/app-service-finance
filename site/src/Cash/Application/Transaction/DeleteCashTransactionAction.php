@@ -9,6 +9,8 @@ use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Shared\Entity\AuditLog;
+use App\Shared\Enum\AuditLogAction;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -51,7 +53,15 @@ final class DeleteCashTransactionAction
             $from = $tx->getOccurredAt()->setTime(0, 0);
             $to = (new \DateTimeImmutable('today'))->setTime(0, 0);
 
-            // Удаляем и фиксируем
+            // Как в пакетном удалении, журнал нужно записать до flush, пока Doctrine ещё планирует INSERT.
+            $this->entityManager->persist(new AuditLog(
+                (string) $company->getId(),
+                CashTransaction::class,
+                (string) $tx->getId(),
+                AuditLogAction::SOFT_DELETE,
+                null,
+                $userId,
+            ));
             $tx->markDeleted($userId, $reason);
             $this->entityManager->flush(); // ← flush перед пересчётом обязателен
 

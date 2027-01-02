@@ -97,6 +97,11 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->call($client, 'DELETE', '/api/cash/transactions/'.$tx->getId());
         self::assertResponseStatusCodeSame(204, 'Повтор удаления — тот же результат, не ошибка.');
 
+        $client->request('GET', '/api/cash/transactions/deleted');
+        self::assertSame($owner->getEmail(), $this->decode($client)['items'][0]['deleted_by']);
+        $client->request('GET', '/api/cash/transactions/audit?action=SOFT_DELETE');
+        self::assertSame(1, $this->decode($client)['total']);
+
         $this->call($client, 'DELETE', '/api/cash/transactions/'.$foreign->getId());
         self::assertResponseStatusCodeSame(404);
         self::assertSame('cash_transaction_not_found', $this->decode($client)['error']['code']);

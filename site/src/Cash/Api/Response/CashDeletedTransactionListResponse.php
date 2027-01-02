@@ -10,8 +10,9 @@ use OpenApi\Attributes as OA;
     schema: 'CashDeletedTransactionListResponse',
     required: ['items', 'total', 'page', 'limit'],
     properties: [
-        new OA\Property(property: 'items', type: 'array', items: new OA\Items(required: ['id', 'deleted_at', 'occurred_at', 'amount', 'currency', 'direction', 'account', 'categories', 'counterparty', 'description', 'transfer_id'], properties: [
+        new OA\Property(property: 'items', type: 'array', items: new OA\Items(required: ['id', 'deleted_by', 'deleted_at', 'occurred_at', 'amount', 'currency', 'direction', 'account', 'categories', 'counterparty', 'description', 'transfer_id'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'deleted_by', type: 'string', nullable: true),
             new OA\Property(property: 'deleted_at', type: 'string', format: 'date-time', nullable: true),
             new OA\Property(property: 'occurred_at', type: 'string', format: 'date'),
             new OA\Property(property: 'amount', description: 'Без знака, decimal-строка', type: 'string', example: '85000.00'),
@@ -30,7 +31,7 @@ use OpenApi\Attributes as OA;
 )]
 final readonly class CashDeletedTransactionListResponse
 {
-    /** @param list<array{id: string, deleted_at: string|null, occurred_at: string, amount: string, currency: string, direction: string, account: string, categories: list<string>, counterparty: string|null, description: string|null, transfer_id: string|null}> $items */
+    /** @param list<array{id: string, deleted_at: string|null, deleted_by: string|null, occurred_at: string, amount: string, currency: string, direction: string, account: string, categories: list<string>, counterparty: string|null, description: string|null, transfer_id: string|null}> $items */
     public function __construct(private array $items, private int $total, private int $page, private int $limit)
     {
     }

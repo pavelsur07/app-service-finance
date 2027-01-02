@@ -1,0 +1,214 @@
+CREATE TABLE
+SELECT 0
+INSERT 0 100000
+CREATE INDEX
+INSERT 0 1000000
+VACUUM
+VACUUM
+                                                                                                                                                                       QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=1.11..612.47 rows=50 width=548) (actual time=0.206..1.743 rows=50 loops=1)
+   Join Filter: (cp.company_id = a.company_id)
+   Buffers: local hit=139 read=85
+   ->  Nested Loop Left Join  (cost=0.98..604.07 rows=50 width=64) (actual time=0.194..1.716 rows=50 loops=1)
+         Buffers: local hit=139 read=85
+         ->  Limit  (cost=0.55..192.82 rows=50 width=691) (actual time=0.046..0.133 rows=50 loops=1)
+               Buffers: local read=24
+               ->  Index Scan Backward using audit_log_company_id_entity_class_created_at_id_actor_user__idx on audit_log a  (cost=0.55..25461.45 rows=6621 width=691) (actual time=0.045..0.128 rows=50 loops=1)
+                     Index Cond: ((company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid) AND ((entity_class)::text = 'App\Cash\Entity\Transaction\CashTransaction'::text) AND (created_at >= '2026-07-01 00:00:00'::timestamp without time zone) AND (created_at < '2026-08-01 00:00:00'::timestamp without time zone) AND (actor_user_id IS NULL))
+                     Filter: ((action)::text = 'UPDATE'::text)
+                     Buffers: local read=24
+         ->  Index Scan using cash_transaction_id_idx on cash_transaction t  (cost=0.42..8.21 rows=1 width=56) (actual time=0.007..0.007 rows=1 loops=50)
+               Index Cond: (id = CASE WHEN ((a.entity_id)::text ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'::text) THEN (a.entity_id)::uuid ELSE NULL::uuid END)
+               Filter: (company_id = a.company_id)
+               Buffers: local hit=139 read=61
+   ->  Index Scan using counterparty_pkey on counterparty cp  (cost=0.14..0.16 rows=1 width=548) (actual time=0.000..0.000 rows=0 loops=50)
+         Index Cond: (id = t.counterparty_id)
+ Planning:
+   Buffers: shared hit=267, local read=5
+ Planning Time: 2.528 ms
+ Execution Time: 1.876 ms
+(21 rows)
+
+                                                                                                                                                                                QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=19711.52..20130.73 rows=50 width=548) (actual time=28.568..28.608 rows=2 loops=1)
+   Join Filter: (cp.company_id = a.company_id)
+   Buffers: shared hit=1, local hit=18 read=3710 written=1
+   ->  Nested Loop Left Join  (cost=19711.38..20122.33 rows=50 width=64) (actual time=28.550..28.588 rows=2 loops=1)
+         Buffers: shared hit=1, local hit=18 read=3710 written=1
+         ->  Limit  (cost=19710.96..19711.08 rows=50 width=691) (actual time=28.431..28.437 rows=2 loops=1)
+               Buffers: shared hit=1, local hit=16 read=3704 written=1
+               ->  Sort  (cost=19710.96..19713.41 rows=982 width=691) (actual time=28.430..28.435 rows=2 loops=1)
+                     Sort Key: a.created_at DESC, a.id DESC
+                     Sort Method: quicksort  Memory: 25kB
+                     Buffers: shared hit=1, local hit=16 read=3704 written=1
+                     ->  Hash Join  (cost=5618.49..19678.34 rows=982 width=691) (actual time=23.084..28.405 rows=2 loops=1)
+                           Hash Cond: ((a.entity_id)::text = (t_1.id)::text)
+                           Buffers: shared hit=1, local hit=16 read=3704 written=1
+                           ->  Bitmap Heap Scan on audit_log a  (cost=2548.66..16576.34 rows=6621 width=77) (actual time=3.949..11.421 rows=6250 loops=1)
+                                 Recheck Cond: ((company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid) AND ((entity_class)::text = 'App\Cash\Entity\Transaction\CashTransaction'::text) AND (created_at >= '2026-07-01 00:00:00'::timestamp without time zone) AND (created_at < '2026-08-01 00:00:00'::timestamp without time zone) AND (actor_user_id IS NULL))
+                                 Filter: ((action)::text = 'UPDATE'::text)
+                                 Heap Blocks: exact=1861
+                                 Buffers: local hit=6 read=2380
+                                 ->  Bitmap Index Scan on audit_log_company_id_entity_class_created_at_id_actor_user__idx  (cost=0.00..2547.01 rows=6621 width=0) (actual time=3.771..3.772 rows=6250 loops=1)
+                                       Index Cond: ((company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid) AND ((entity_class)::text = 'App\Cash\Entity\Transaction\CashTransaction'::text) AND (created_at >= '2026-07-01 00:00:00'::timestamp without time zone) AND (created_at < '2026-08-01 00:00:00'::timestamp without time zone) AND (actor_user_id IS NULL))
+                                       Buffers: local hit=6 read=519
+                           ->  Hash  (cost=2885.89..2885.89 rows=14715 width=16) (actual time=16.164..16.166 rows=12 loops=1)
+                                 Buckets: 16384  Batches: 1  Memory Usage: 129kB
+                                 Buffers: shared hit=1, local hit=10 read=1324 written=1
+                                 ->  HashAggregate  (cost=2738.74..2885.89 rows=14715 width=16) (actual time=16.102..16.127 rows=12 loops=1)
+                                       Group Key: (t_1.id)::text
+                                       Batches: 1  Memory Usage: 409kB
+                                       Buffers: shared hit=1, local hit=10 read=1324 written=1
+                                       ->  Hash Left Join  (cost=8.17..2701.95 rows=14715 width=16) (actual time=0.326..16.078 rows=12 loops=1)
+                                             Hash Cond: ((t_1.company_id = cp_1.company_id) AND (t_1.counterparty_id = cp_1.id))
+                                             Filter: ((strpos(lower((t_1.description)::text), '1001'::text) > 0) OR (strpos(lower((cp_1.name)::text), '1001'::text) > 0) OR (strpos(lower((cp_1.display_name)::text), '1001'::text) > 0) OR (t_1.amount = '1001'::numeric))
+                                             Rows Removed by Filter: 20988
+                                             Buffers: shared hit=1, local hit=10 read=1324 written=1
+                                             ->  Seq Scan on cash_transaction t_1  (cost=0.00..2584.00 rows=20910 width=74) (actual time=0.007..8.065 rows=21000 loops=1)
+                                                   Filter: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                                   Rows Removed by Filter: 79000
+                                                   Buffers: local hit=10 read=1324 written=1
+                                             ->  Hash  (cost=8.15..8.15 rows=1 width=1064) (actual time=0.023..0.024 rows=0 loops=1)
+                                                   Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                                   Buffers: shared hit=1
+                                                   ->  Index Scan using idx_counterparty_company_name_core on counterparty cp_1  (cost=0.14..8.15 rows=1 width=1064) (actual time=0.023..0.023 rows=0 loops=1)
+                                                         Index Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                                         Buffers: shared hit=1
+         ->  Index Scan using cash_transaction_id_idx on cash_transaction t  (cost=0.42..8.21 rows=1 width=56) (actual time=0.022..0.022 rows=1 loops=2)
+               Index Cond: (id = CASE WHEN ((a.entity_id)::text ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'::text) THEN (a.entity_id)::uuid ELSE NULL::uuid END)
+               Filter: (company_id = a.company_id)
+               Buffers: local hit=2 read=6
+   ->  Index Scan using counterparty_pkey on counterparty cp  (cost=0.14..0.16 rows=1 width=548) (actual time=0.008..0.008 rows=0 loops=2)
+         Index Cond: (id = t.counterparty_id)
+ Planning:
+   Buffers: shared hit=85
+ Planning Time: 1.425 ms
+ Execution Time: 29.264 ms
+(54 rows)
+
+                                                                                                                                 QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=38362.29..38781.50 rows=50 width=548) (actual time=147.594..148.780 rows=50 loops=1)
+   Join Filter: (cp.company_id = a.company_id)
+   Buffers: shared hit=1, local hit=175 read=24054
+   ->  Nested Loop Left Join  (cost=38362.15..38773.10 rows=50 width=64) (actual time=147.579..148.749 rows=50 loops=1)
+         Buffers: shared hit=1, local hit=175 read=24054
+         ->  Limit  (cost=38361.73..38361.85 rows=50 width=691) (actual time=147.452..147.466 rows=50 loops=1)
+               Buffers: shared hit=1, local hit=1 read=24028
+               ->  Sort  (cost=38361.73..38440.67 rows=31578 width=691) (actual time=147.451..147.461 rows=50 loops=1)
+                     Sort Key: a.created_at DESC, a.id DESC
+                     Sort Method: top-N heapsort  Memory: 39kB
+                     Buffers: shared hit=1, local hit=1 read=24028
+                     ->  Hash Join  (cost=12249.00..37312.73 rows=31578 width=691) (actual time=29.647..147.337 rows=120 loops=1)
+                           Hash Cond: ((a.entity_id)::text = (t_1.id)::text)
+                           Buffers: shared hit=1, local hit=1 read=24028
+                           ->  Bitmap Heap Scan on audit_log a  (cost=9179.17..33208.18 rows=213000 width=77) (actual time=14.828..112.468 rows=210000 loops=1)
+                                 Recheck Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                 Filter: ((entity_class)::text = 'App\Cash\Entity\Transaction\CashTransaction'::text)
+                                 Heap Blocks: exact=20834
+                                 Buffers: local read=22695
+                                 ->  Bitmap Index Scan on audit_log_company_id_created_at_idx  (cost=0.00..9125.92 rows=213000 width=0) (actual time=12.504..12.505 rows=210000 loops=1)
+                                       Index Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                       Buffers: local read=1861
+                           ->  Hash  (cost=2885.89..2885.89 rows=14715 width=16) (actual time=14.587..14.590 rows=12 loops=1)
+                                 Buckets: 16384  Batches: 1  Memory Usage: 129kB
+                                 Buffers: shared hit=1, local hit=1 read=1333
+                                 ->  HashAggregate  (cost=2738.74..2885.89 rows=14715 width=16) (actual time=14.531..14.557 rows=12 loops=1)
+                                       Group Key: (t_1.id)::text
+                                       Batches: 1  Memory Usage: 409kB
+                                       Buffers: shared hit=1, local hit=1 read=1333
+                                       ->  Hash Left Join  (cost=8.17..2701.95 rows=14715 width=16) (actual time=0.202..14.519 rows=12 loops=1)
+                                             Hash Cond: ((t_1.company_id = cp_1.company_id) AND (t_1.counterparty_id = cp_1.id))
+                                             Filter: ((strpos(lower((t_1.description)::text), '1001'::text) > 0) OR (strpos(lower((cp_1.name)::text), '1001'::text) > 0) OR (strpos(lower((cp_1.display_name)::text), '1001'::text) > 0) OR (t_1.amount = '1001'::numeric))
+                                             Rows Removed by Filter: 20988
+                                             Buffers: shared hit=1, local hit=1 read=1333
+                                             ->  Seq Scan on cash_transaction t_1  (cost=0.00..2584.00 rows=20910 width=74) (actual time=0.009..7.250 rows=21000 loops=1)
+                                                   Filter: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                                   Rows Removed by Filter: 79000
+                                                   Buffers: local hit=1 read=1333
+                                             ->  Hash  (cost=8.15..8.15 rows=1 width=1064) (actual time=0.032..0.033 rows=0 loops=1)
+                                                   Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                                   Buffers: shared hit=1
+                                                   ->  Index Scan using idx_counterparty_company_name_core on counterparty cp_1  (cost=0.14..8.15 rows=1 width=1064) (actual time=0.032..0.032 rows=0 loops=1)
+                                                         Index Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                                         Buffers: shared hit=1
+         ->  Index Scan using cash_transaction_id_idx on cash_transaction t  (cost=0.42..8.21 rows=1 width=56) (actual time=0.003..0.003 rows=1 loops=50)
+               Index Cond: (id = CASE WHEN ((a.entity_id)::text ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'::text) THEN (a.entity_id)::uuid ELSE NULL::uuid END)
+               Filter: (company_id = a.company_id)
+               Buffers: local hit=174 read=26
+   ->  Index Scan using counterparty_pkey on counterparty cp  (cost=0.14..0.16 rows=1 width=548) (actual time=0.000..0.000 rows=0 loops=50)
+         Index Cond: (id = t.counterparty_id)
+ Planning Time: 0.589 ms
+ Execution Time: 149.466 ms
+(52 rows)
+
+                                                                                               QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=28404.74..28405.03 rows=29 width=16) (actual time=49.596..49.599 rows=29 loops=1)
+   Group Key: actor_user_id
+   Batches: 1  Memory Usage: 24kB
+   Buffers: local read=5838
+   ->  Index Only Scan using audit_log_company_id_entity_class_created_at_id_actor_user__idx on audit_log a  (cost=0.55..28052.40 rows=140935 width=16) (actual time=0.040..34.961 rows=140001 loops=1)
+         Index Cond: ((company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid) AND (entity_class = 'App\Cash\Entity\Transaction\CashTransaction'::text) AND (actor_user_id IS NOT NULL))
+         Heap Fetches: 0
+         Buffers: local read=5838
+ Planning Time: 0.126 ms
+ Execution Time: 49.650 ms
+(10 rows)
+
+                                                                                              QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=28773.05..28773.06 rows=1 width=8) (actual time=46.970..46.971 rows=1 loops=1)
+   Buffers: local hit=1 read=5837
+   ->  Index Only Scan using audit_log_company_id_entity_class_created_at_id_actor_user__idx on audit_log a  (cost=0.55..28240.55 rows=213000 width=0) (actual time=0.031..37.826 rows=210000 loops=1)
+         Index Cond: ((company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid) AND (entity_class = 'App\Cash\Entity\Transaction\CashTransaction'::text))
+         Heap Fetches: 0
+         Buffers: local hit=1 read=5837
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.155 ms
+ Execution Time: 47.012 ms
+(10 rows)
+
+                                                                                                                    QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=37391.67..37391.68 rows=1 width=8) (actual time=148.204..148.209 rows=1 loops=1)
+   Buffers: shared hit=1, local read=24029
+   ->  Hash Join  (cost=12249.00..37312.73 rows=31578 width=0) (actual time=30.831..148.177 rows=120 loops=1)
+         Hash Cond: ((a.entity_id)::text = (t.id)::text)
+         Buffers: shared hit=1, local read=24029
+         ->  Bitmap Heap Scan on audit_log a  (cost=9179.17..33208.18 rows=213000 width=37) (actual time=15.307..113.040 rows=210000 loops=1)
+               Recheck Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+               Filter: ((entity_class)::text = 'App\Cash\Entity\Transaction\CashTransaction'::text)
+               Heap Blocks: exact=20834
+               Buffers: local read=22695
+               ->  Bitmap Index Scan on audit_log_company_id_created_at_idx  (cost=0.00..9125.92 rows=213000 width=0) (actual time=12.892..12.893 rows=210000 loops=1)
+                     Index Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                     Buffers: local read=1861
+         ->  Hash  (cost=2885.89..2885.89 rows=14715 width=16) (actual time=15.276..15.280 rows=12 loops=1)
+               Buckets: 16384  Batches: 1  Memory Usage: 129kB
+               Buffers: shared hit=1, local read=1334
+               ->  HashAggregate  (cost=2738.74..2885.89 rows=14715 width=16) (actual time=15.230..15.253 rows=12 loops=1)
+                     Group Key: (t.id)::text
+                     Batches: 1  Memory Usage: 409kB
+                     Buffers: shared hit=1, local read=1334
+                     ->  Hash Left Join  (cost=8.17..2701.95 rows=14715 width=16) (actual time=0.184..15.220 rows=12 loops=1)
+                           Hash Cond: ((t.company_id = cp.company_id) AND (t.counterparty_id = cp.id))
+                           Filter: ((strpos(lower((t.description)::text), '1001'::text) > 0) OR (strpos(lower((cp.name)::text), '1001'::text) > 0) OR (strpos(lower((cp.display_name)::text), '1001'::text) > 0) OR (t.amount = '1001'::numeric))
+                           Rows Removed by Filter: 20988
+                           Buffers: shared hit=1, local read=1334
+                           ->  Seq Scan on cash_transaction t  (cost=0.00..2584.00 rows=20910 width=74) (actual time=0.010..7.552 rows=21000 loops=1)
+                                 Filter: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                 Rows Removed by Filter: 79000
+                                 Buffers: local read=1334
+                           ->  Hash  (cost=8.15..8.15 rows=1 width=1064) (actual time=0.016..0.017 rows=0 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                 Buffers: shared hit=1
+                                 ->  Index Scan using idx_counterparty_company_name_core on counterparty cp  (cost=0.14..8.15 rows=1 width=1064) (actual time=0.016..0.016 rows=0 loops=1)
+                                       Index Cond: (company_id = 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'::uuid)
+                                       Buffers: shared hit=1
+ Planning Time: 0.341 ms
+ Execution Time: 148.924 ms
+(37 rows)
