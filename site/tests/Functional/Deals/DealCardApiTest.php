@@ -752,6 +752,28 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
     }
 
+    public function testSaleRejectsNewProjectGroup(): void
+    {
+        $this->open(9595);
+        $this->deal->setCounterparty($this->counterparty($this->company, 9595));
+        $companyId = (string) $this->company->getId();
+        $group = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Направление');
+        $leaf = (new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Проект'))->setParent($group);
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        foreach ([$group, $leaf, $category, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/confirm');
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '122'];
+        $response = $this->call('POST', '/sales', ['projectId' => $group->getId()] + $body, 422);
+        self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
+        $this->call('POST', '/sales', ['projectId' => $leaf->getId()] + $body);
+    }
+
     public function testTermsAndCalendar(): void
     {
         $this->open(9597);
