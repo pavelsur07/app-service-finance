@@ -45,6 +45,8 @@ function Trigger({
     ...panel
 }: TriggerProps): JSX.Element {
     const uid = useId();
+    const valueId = buttonProps?.['aria-label'] ? uid + '-value' : undefined;
+    const describedBy = [valueId, buttonProps?.['aria-describedby']].filter(Boolean).join(' ');
     const button = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(autoOpen && !disabled);
     const close = useCallback(() => {
@@ -82,6 +84,7 @@ function Trigger({
                 className={
                     variant === 'field' ? '' : variant === 'cell' ? 'btn btn-sm' : 'vf-ops-pill' + (active ? ' active' : '')
                 }
+                aria-describedby={describedBy || undefined}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls={open ? uid : undefined}
@@ -94,7 +97,7 @@ function Trigger({
                 }}
             >
                 {icon && <i className={'ti ' + icon} />}
-                <span className={variant === 'pill' ? 'vf-ops-pill__label' : ''}>
+                <span id={valueId} className={variant === 'pill' ? 'vf-ops-pill__label' : ''}>
                     {title}
                     {reason && ' · ' + reason}
                 </span>

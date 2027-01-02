@@ -67,6 +67,8 @@ testIsland(api, async ({ page, open, clickText }) => {
   await open('partners', 'partners', {}, '?view=companies&employee=second');
   await page.waitForSelector('button[aria-label="Исполнитель"]');
   assert.equal(await page.$eval('button[aria-label="Исполнитель"]', el => el.offsetWidth), 400);
+  assert.equal(await page.$eval('button[aria-label="Исполнитель"]', el =>
+    document.getElementById(el.getAttribute('aria-describedby'))?.innerText), 'user2');
   await click('button[aria-label="Исполнитель"]');
   assert.deepEqual(await ids(), ['first','second']);
   await close();
@@ -150,6 +152,7 @@ testIsland(api, async ({ page, open, clickText }) => {
   await clickText('Добавить');
   await click('button[aria-label="Товар"]');
   await check(390);
+  assert.ok(!await page.$eval(panel, el => el.innerText.includes('Товар не найден')));
   await page.type('input[aria-label="Поиск товара"]', '42');
   await click(option('product'));
   assert.equal(await page.$eval('button[aria-label="Товар"]', el => el.value), 'product');

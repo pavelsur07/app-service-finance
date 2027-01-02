@@ -314,7 +314,7 @@ export function ReferencePanel({
                     </div>
                 ) : (
                     <>
-                        {!rows.length && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
+                        {!rows.length && (!load || request) && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
                         {rows.slice(0, rendered).map(({ item, depth, childCount, open }, i) => {
                             const ids = onApply ? leaves(data, item.id) : [];
                             const implied = includeDescendants && checked.has(item.id) && !explicit.has(item.id);
