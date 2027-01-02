@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Company;
 
 use App\Admin\Application\CreateAccountAction;
+use App\Balance\Application\CashPreset;
 use App\Cash\Application\Category\CashflowCoreTemplateReader;
 use App\Cash\Exception\CashflowCoreTemplateException;
 use App\Company\Application\CreateCompanyOwnerAccountAction;
@@ -17,6 +18,7 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Yaml\Exception\ParseException;
 
 /**
  * Сквозная проверка онбординга: что получает новая компания от всех подписчиков
@@ -126,6 +128,20 @@ final class CompanyOnboardingTest extends IntegrationTestCase
         }
 
         self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM companies WHERE name = 'Cash Rollback Co'"));
+    }
+
+    public function testBrokenPostingRulesTemplateRollsBackCompany(): void
+    {
+        self::getContainer()->set(CashPreset::class, new CashPreset('/nonexistent'));
+
+        try {
+            (self::getContainer()->get(CreateCompanyOwnerAccountAction::class))($this->newUser(), 'plain-password', 'Rules Rollback Co', false);
+            self::fail('Создание компании должно упасть вместе с шаблоном правил.');
+        } catch (ParseException $e) {
+            self::assertStringContainsString('common.yaml', $e->getMessage());
+        }
+
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM companies WHERE name = 'Rules Rollback Co'"));
     }
 
     private function newUser(): User

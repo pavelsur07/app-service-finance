@@ -32,7 +32,7 @@ final readonly class InstallDefaultRulesAction
             if ([] === $rules) {
                 return 0;
             }
-            $settings = ['owner' => null, 'rules' => $rules, 'revision' => 1, 'presetVersion' => CashPreset::VERSION, 'presetKeys' => array_keys($rules)];
+            $settings = ['owner' => null, 'rules' => $rules, 'revision' => 1, 'presetVersion' => CashPreset::VERSION, 'presetKeys' => array_keys($rules), 'installed' => array_keys($rules)];
             $this->db->update('balance_books', ['cash_settings' => json_encode($settings, \JSON_THROW_ON_ERROR)], ['company_id' => $companyId]);
             $this->db->insert('balance_audit_events', [
                 'id' => Uuid::uuid7()->toString(), 'company_id' => $companyId, 'object_type' => 'book', 'object_id' => $bookId,

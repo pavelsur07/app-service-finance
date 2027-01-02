@@ -98,11 +98,38 @@ final class InstallDefaultRulesActionTest extends IntegrationTestCase
         $company = $this->company(BusinessProfile::UNIVERSAL);
         $id = (string) $company->getId();
         $before = $this->settings()->read($id)['rules'];
-        self::getContainer()->get(BalanceLedgerService::class)->configureBook($id, 'USD', '2026-10-01', (string) $company->getUser()?->getId());
+        $actor = (string) $company->getUser()?->getId();
+        $ledger = self::getContainer()->get(BalanceLedgerService::class);
+        $ledger->configureBook($id, 'RUB', '2026-10-01', $actor);
+        $ledger->configureBook($id, 'RUB', '2026-10-02', $actor);
+        self::assertSame([$before, 1], [$this->settings()->read($id)['rules'], $this->settings()->read($id)['revision']]);
 
+        $ledger->configureBook($id, 'USD', '2026-10-02', $actor);
         $settings = $this->settings()->read($id);
         self::assertSame(array_filter($before, static fn (string $key): bool => !str_starts_with($key, 'money:'), \ARRAY_FILTER_USE_KEY), $settings['rules']);
         self::assertSame(2, $settings['revision']);
+        self::assertSame([], array_filter($settings['presetKeys'] ?? [], static fn (string $key): bool => str_starts_with($key, 'money:')));
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM balance_audit_events WHERE company_id=? AND action='cash_settings' AND author_id=?", [$id, $actor]));
+    }
+
+    public function testAnotherCurrencyKeepsMoneyRulesChosenByPeople(): void
+    {
+        $company = $this->company(BusinessProfile::UNIVERSAL);
+        $id = (string) $company->getId();
+        $actor = (string) $company->getUser()?->getId();
+        $ledger = self::getContainer()->get(BalanceLedgerService::class);
+        $ledger->configureBook($id, 'RUB', '2026-10-01', $actor);
+        $money = array_filter($this->settings()->read($id)['rules'], static fn (string $key): bool => str_starts_with($key, 'money:'), \ARRAY_FILTER_USE_KEY);
+        // Один счёт человек подтвердил сам, второй остался от сервиса.
+        $chosen = \array_slice($money, 0, 1, true);
+        $this->settings()->save($id, $actor, 1, $chosen);
+        $ledger->configureBook($id, 'USD', '2026-10-01', $actor);
+        self::assertSame($chosen, array_intersect_key($this->settings()->read($id)['rules'], $money));
+
+        // Компания, созданная раньше: сервис ей правил не ставил, даже применённый шаблон — выбор человека.
+        $this->connection->executeStatement("UPDATE balance_books SET cash_settings=(cash_settings - 'installed') || jsonb_build_object('rules', ?::jsonb, 'presetKeys', ?::jsonb) WHERE company_id=?", [json_encode($money), json_encode(array_keys($money)), $id]);
+        $ledger->configureBook($id, 'EUR', '2026-10-01', $actor);
+        self::assertEquals($money, $this->settings()->read($id)['rules']);
     }
 
     private function company(BusinessProfile $profile): Company
