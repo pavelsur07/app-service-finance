@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.499 | 2027-01-02 | Balance — новая компания сразу получает правила шаблона профиля (`InstallDefaultRulesAction`), автопроведение выключено; смена валюты книги снимает поставленные сервисом правила денежных счетов. |
 | 2.498 | 2027-01-01 | Finance — `AccrualDocument.manual`: сделка, валютная оплата и статья, входящая в прибыль не полной суммой, проводятся вручную. Balance — такие документы дают предупреждение и не мешают закрыть месяц (`manual`, `manualAmount`, `manualIssues` в сверке, `manual` в проверке периода); закрытый месяц не сверяется по новым правилам, контрольная сумма передачи включает ручную прибыль; начисление берёт счёт из проводки оплаты, шаблон — из её правила. |
 | 2.497 | 2027-01-01 | Balance — `GET /api/balance/accruals/documents/{id}`, `fromAccrual` и `accrualSource` в журнале и документе, `parties` в правилах ДДС. Company — `CounterpartyFacade::activeByInns()`. |
 | 2.496 | 2027-01-01 | Balance — `/api/balance/accruals*`, правила `accrual:*` в `PUT /api/balance/cash/rules`, `negative` и необязательный `allowNegative` в шаблоне. Cash — необязательный `expenseMonth` в `create-from`. Finance — `FinanceFacade::accrualCategories()`. |
