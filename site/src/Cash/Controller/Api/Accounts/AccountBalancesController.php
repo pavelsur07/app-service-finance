@@ -25,7 +25,7 @@ final class AccountBalancesController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companyService,
-        private readonly AccountBalancesReportBuilder $report,
+        private readonly AccountBalancesReportBuilder $report, private readonly \Psr\Clock\ClockInterface $clock,
     ) {
     }
 
@@ -44,7 +44,7 @@ final class AccountBalancesController extends AbstractController
             $from,
             $to,
             $company->getFinanceLockBefore() ?? $to->setDate((int) $to->format('Y'), 1, 1),
-            $this->report->build($company, $from, $to),
+            $this->report->build($company, $from, $to), $this->clock->now()->setTimezone(new \DateTimeZone('Europe/Moscow')),
         ))->toArray());
     }
 }

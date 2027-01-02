@@ -19,7 +19,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class CashflowGroupReportXlsxWriter
 {
-    private const FORMAT_MONEY = '#,##0.00';
     private const EXCEL_SIGNIFICANT_DIGITS = 15;
 
     public function __construct(private ?UrlGeneratorInterface $urls = null)
@@ -64,7 +63,7 @@ final readonly class CashflowGroupReportXlsxWriter
                 self::labels($sheet, $row++, ['Другая валюта: '.$currency, ...$companies], true);
                 self::labels($sheet, $row, ['Итого']);
                 foreach (array_values($amounts) as $index => $amount) {
-                    self::money($sheet->getCell([$index + 2, $row]), $amount);
+                    XlsxMoney::money($sheet->getCell([$index + 2, $row]), $amount);
                 }
                 ++$row;
             }
@@ -97,7 +96,7 @@ final readonly class CashflowGroupReportXlsxWriter
             if (null !== $count) {
                 $sheet->setCellValue('B'.$row, $count);
             }
-            self::money($sheet->getCell('C'.$row), $amount);
+            XlsxMoney::money($sheet->getCell('C'.$row), $amount);
             ++$row;
         }
         $sheet->getStyle('C'.($row - 1))->getFont()->setBold(true);
@@ -122,9 +121,9 @@ final readonly class CashflowGroupReportXlsxWriter
         foreach ([...$report->lines, $report->unmatched] as $line) {
             self::labels($sheet, $row, [self::lineLabel($line)], $line->section);
             foreach ($periods->columns as $index => $column) {
-                self::money($sheet->getCell([$index + 2, $row]), $column->amounts[$line->key]);
+                XlsxMoney::money($sheet->getCell([$index + 2, $row]), $column->amounts[$line->key]);
             }
-            self::money($sheet->getCell([$totalIndex, $row]), $line->total);
+            XlsxMoney::money($sheet->getCell([$totalIndex, $row]), $line->total);
             ++$row;
         }
         $summaryRow = $row;
@@ -145,7 +144,7 @@ final readonly class CashflowGroupReportXlsxWriter
             self::labels($sheet, $row, ['Пары между периодами']);
             $this->link($sheet->getCell('A'.$row), $report->from, $report->to, ['_fragment' => 'pairs']);
             $sheet->setCellValue('B'.$row, $periods->crossPairCount);
-            self::money($sheet->getCell('C'.$row), $periods->crossPairAmount);
+            XlsxMoney::money($sheet->getCell('C'.$row), $periods->crossPairAmount);
             ++$row;
         }
 
@@ -156,7 +155,7 @@ final readonly class CashflowGroupReportXlsxWriter
     private function writeBalanceColumn(Worksheet $sheet, int $column, int $row, \DateTimeImmutable $from, \DateTimeImmutable $to, array $amounts): void
     {
         foreach ($amounts as $offset => $amount) {
-            self::money($sheet->getCell([$column, $row + $offset]), $amount);
+            XlsxMoney::money($sheet->getCell([$column, $row + $offset]), $amount);
         }
         $this->link($sheet->getCell([$column, $row + 3]), $from, $to, ['_fragment' => 'in-transit']);
         $this->link($sheet->getCell([$column, $row + 4]), $from, $to, ['_fragment' => 'unpaired']);
@@ -172,7 +171,7 @@ final readonly class CashflowGroupReportXlsxWriter
         self::labels($sheet, $row, [self::lineLabel($line)]);
         $amounts = [...array_values($line->amounts), $line->elimination, $line->total];
         foreach ($amounts as $index => $amount) {
-            self::money($sheet->getCell([$index + 2, $row]), $amount);
+            XlsxMoney::money($sheet->getCell([$index + 2, $row]), $amount);
         }
         if ($line->section || $line === $report->totals) {
             $sheet->getStyle('A'.$row.':'.Coordinate::stringFromColumnIndex(1 + \count($amounts)).$row)->getFont()->setBold(true);
@@ -199,7 +198,7 @@ final readonly class CashflowGroupReportXlsxWriter
             self::date($sheet->getCell('F'.$row), $in->occurredAt);
             $outDate = $out->occurredAt->format('Y-m-d');
             $outInPeriod = $first <= $outDate && $outDate <= $last;
-            self::money($sheet->getCell('G'.$row), $outInPeriod ? $out->amount->negate()->toDecimalString() : $in->amount->toDecimalString());
+            XlsxMoney::money($sheet->getCell('G'.$row), $outInPeriod ? $out->amount->negate()->toDecimalString() : $in->amount->toDecimalString());
             $this->link($sheet->getCell(($outInPeriod ? 'F' : 'C').$row), $report->from, $report->to, ['operation' => $outInPeriod ? $inId : $outId, '_fragment' => 'operation']);
             ++$row;
         }
@@ -236,17 +235,5 @@ final readonly class CashflowGroupReportXlsxWriter
     {
         $cell->setValueExplicit(Date::dateTimeToExcel($date), DataType::TYPE_NUMERIC);
         $cell->getStyle()->getNumberFormat()->setFormatCode('dd.mm.yyyy');
-    }
-
-    private static function money(Cell $cell, string $amount): void
-    {
-        $digits = trim(str_replace(['-', '.'], '', $amount), '0');
-        $number = (float) $amount;
-        if (\strlen($digits) <= self::EXCEL_SIGNIFICANT_DIGITS && 0 === bccomp($amount, sprintf('%.2F', (float) (string) $number), 2)) {
-            $cell->setValueExplicit($number, DataType::TYPE_NUMERIC);
-            $cell->getStyle()->getNumberFormat()->setFormatCode(self::FORMAT_MONEY);
-        } else {
-            $cell->setValueExplicit($amount, DataType::TYPE_STRING);
-        }
     }
 }

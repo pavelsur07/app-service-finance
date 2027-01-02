@@ -233,6 +233,10 @@ final class CashTransactionCardApiTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $member, $company);
         $accountUrl = '/api/cash/accounts/'.$account->getId();
+        foreach (['export', $account->getId().'/daily'] as $path) {
+            $client->request('GET', '/api/cash/account-balances/'.$path.'?from=2025-01-01&to=2025-01-02');
+            self::assertResponseStatusCodeSame(403);
+        }
         foreach ([['GET', '/api/cash/accounts'], ['POST', '/api/cash/accounts'], ['PUT', $accountUrl], ['POST', $accountUrl.'/close'], ['POST', $accountUrl.'/reopen']] as [$method,$path]) {
             $this->call($client, $method, $path, 'GET' === $method ? null : ['name' => 'Test', 'type' => 'cash', 'currency' => 'RUB', 'opening_balance' => '0', 'is_default' => false, 'opening_balance_date' => '2025-01-01']);
             self::assertResponseStatusCodeSame(403, $path);

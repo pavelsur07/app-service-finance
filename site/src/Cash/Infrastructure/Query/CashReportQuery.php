@@ -482,4 +482,46 @@ final readonly class CashReportQuery
             'outflow' => bcadd((string) ($row['outflow'] ?? '0'), '0', 2),
         ];
     }
+
+    /**
+     * Оба конца живой пары должны принадлежать этой же компании. Одинокая
+     * пометка is_transfer сама по себе не подтверждает внутренний перевод.
+     *
+     * @return array<string,array{incoming:string,outgoing:string,last:?string,has_balance:bool}>
+     */
+    public function accountFacts(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $rows = $this->em->getConnection()->fetchAllAssociative(<<<'SQL'
+            WITH internal AS (
+                SELECT tr.source_transaction_id, tr.target_transaction_id
+                FROM cash_transfer tr
+                JOIN cash_transaction s ON s.id=tr.source_transaction_id AND s.company_id=tr.company_id AND s.deleted_at IS NULL
+                JOIN cash_transaction d ON d.id=tr.target_transaction_id AND d.company_id=tr.company_id AND d.deleted_at IS NULL
+                JOIN money_account sa ON sa.id=s.money_account_id AND sa.company_id=tr.company_id
+                JOIN money_account da ON da.id=d.money_account_id AND da.company_id=tr.company_id
+                WHERE tr.company_id=:company AND tr.deleted_at IS NULL
+            ), legs AS (
+                SELECT source_transaction_id AS id FROM internal
+                UNION SELECT target_transaction_id FROM internal
+            )
+            SELECT a.id, MAX(t.occurred_at)::date AS last_day,
+                SUM(t.amount) FILTER (WHERE l.id IS NOT NULL AND t.direction='INFLOW' AND t.occurred_at>=:start) AS incoming,
+                SUM(t.amount) FILTER (WHERE l.id IS NOT NULL AND t.direction='OUTFLOW' AND t.occurred_at>=:start) AS outgoing,
+                EXISTS (SELECT 1 FROM money_account_daily_balance b WHERE b.company_id=a.company_id
+                    AND b.money_account_id=a.id AND b.date BETWEEN :start AND :finish AND b.date>=a.opening_balance_date
+                    AND (b.opening_balance<>0 OR b.closing_balance<>0)) AS has_balance
+            FROM money_account a
+            LEFT JOIN cash_transaction t ON t.company_id=a.company_id AND t.money_account_id=a.id AND t.currency=a.currency
+                AND t.deleted_at IS NULL AND t.occurred_at<CAST(:finish AS date)+1
+            LEFT JOIN legs l ON l.id=t.id
+            WHERE a.company_id=:company
+            GROUP BY a.id
+            SQL, ['company' => $companyId, 'start' => $from->format('Y-m-d'), 'finish' => $to->format('Y-m-d')]);
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(string) $row['id']] = ['incoming' => (string) ($row['incoming'] ?? '0.00'), 'outgoing' => (string) ($row['outgoing'] ?? '0.00'), 'last' => $row['last_day'], 'has_balance' => (bool) $row['has_balance']];
+        }
+
+        return $result;
+    }
 }

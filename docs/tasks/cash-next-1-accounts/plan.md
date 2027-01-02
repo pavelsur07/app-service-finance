@@ -68,7 +68,7 @@ MEDIUM. stage_base_commit dae1e5829.
 
 ## Stage 3 — отчёт и Excel
 
-HIGH-LOCAL. Базу записать перед 3.1.
+HIGH-LOCAL. stage_base_commit c0a7f1bc8.
 3.1 Тесты периодов, переводов, закрытия, DTO и запросы. 3.2 Дневной регистр, экспорт, OpenAPI и архитектура.
 Готово при совпадении Excel и API, сохранении истории и причин расхождения, проверках маршрутов как в Stage 1. PHPUnit Cash и Finance, PHPStan и CS. Ревью сверки по валютам, точности и количества запросов.
 

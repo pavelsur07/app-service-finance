@@ -1435,6 +1435,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/account-balances/{id}/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_api_cash_account_balances_daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/accounts/{id}/close": {
         parameters: {
             query?: never;
@@ -1461,6 +1477,22 @@ export interface paths {
         get: operations["get_api_cash_accounts_list"];
         put?: never;
         post: operations["post_api_cash_accounts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/account-balances/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_api_cash_account_balances_export"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7604,6 +7636,8 @@ export interface components {
             rows: components["schemas"]["BalanceReportRow"][];
         };
         AccountBalancesResponse: {
+            /** Format: date */
+            today: string;
             period: {
                 /** Format: date */
                 from: string;
@@ -7617,13 +7651,32 @@ export interface components {
             recalc_from: string;
             currencies: {
                 currency: string;
+                closing_by_type: {
+                    [key: string]: string;
+                };
                 total: {
+                    transfer_inflow: string;
+                    transfer_outflow: string;
+                    change: string;
+                    difference: string;
                     opening: string;
                     inflow: string;
                     outflow: string;
                     closing: string;
                 };
                 accounts: {
+                    type: string;
+                    last_digits: string | null;
+                    minimum_safe_balance: string;
+                    last_operation_date: string | null;
+                    transfer_inflow: string;
+                    transfer_outflow: string;
+                    change: string;
+                    closed: boolean;
+                    empty: boolean;
+                    below_minimum: boolean;
+                    stale: boolean;
+                    closed_balance: boolean;
                     /** Format: uuid */
                     id: string;
                     name: string;
@@ -7642,6 +7695,18 @@ export interface components {
                     } | null;
                 }[];
             }[];
+        };
+        AccountDailyBalancesResponse: {
+            /** Format: uuid */
+            id: string;
+            days: {
+                /** Format: date */
+                date: string;
+                closing: string;
+            }[];
+            details: {
+                [key: string]: string;
+            };
         };
         MoneyAccountSavedResponse: {
             id: string;
@@ -15012,6 +15077,52 @@ export interface operations {
             };
         };
     };
+    get_api_cash_account_balances_daily: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Остатки по дням и реквизиты счёта */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDailyBalancesResponse"];
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_accounts_close: {
         parameters: {
             query?: never;
@@ -15138,6 +15249,43 @@ export interface operations {
                 content?: never;
             };
             /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_account_balances_export: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отчёт Excel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период */
             422: {
                 headers: {
                     [name: string]: unknown;
