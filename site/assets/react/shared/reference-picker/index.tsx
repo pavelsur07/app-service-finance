@@ -6,6 +6,7 @@ import type { PanelProps } from './ReferencePanel';
 import { indexItems } from './model';
 
 interface Props extends PanelProps {
+    renderPanel?: (props: PanelProps) => JSX.Element;
     active?: boolean;
     autoOpen?: boolean;
     value?: string;
@@ -13,7 +14,7 @@ interface Props extends PanelProps {
     placeholder?: string;
     label?: string;
     dialogLabel?: string;
-    buttonProps?: FilterPillProps['buttonProps'];
+    buttonProps?: FilterPillProps['buttonProps'] & { 'aria-disabled'?: boolean };
     disabled?: boolean;
     icon?: string;
     size?: 's' | 'm';
@@ -24,6 +25,7 @@ interface TriggerProps extends Props {
 }
 function Trigger({
     variant,
+    renderPanel = (props) => <ReferencePanel {...props} />,
     active: activeOverride,
     value,
     selectedId = value,
@@ -83,9 +85,9 @@ function Trigger({
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls={open ? uid : undefined}
-                onClick={() => setOpen(!open)}
+                onClick={() => !buttonProps?.['aria-disabled'] && setOpen(!open)}
                 onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') {
+                    if (e.key === 'ArrowDown' && !buttonProps?.['aria-disabled']) {
                         e.preventDefault();
                         setOpen(true);
                     }
@@ -102,25 +104,18 @@ function Trigger({
             {open && (
                 <Floating reference anchor={button} close={close}>
                     <div id={uid} className="vf-reference-window" role="dialog" aria-label={dialogLabel ?? placeholder ?? title}>
-                        <ReferencePanel
-                            {...panel}
-                            close={close}
-                            selectedId={selectedId}
-                            selectedIds={selectedIds}
-                            onSelect={(item) => {
+                        {renderPanel({
+                            ...panel, close, selectedId, selectedIds,
+                            onSelect: (item) => {
                                 close();
                                 onSelect?.(item);
                                 onChange?.(item?.id ?? '');
-                            }}
-                            onApply={
-                                onApply
-                                    ? (ids) => {
-                                          close();
-                                          onApply(ids);
-                                      }
-                                    : undefined
-                            }
-                        />
+                            },
+                            onApply: onApply && ((ids) => {
+                                close();
+                                onApply(ids);
+                            }),
+                        })}
                     </div>
                 </Floating>
             )}

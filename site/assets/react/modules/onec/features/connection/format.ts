@@ -9,6 +9,9 @@ export function dateTimeRu(value: string | null): string {
 export interface LinkOption {
     id: string;
     label: string;
+    hint?: string;
+    disabled?: boolean;
+    disabledReason?: string;
 }
 
 /**
@@ -18,18 +21,20 @@ export interface LinkOption {
 export function linkOptions(bank: BankAccount, accounts: readonly MoneyAccount[]): LinkOption[] {
     const linked = bank.money_account_id;
     const options = accounts
-        .filter(({ id, currency }) => currency === bank.currency && (bank.present || id === linked))
-        .map(({ id, name, number }) => ({
+        .filter(({ id }) => bank.present || id === linked)
+        .map(({ id, name, number, currency }) => ({
             id,
-            label: [name, number].filter(Boolean).join(' ') + (number === bank.number ? ' · номер совпадает' : ''),
+            label: name,
+            hint: [number && '•••• ' + number.slice(-4), currency, number === bank.number && 'номер совпадает'].filter(Boolean).join(' · '),
+            disabledReason: currency === bank.currency ? undefined : 'Нужна валюта ' + bank.currency,
         }));
 
-    return linked === null || options.some(({ id }) => id === linked) ? options : [{ id: linked, label: 'Привязанный счёт недоступен' }, ...options];
+    return linked === null || options.some(({ id }) => id === linked) ? options : [{ id: linked, label: 'Привязанный счёт недоступен', disabled: true }, ...options];
 }
 
 /** Выбор в списке; если выбранный счёт из него пропал — текущая привязка, а не прежний id. */
 export function currentChoice(selected: string, linked: string, options: readonly LinkOption[]): string {
-    return selected === '' || options.some(({ id }) => id === selected) ? selected : linked;
+    return selected === '' || options.some(item => item.id === selected && !item.disabled && !item.disabledReason) ? selected : linked;
 }
 
 export interface PackageOutcome {

@@ -1,4 +1,4 @@
-import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { SalesPlanPageProps } from './types';
@@ -32,19 +32,14 @@ export function ProductPills({ channel, selectedTags, channelLabels, tags, onCha
                 )}
             </FilterPill>
             {tags.length > 0 && (
-                <FilterPill
-                    label={selectedTags.length > 0 ? `Теги: ${selectedTags.length}` : 'Теги'}
-                    active={selectedTags.length > 0}
+                <ReferencePill
+                    label={selectedTags.length ? `Теги: ${selectedTags.length}` : 'Теги'}
                     dialogLabel="Фильтр по тегам"
-                >
-                    {(close) => (
-                        <CheckListPicker
-                            items={tags.map(({ id, name }) => ({ id, label: name }))}
-                            selectedIds={selectedTags}
-                            onApply={(ids) => { close(); onTags(ids); }}
-                        />
-                    )}
-                </FilterPill>
+                    items={tags}
+                    inListOrder
+                    selectedIds={selectedTags}
+                    onApply={onTags}
+                />
             )}
         </>
     );

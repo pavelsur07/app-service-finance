@@ -1,7 +1,7 @@
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useCallback, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
+import { ReferenceField } from '@/react/shared/reference-picker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { cn } from '@/react/shared/lib/cn';
 import { Modal } from '@/react/shared/ui/Modal';
@@ -29,7 +29,6 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
     const [errors, setErrors] = useState<FormErrors>({});
     const [failure, setFailure] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [picking, setPicking] = useState(initial.listing === null);
     const found = useRef(new Map<string, SelfBuyoutListing>());
     const set = (patch: Partial<FormValues>): void => setValues((current) => ({ ...current, ...patch }));
     const load = useCallback(async (query: string, signal: AbortSignal): Promise<PickerItem[]> => {
@@ -74,36 +73,28 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                 {failure !== null && <div className="alert alert-danger" role="alert">{failure}</div>}
                 <div className="mb-3">
                     <span className="form-label">Товар</span>
-                    {editing || !picking ? (
-                        <div className="d-flex align-items-start justify-content-between gap-2">
-                            <div>
-                                <div>{selected.title}</div>
-                                {selected.meta !== '' && <div className="text-secondary small">{selected.meta}</div>}
-                            </div>
-                            {!editing && <button type="button" className="btn btn-sm" onClick={() => setPicking(true)}>Другой товар</button>}
-                        </div>
+                    {editing ? (
+                        <div>{selected.title}</div>
                     ) : (
-                        <div className={cn('border rounded', errors.listing !== undefined && 'border-danger')}>
-                            <ListPicker
-                                items={[]}
-                                selectedId={values.listing?.id ?? ''}
-                                onSelect={(item) => {
-                                    const listing = item === null ? undefined : found.current.get(item.id);
-                                    if (listing !== undefined) {
-                                        set({ listing });
-                                        setPicking(false);
-                                    }
-                                }}
-                                search={{
-                                    placeholder: 'SKU, артикул или название',
-                                    ariaLabel: 'Поиск товара',
-                                    emptyText: 'Товар не найден среди активных.',
-                                    hint: 'Введите хотя бы 2 символа.',
-                                    load,
-                                }}
-                            />
-                        </div>
+                        <ReferenceField
+                            items={[]}
+                            value={values.listing?.id ?? ''}
+                            label={values.listing ? selected.title : 'Выберите товар'}
+                            buttonProps={{ 'aria-label': 'Товар', 'aria-invalid': !!errors.listing }}
+                            onSelect={(item) => {
+                                const listing = item && found.current.get(item.id);
+                                if (listing) set({ listing });
+                            }}
+                            search={{
+                                placeholder: 'SKU, артикул или название',
+                                ariaLabel: 'Поиск товара',
+                                emptyText: 'Товар не найден среди активных.',
+                                hint: 'Введите хотя бы 2 символа.',
+                                load,
+                            }}
+                        />
                     )}
+                    {selected.meta && <div className="text-secondary small">{selected.meta}</div>}
                     {errors.listing !== undefined && <FieldError>{errors.listing}</FieldError>}
                 </div>
                 <div className="row">

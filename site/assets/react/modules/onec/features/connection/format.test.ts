@@ -21,17 +21,18 @@ describe('dateTimeRu', () => {
 describe('linkOptions', () => {
     it('предлагает счета той же валюты и отмечает совпавший номер', () => {
         expect(linkOptions(bank(), accounts)).toEqual([
-            { id: 'm1', label: 'Расчётный 40702 · номер совпадает' },
-            { id: 'm2', label: 'Касса' },
+            { id: 'm1', label: 'Расчётный', hint: '•••• 0702 · RUB · номер совпадает' },
+            { id: 'm2', label: 'Касса', hint: 'RUB' },
+            { id: 'm3', label: 'Долларовый', hint: '•••• 1 · USD', disabledReason: 'Нужна валюта RUB' },
         ]);
     });
 
     it('сохраняет недоступный привязанный счёт', () => {
-        expect(linkOptions(bank({ money_account_id: 'gone' }), accounts)[0]).toEqual({ id: 'gone', label: 'Привязанный счёт недоступен' });
+        expect(linkOptions(bank({ money_account_id: 'gone' }), accounts)[0]).toEqual({ id: 'gone', label: 'Привязанный счёт недоступен', disabled: true });
     });
 
     it('исчезнувшему из 1С счёту оставляет только текущую привязку', () => {
-        expect(linkOptions(bank({ present: false, money_account_id: 'm2' }), accounts)).toEqual([{ id: 'm2', label: 'Касса' }]);
+        expect(linkOptions(bank({ present: false, money_account_id: 'm2' }), accounts)).toEqual([{ id: 'm2', label: 'Касса', hint: 'RUB' }]);
         expect(linkOptions(bank({ present: false }), accounts)).toEqual([]);
     });
 });
@@ -40,6 +41,8 @@ describe('currentChoice', () => {
     it('возвращает к привязке, если после отказа счёт пропал из списка', () => {
         const linked = bank({ money_account_id: 'm1' });
         expect(currentChoice('m2', 'm1', linkOptions(linked, accounts))).toBe('m2');
+        expect(currentChoice('m3', 'm1', linkOptions(linked, accounts))).toBe('m1');
+        expect(currentChoice('m3', 'm3', linkOptions(bank({ money_account_id: 'm3' }), accounts))).toBe('m3');
         expect(currentChoice('m2', 'm1', linkOptions(linked, accounts.slice(0, 1)))).toBe('m1');
         expect(currentChoice('m2', '', linkOptions(bank(), accounts.slice(0, 1)))).toBe('');
         expect(currentChoice('', 'm1', linkOptions(linked, accounts))).toBe('');

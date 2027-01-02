@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { ReferenceCell } from '@/react/shared/reference-picker';
+import { useEffect, useState } from 'react';
 import type { BankAccount, MoneyAccount, Pending } from './connection.types';
 import { currentChoice, linkOptions } from './format';
 
@@ -50,14 +51,16 @@ interface LinkProps extends Omit<BankAccountsCardProps, 'items' | 'pending'> {
 function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps): JSX.Element | null {
     const linked = item.money_account_id ?? '';
     const [choice, setChoice] = useState(linked);
-    const selectRef = useRef<HTMLSelectElement>(null);
     // Новая привязка в карточке сбрасывает выбор.
     useEffect(() => setChoice(linked), [linked]);
     const options = linkOptions(item, moneyAccounts);
     const selected = currentChoice(choice, linked, options);
 
+    const account = options.find(({ id }) => id === selected);
+    const title = account && [account.label, account.hint].filter(Boolean).join(' · ');
+
     if (!canWrite) {
-        return linked === '' ? null : <div className="text-secondary mt-1">Денежный счёт: {options.find(({ id }) => id === linked)?.label}</div>;
+        return linked === '' ? null : <div className="text-secondary mt-1">Денежный счёт: {title}</div>;
     }
     if (!item.present && linked === '') {
         return null;
@@ -68,25 +71,25 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
             className="d-flex flex-wrap gap-2 mt-2"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (busy) {
+                if (busy || selected === linked) {
                     return;
                 }
                 // Кнопка после сохранения исчезнет — фокус остаётся в строке.
-                selectRef.current?.focus();
+                event.currentTarget.querySelector<HTMLButtonElement>('button[type=button]')?.focus();
                 onLink(item, selected === '' ? null : selected);
             }}
         >
-            <select
-                ref={selectRef}
-                className="form-select w-auto mw-100"
-                aria-label={`Денежный счёт для ${item.number}`}
-                value={selected}
-                aria-disabled={saving}
-                onChange={(event) => !saving && setChoice(event.target.value)}
-            >
-                <option value="">Без привязки</option>
-                {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            <div className="vf-reference-field">
+                <ReferenceCell
+                    label={title}
+                    items={options}
+                    buttonProps={{ 'aria-label': `Денежный счёт для ${item.number}`, 'aria-disabled': saving }}
+                    value={selected}
+                    placeholder="Без привязки"
+                    allLabel="Без привязки"
+                    onChange={(id) => !saving && setChoice(id)}
+                />
+            </div>
             {(selected !== linked || saving) && (
                 <button type="submit" className="btn btn-primary" aria-disabled={busy}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
             )}

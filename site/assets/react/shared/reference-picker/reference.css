@@ -164,6 +164,9 @@
     gap: var(--vf-ref-gap);
     max-width: 856px;
 }
+.vf-reference-field > .vf-reference-cell button {
+    width: 100%;
+}
 .vf-reference-cell button {
     max-width: 100%;
     white-space: normal;

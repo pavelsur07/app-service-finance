@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useEffect, useState } from 'react';
 import { groupClients, levels, visibleIds, type Cabinet, type Command, type Scope } from './model';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -65,6 +66,7 @@ export function Portfolio({ data, run, switchCsrf }: PortfolioProps) {
     const params = new URLSearchParams(location.search);
     const screen = params.get('view') ?? 'clients';
     const groups = groupClients(data.clients);
+    const [employee, setEmployee] = useState(() => params.get('employee') ?? '');
     const [card, open] = useState('');
     const [picker, pick] = useState(false);
     const [needle, find] = useState('');
@@ -267,20 +269,16 @@ export function Portfolio({ data, run, switchCsrf }: PortfolioProps) {
                             </select>
                         </div>
                         {data.manager && (
-                            <div className="col-md">
-                                <select
+                            <div className="vf-reference-column">
+                                <ReferenceField
                                     name="employee"
-                                    className="form-select"
-                                    aria-label="Исполнитель"
-                                    defaultValue={params.get('employee') ?? ''}
-                                >
-                                    <option value="">Все исполнители</option>
-                                    {Object.entries(data.team).map(([id, email]) => (
-                                        <option value={id} key={id}>
-                                            {email}
-                                        </option>
-                                    ))}
-                                </select>
+                                    buttonProps={{ 'aria-label': 'Исполнитель' }}
+                                    items={Object.entries(data.team).map(([id, name]) => ({ id, name }))}
+                                    value={employee}
+                                    onChange={setEmployee}
+                                    placeholder="Все исполнители"
+                                    allLabel="Все исполнители"
+                                />
                             </div>
                         )}
                         <div className="col-auto">
