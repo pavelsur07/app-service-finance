@@ -122,6 +122,18 @@ final class PackagesTest extends WebTestCaseBase
         self::assertSame('movement_changed', $this->decode($client)['items'][0]['code']);
         self::assertSame(['25000.00'], $db->fetchFirstColumn("SELECT amount FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$company]));
 
+        // Новое движение закрытого периода не создаётся и видно в ошибках и карточке.
+        $db->executeStatement("UPDATE companies SET finance_lock_before = '2100-01-01' WHERE id = ?", [$company]);
+        $loaded = $statement['operations'][0];
+        $statement['operations'][0]['id'] = Uuid::uuid7()->toString();
+        $closed = $repeat();
+        self::assertSame([0, 1, 1], [$closed['created'], $closed['errors'], $closed['closed_period']]);
+        $client->request('GET', '/api/onec/v1/imports/'.$package['package_id'].'/errors', server: $headers);
+        self::assertEquals([['part' => 1, 'document' => null, 'code' => 'closed_period']], $this->decode($client)['items']);
+        self::assertSame(1, (int) $db->fetchOne("SELECT COUNT(*) FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$company]));
+        $db->executeStatement('UPDATE companies SET finance_lock_before = NULL WHERE id = ?', [$company]);
+        $statement['operations'][0] = $loaded;
+
         $db->executeStatement("UPDATE cash_transaction SET deleted_at = CURRENT_TIMESTAMP WHERE company_id = ? AND import_source = 'onec'", [$company]);
         $statement['operations'][0]['status']['deletion_mark'] = true;
         $cancelled = $repeat();
@@ -299,6 +311,44 @@ final class PackagesTest extends WebTestCaseBase
         self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
         $client->request('GET', $url, server: $auth);
         self::assertSame('completed', $read()['status']);
+    }
+
+    public function testPackageOfUnavailableConnectionFailsVisiblyAndResendQueuesItAgain(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $body = $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'documents' => []]);
+        $this->send($client, $token, $body);
+        $message = $this->pipeline()->getSent()[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+        $status = fn (string $value): int|string => $this->em()->getConnection()->executeStatement('UPDATE onec_connection SET status = ? WHERE id = ?', [$value, $message->connectionId]);
+
+        $status('error');
+        $handler($message);
+        $status('connected');
+
+        $client->request('GET', '/api/onec/v1/imports/'.$id.'/errors', server: $auth);
+        self::assertSame('failed', $this->decode($client)['status']);
+        self::assertSame('connection_unavailable', $this->decode($client)['items'][0]['code']);
+
+        self::assertTrue($this->send($client, $token, $body)['duplicate']);
+        $queued = $this->pipeline()->getSent();
+        self::assertCount(1, $queued);
+        $again = $queued[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $again);
+        $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+        $handler($again);
+        $client->request('GET', '/api/onec/v1/imports/'.$id, server: $auth);
+        self::assertSame('completed', $this->decode($client)['status']);
+
+        // Готовый результат отключение не затирает.
+        $status('disabled');
+        $handler(new \App\OneC\Message\ImportPackage($message->companyId, $message->connectionId, $id, true));
+        $status('connected');
+        $client->request('GET', '/api/onec/v1/imports/'.$id, server: $auth);
+        self::assertSame('completed', $this->decode($client)['status']);
     }
 
     public function testResourceRoutesInferKindAndPreserveBytes(): void

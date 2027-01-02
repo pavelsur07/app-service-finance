@@ -30,7 +30,7 @@ final readonly class ImportPackageHandler
         $parts = $db->fetchAllAssociative(<<<'SQL'
             SELECT p.part, p.parts_total, p.storage_path, p.sha256, p.document_count
             FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
-            WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
+            WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ?
             ORDER BY p.part
             SQL, $ids);
         if ([] === $parts || \count($parts) !== (int) $parts[0]['parts_total']) {
@@ -50,12 +50,24 @@ final readonly class ImportPackageHandler
         $file->rewind();
         $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message, $parts): void {
             $header = $db->fetchAssociative(<<<'SQL'
-                SELECT p.*, c.base_id FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
-                WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
-                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR CAST(? AS boolean))
+                SELECT p.*, c.base_id, c.status AS connection_status FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
+                WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ?
+                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' IN ('processing_failed', 'connection_unavailable') OR CAST(? AS boolean))
                 FOR KEY SHARE OF c FOR UPDATE OF p
                 SQL, [...$ids, $message->reprocess ? 'true' : 'false']);
             if (false === $header) {
+                return;
+            }
+            if ('connected' !== $header['connection_status']) {
+                // Статус под блокировкой. queued_at снимается: повтор части после
+                // восстановления подключения снова поставит пакет в очередь.
+                $db->executeStatement(<<<'SQL'
+                    UPDATE onec_package SET queued_at = NULL,
+                        import_result = '{"error":"Подключение было недоступно во время обработки. Повторите отправку пакета.","code":"connection_unavailable"}'::jsonb
+                    WHERE connection_id = ? AND package_id = ? AND part = 1
+                        AND (import_result IS NULL OR import_result->>'code' IN ('processing_failed', 'connection_unavailable'))
+                    SQL, [$message->connectionId, $message->packageId]);
+
                 return;
             }
             $allowed = $db->fetchFirstColumn('SELECT guid FROM onec_organization WHERE connection_id = ? AND export_allowed AND present FOR SHARE', [$message->connectionId]);

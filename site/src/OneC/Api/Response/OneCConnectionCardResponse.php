@@ -74,7 +74,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'parts_received', type: 'integer'),
                 new OA\Property(property: 'state', description: 'receiving — ждём остальные части, pending — результата ещё нет', type: 'string', enum: ['receiving', 'pending', 'processed', 'failed']),
                 new OA\Property(property: 'error', type: 'string', nullable: true),
-                new OA\Property(property: 'result', description: 'applied и cancelled — счета, created…unlinked — выписки', required: ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors'], properties: [
+                new OA\Property(property: 'result', description: 'applied и cancelled — счета, created…unlinked — выписки', required: ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period'], properties: [
                     new OA\Property(property: 'applied', type: 'integer'),
                     new OA\Property(property: 'cancelled', type: 'integer'),
                     new OA\Property(property: 'created', type: 'integer'),
@@ -82,6 +82,7 @@ use OpenApi\Attributes as OA;
                     new OA\Property(property: 'skipped', type: 'integer'),
                     new OA\Property(property: 'unlinked', type: 'integer'),
                     new OA\Property(property: 'errors', type: 'integer'),
+                    new OA\Property(property: 'closed_period', description: 'Входит в errors: операции закрытого периода не созданы', type: 'integer'),
                 ], type: 'object', nullable: true),
                 new OA\Property(property: 'warnings', type: 'array', items: new OA\Items(type: 'string')),
                 new OA\Property(property: 'parts', description: 'Первые части пакета для скачивания сырья', type: 'array', items: new OA\Items(
@@ -101,7 +102,7 @@ use OpenApi\Attributes as OA;
 )]
 final readonly class OneCConnectionCardResponse
 {
-    private const COUNTERS = ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors'];
+    private const COUNTERS = ['applied', 'cancelled', 'created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period'];
 
     /**
      * @param list<OneCOrganization> $organizations

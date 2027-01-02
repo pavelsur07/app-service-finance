@@ -271,7 +271,7 @@ final readonly class SyncBankConnectionHandler
 
             $counters->created += $result->created;
             $counters->skippedDuplicates += $result->skippedDuplicates;
-            $counters->errors += $result->errors;
+            $counters->errors += $result->errors + $result->closedPeriod;
         }
     }
 

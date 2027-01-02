@@ -49,7 +49,7 @@ final readonly class ImportStatementsAction
             }
         }
         $log = $this->cash->startStatementImportLog($company, 'onec');
-        $created = $duplicates = $errors = $skipped = $unlinked = 0;
+        $created = $duplicates = $errors = $closed_period = $skipped = $unlinked = 0;
         $matched = \count(array_filter(array_column($accounts, 'money_account_id')));
         try {
             $this->em->flush();
@@ -121,9 +121,12 @@ final readonly class ImportStatementsAction
                         $result = $this->cash->importBankStatementDay($company, $target, 'onec', $day, $log);
                         $created += $result->created;
                         $duplicates += $result->skippedDuplicates;
-                        $errors += $result->errors;
-                        for ($i = 0; $i < $result->errors && \count($issues) < 100; ++$i) {
-                            $issues[] = ['part' => $part, 'document' => null, 'code' => 'currency_mismatch'];
+                        $errors += $result->errors + $result->closedPeriod;
+                        $closed_period += $result->closedPeriod;
+                        foreach (['currency_mismatch' => $result->errors, 'closed_period' => $result->closedPeriod] as $code => $count) {
+                            for ($i = 0; $i < $count && \count($issues) < 100; ++$i) {
+                                $issues[] = ['part' => $part, 'document' => null, 'code' => $code];
+                            }
                         }
                     }
                 }
@@ -149,7 +152,7 @@ final readonly class ImportStatementsAction
             ];
         }
 
-        return compact('reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched', 'issues');
+        return compact('reconciliation', 'created', 'duplicates', 'errors', 'closed_period', 'skipped', 'unlinked', 'matched', 'issues');
     }
 
     /** @param array<string,mixed> $previous */

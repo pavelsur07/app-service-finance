@@ -126,6 +126,20 @@ final class SyncBankConnectionHandlerTest extends IntegrationTestCase
         $this->assertNoSensitiveDataInLogs();
     }
 
+    public function testClosedPeriodLineIsReportedAndOpenDaysAreLoaded(): void
+    {
+        $this->em->getConnection()->executeStatement('UPDATE companies SET finance_lock_before = ? WHERE id = ?', [$this->daysAgo(1), $this->companyId]);
+        $this->bank->days[$this->daysAgo(3)] = [$this->line('closed-1', BankDirection::CREDIT, '1000.00', $this->daysAgo(3))];
+        $this->bank->days[$this->daysAgo(0)] = [$this->line('open-1', BankDirection::CREDIT, '250.00', $this->daysAgo(0))];
+
+        $this->handle();
+
+        self::assertSame(1, $this->countTransactions());
+        self::assertSame($this->daysAgo(0), $this->cursorDate());
+        $log = $this->requireLastImportLog();
+        self::assertSame([1, 1], [(int) $log['created_count'], (int) $log['errors_count']]);
+    }
+
     public function testRepeatedRunStartsDayBeforeCursorAndAddsNoDuplicates(): void
     {
         $this->bank->days[$this->daysAgo(1)] = [$this->line('in-1', BankDirection::CREDIT, '10.00', $this->daysAgo(1))];

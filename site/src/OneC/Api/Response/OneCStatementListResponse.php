@@ -21,12 +21,13 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'period_to', type: 'string', format: 'date'),
                 new OA\Property(property: 'state', description: 'receiving — ждём остальные части, pending — результата ещё нет', type: 'string', enum: ['receiving', 'pending', 'processed', 'failed']),
                 new OA\Property(property: 'error', type: 'string', nullable: true),
-                new OA\Property(property: 'result', required: ['created', 'duplicates', 'skipped', 'unlinked', 'errors'], properties: [
+                new OA\Property(property: 'result', required: ['created', 'duplicates', 'skipped', 'unlinked', 'errors', 'closed_period'], properties: [
                     new OA\Property(property: 'created', type: 'integer'),
                     new OA\Property(property: 'duplicates', type: 'integer'),
                     new OA\Property(property: 'skipped', type: 'integer'),
                     new OA\Property(property: 'unlinked', type: 'integer'),
                     new OA\Property(property: 'errors', type: 'integer'),
+                    new OA\Property(property: 'closed_period', description: 'Входит в errors: операции закрытого периода не созданы', type: 'integer'),
                 ], type: 'object', nullable: true),
                 new OA\Property(property: 'accounts', type: 'array', items: new OA\Items(
                     required: ['id', 'number', 'currency', 'onec_opening', 'onec_closing', 'dds_opening', 'dds_closing', 'delta_opening', 'delta_closing', 'reconciled', 'money_account_id'],
@@ -101,6 +102,7 @@ final readonly class OneCStatementListResponse
                     'skipped' => $result['skipped'] ?? 0,
                     'unlinked' => $result['unlinked'] ?? 0,
                     'errors' => $result['errors'] ?? 0,
+                    'closed_period' => $result['closed_period'] ?? 0,
                 ] : null,
                 'accounts' => $accounts,
             ];

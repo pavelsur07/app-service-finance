@@ -169,6 +169,9 @@ export interface paths {
          *     Сверьте операцию вручную. Исходные данные ДДС сохранены.
          *     currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
          *     account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
+         *     closed_period — период закрыт в кабинете, операция не создана. Откройте период и отправьте новый пакет.
+         *     connection_unavailable — подключение было недоступно во время обработки. Восстановите его и повторите
+         *     часть с теми же байтами.
          *     processing_failed или import_failed — обратитесь в поддержку с package_id. Исправленные данные
          *     отправьте полным пакетом с новым package_id.
          */
@@ -10809,6 +10812,8 @@ export interface components {
                     skipped: number;
                     unlinked: number;
                     errors: number;
+                    /** @description Входит в errors: операции закрытого периода не созданы */
+                    closed_period: number;
                 } | null;
                 warnings: string[];
                 /** @description Первые части пакета для скачивания сырья */
@@ -10898,6 +10903,8 @@ export interface components {
                     skipped: number;
                     unlinked: number;
                     errors: number;
+                    /** @description Входит в errors: операции закрытого периода не созданы */
+                    closed_period: number;
                 } | null;
                 accounts: {
                     /** Format: uuid */

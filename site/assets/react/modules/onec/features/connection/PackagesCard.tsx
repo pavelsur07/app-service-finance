@@ -1,7 +1,7 @@
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { ROUTES } from './connection.api';
 import type { Package } from './connection.types';
-import { dateTimeRu, packageOutcome } from './format';
+import { dateTimeRu, errorsText, packageOutcome } from './format';
 
 export function PackagesCard({ items }: { items: readonly Package[] }): JSX.Element {
     return (
@@ -30,7 +30,7 @@ function PackageRow({ item }: { item: Package }): JSX.Element {
             </div>
             <div className={failed ? 'text-danger' : undefined}>
                 {text}
-                {errors !== null && <>{' '}<span className={errors > 0 ? 'text-danger' : 'text-secondary'}>Ошибок {errors}</span></>}
+                {errors !== null && <>{' '}<span className={errors > 0 ? 'text-danger' : 'text-secondary'}>{errorsText(errors, item.result?.closed_period ?? 0)}</span></>}
             </div>
             <ul className="list-inline mb-0">
                 {item.parts.map((part) => (
