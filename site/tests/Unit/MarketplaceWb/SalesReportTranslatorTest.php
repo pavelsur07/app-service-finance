@@ -9,6 +9,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Domain\WbComponent;
 use App\MarketplaceWb\Domain\WbSourceTypeSeed;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SalesReportTranslatorTest extends TestCase
@@ -100,6 +101,34 @@ final class SalesReportTranslatorTest extends TestCase
     {
         self::assertSame([], $this->translate($this->row(['sellerOperName' => 'Хранение'])));
         self::assertSame('UNKNOWN', $this->translate(['techSize' => ''] + $this->sale())[0]->size);
+    }
+
+    /**
+     * Деньги, которые правила не читают, обязаны попасть на экран решений, а не потеряться.
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, array{int, string|null}> $expected
+     */
+    #[DataProvider('unreadMoney')]
+    public function testUnreadMoneyWaitsForTranslatorFix(array $fields, array $expected): void
+    {
+        self::assertSame($expected, $this->summary($this->translate($this->row($fields))));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, array{int, string|null}>}>
+     */
+    public static function unreadMoney(): iterable
+    {
+        yield 'известное поле без правила' => [['sellerOperName' => 'Удержание', 'paymentSchedule' => '12.30'], ['wb:unread:paymentSchedule' => [1230, null]]];
+        yield 'поле, которого раньше не было' => [['sellerOperName' => 'Хранение', 'paidStorage' => '5', 'ecoFee' => '-7.1'], ['wb:field:paidStorage' => [-500, 'storage'], 'wb:unread:ecoFee' => [-710, null]]];
+        yield 'новый тип документа с выплатой' => [['docTypeName' => 'Сторно', 'forPay' => '40', 'acquiringFee' => '2'], ['wb:unread:docTypeName:сторно' => [4200, null]]];
+        yield 'новый тип документа только с выручкой' => [['docTypeName' => 'Сторно', 'quantity' => 2, 'retailPriceWithDisc' => '10'], ['wb:unread:docTypeName:сторно' => [2000, null]]];
+        yield 'вознаграждение ПВЗ под новым названием операции' => [['docTypeName' => 'Продажа', 'sellerOperName' => 'Выдача на ПВЗ', 'ppvzReward' => '7'], ['wb:unread:ppvzReward' => [700, null]]];
+        yield 'вознаграждение ПВЗ внутри выплаты второй раз не считается' => [['docTypeName' => 'Продажа', 'sellerOperName' => 'Компенсация', 'forPay' => '300', 'ppvzReward' => '7'], ['wb:payout:компенсация' => [30000, null]]];
+        yield 'выплата и эквайринг нового типа документа гасят друг друга' => [['docTypeName' => 'Сторно', 'forPay' => '40', 'acquiringFee' => '-40', 'ppvzReward' => '7'], ['wb:unread:docTypeName:сторно' => [4000, null]]];
+        yield 'нулевые, текстовые и похожие на номер значения — не деньги' => [['ecoFee' => '0.00', 'newName' => 'текст', 'newDate' => '2027-01-02', 'newId' => '4816449982144', 'newPercent' => 5.5], []];
+        yield 'номера и расчётные поля WB уже разобраны' => [['stickerId' => '61005521440', 'kiz' => '352007', 'vw' => '470', 'vwNds' => '94', 'ppvzSalesCommission' => '3', 'retailPrice' => '100'], []];
     }
 
     /**

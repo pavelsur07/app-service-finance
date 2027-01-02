@@ -142,7 +142,9 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertSame([-8000, -5000, -3000], [$this->day()['total_minor'], $this->day()['canon_minor'], $this->day()['quarantine_minor']]);
         self::assertSame(['pending', 'Кросс-докинг'], array_values((array) $this->connection->fetchAssociative("SELECT status, name FROM moz_source_type WHERE source_type = 'ozon:service:12'")));
 
-        $this->connection->executeStatement("UPDATE moz_quarantine SET quarantined_at = '2026-11-09 09:00:00' WHERE company_id = ?", [$this->companyId]);
+        $this->connection->executeStatement("UPDATE moz_source_type SET first_seen_at = '2026-11-09 09:00:00' WHERE source_type = 'ozon:service:12'");
+        // день перевели заново перед проверкой: возраст кода от этого не обнуляется
+        $this->connection->executeStatement("UPDATE moz_quarantine SET quarantined_at = '2026-11-11 09:00:00' WHERE company_id = ?", [$this->companyId]);
         self::assertSame(Command::FAILURE, $this->healthCheck());
 
         $this->connection->executeStatement("UPDATE moz_source_type SET kind = 'logistics_to', status = 'confirmed' WHERE source_type = 'ozon:service:12'");
