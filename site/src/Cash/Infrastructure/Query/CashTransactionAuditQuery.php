@@ -44,7 +44,8 @@ final readonly class CashTransactionAuditQuery
         }
         $term = trim($filter->q ?? '');
         if ('' !== $term) {
-            $amount = str_replace(',', '.', preg_replace('/\s+/u', '', $term) ?? '');
+            $compact = preg_replace('/\s+/u', '', $term) ?? '';
+            $amount = strtr(preg_replace('/\p{Sc}$/u', '', $compact) ?? '', [',' => '.', '−' => '-']);
             $params['term'] = $term;
             $search = 'strpos(lower(t.description), lower(:term)) > 0 OR strpos(lower(cp.display_name), lower(:term)) > 0 OR strpos(lower(cp.name), lower(:term)) > 0';
             if (preg_match('/^[+-]?\d+(?:\.\d{1,2})?$/D', $amount)) {

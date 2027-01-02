@@ -21,7 +21,8 @@ const leg = (i) => ({transaction_id:'leg'+i,account:accounts[i],amount:'100.00',
 const transfer = {id:props.id,occurred_at:day,version:'v',description:'Перевод',rate:null,source:leg(0),target:leg(2),
   actions:{edit:true,delete:true,restore:false},deleted_at:null,edit_blocked_reason:null};
 const refunds = {visible:true,links:[],can_link:true,currency:'RUB',amount:'100.00',candidates:[{...side,id:'original',available:'100.00',account:'Банк'}]};
-let runReads=0;
+let emptyDeleted=false;
+let runReads=0, failNext=false;
 const run = {id:'run',filter:{from:day,to:day,accounts:[],rules:[],mode:'safe'},pending:4,counts:[],reasons:[],totals_by_reason:[],
   totals:[{direction:'INFLOW',currency:'RUB',amount:'100.00',count:1}],items:[],total:0,confirmed_at:null,can_confirm:true,dispatch_failed:false};
 function api(url, payload, method) {
@@ -33,12 +34,17 @@ function api(url, payload, method) {
   if(url.searchParams.get('from')==='invalid') return {status:422,error:{code:'validation_failed',message:'Неверная дата'}};
   switch(url.pathname) {
     case '/api/cash/auto-rule-runs': return {items:[{id:'run',confirmed_at:day+'T12:00:00+03:00'}]};
-    case '/api/cash/auto-rule-runs/run': runReads++; return run;
+    case '/api/cash/auto-rule-runs/run': runReads++;
+      if (failNext) {
+        failNext=false;
+        return { status:500, error:{code:'server',message:'Ошибка сервера'} };
+      }
+      return run;
     case '/api/cash/transactions/audit': return {actors:[{id:'owner',email:'author@example.test'}],page:1,total:2,limit:50,
       items:[null,{date:day,label:'Продажи',amount:'-1000.00',currency:'RUB'}].map((operation,i)=>({id:String(i),created_at:deleted.deleted_at,
         action:'UPDATE',actor:'author@example.test',transaction_id:side.id,operation,diff:{description:['до','после']}}))};
     case '/api/cash/transactions/deleted':
-    case '/api/cash/transfers/deleted': return {items:[{...deleted,source:{account:'Банк',amount:'100.00',currency:'RUB'},target:{account:'Касса',amount:'100.00',currency:'RUB'}}],total:1,page:1,limit:50};
+    case '/api/cash/transfers/deleted': return emptyDeleted ? {total:0,items:[],page:1,limit:50} : {items:[{...deleted,source:{account:'Банк',amount:'100.00',currency:'RUB'},target:{account:'Касса',amount:'100.00',currency:'RUB'}}],total:1,page:1,limit:50};
     case '/api/cash/category-review': return review;
     case '/api/cash/assignment-queue': return queue;
     case '/api/cash/assignment-batches/last': return {batch:null};
@@ -101,14 +107,17 @@ testIsland(api, async ({page,open,clickText}) => {
   await operation('splits');
   await fits('.dds-splits');
   await clickText('Добавить строку');
-  await page.click('button[aria-label^="Статья, строка 2"]');
+  await page.focus('button[aria-label^="Статья, строка 2"]');
+  await page.keyboard.press('Enter');
   await page.waitForSelector('.vf-reference-window');
   await page.keyboard.press('Escape');
   await operation('refund-pl');
   await fits('.vf-cx-pick');
   assert.equal(await page.$$eval('.vf-cx-pick button',items=>items.length),5);
   assert.ok(await page.$('#refund-pl button.btn-primary:disabled'));
-  await page.click('.vf-cx-pick button');
+  await page.focus('.vf-cx-pick button');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
   assert.ok(await page.$('#refund-pl button.btn-primary:enabled'));
   await open('cash_transfer_pages','cash-transfer-pages',props,'','new');
   const field = name => '#cash-transfer-'+name;
@@ -153,8 +162,14 @@ testIsland(api, async ({page,open,clickText}) => {
   await fits('.vf-review-close');
   assert.ok(await page.$('.vf-review-close:disabled'));
   assert.ok((await body()).includes('Осталось решить 1'));
+  await page.setViewport({width:1280,height:820});
+  assert.equal(await page.$eval('.vf-review-decision .vf-reference-cell button',el=>el.offsetWidth),400);
   await page.click('.vf-review-decision .vf-reference-cell button');
   await page.waitForSelector('.vf-reference-window');
+  assert.ok(await page.$eval('.vf-reference-window',el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.width===400 && rect.left>=0 && rect.top>=0 && rect.bottom<=innerHeight && rect.right<=innerWidth;
+  }));
   await page.keyboard.press('Escape');
   review.items=[];
   review.counts.queue.pending=0;
@@ -197,6 +212,9 @@ testIsland(api, async ({page,open,clickText}) => {
   await open('cash_transfer_pages','cash-transfer-pages',props,'','deleted');
   await fits('.vf-cx-log');
   assert.ok((await body()).includes('author@example.test'));
+  emptyDeleted=true;
+  await pages('deleted');
+  await waitText('Нет удалённых операций');
   await pages('auto-rule-apply');
   await fits('[data-rule-run-preview]');
   const result = () => pages('auto-rule-apply','?run=run');
@@ -221,9 +239,12 @@ testIsland(api, async ({page,open,clickText}) => {
   await visible(true);
   await new Promise(resolve=>setTimeout(resolve,3500));
   assert.equal(runReads,previous);
+  await page.focus('[data-rule-run-results] a');
+  failNext=true;
   run.dispatch_failed=true;
   await visible(false);
   await waitText('Повторить отправку ожидающих');
+  assert.ok(await page.$('[data-rule-run-results] a:focus'));
   run.pending=0;
   run.dispatch_failed=false;
   await page.waitForSelector('[data-rule-run-confirm]',{hidden:true});

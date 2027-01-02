@@ -92,7 +92,6 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         self::assertSame('validation_failed', $this->decode($client)['error']['code']);
     }
 
-    /** Форма `diff`, которую разбирает auditChanges.ts: сущность в журнале — `{}`, из API приходит как `[]`. */
     public function testAuditCombinesPeriodAuthorActionAndSearchAcrossDeletedTransactions(): void
     {
         $client = static::createClient();
@@ -111,7 +110,7 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         $this->login($client, $owner, $company);
         $url = '/api/cash/transactions/audit?';
         $filter = 'from=2026-12-01&to=2026-12-01&action=UPDATE&actor='.$owner->getId();
-        foreach (['Север', 'аренду', '1 000,00'] as $term) {
+        foreach (['Север', 'аренду', '1 000,00', '−1 000,00 ₽'] as $term) {
             $client->request('GET', $url.$filter.'&q='.rawurlencode($term));
             self::assertResponseIsSuccessful();
             $data = $this->decode($client);
@@ -132,6 +131,7 @@ final class CashOperationsPagesApiTest extends WebTestCaseBase
         }
     }
 
+    /** Форма `diff`, которую разбирает auditChanges.ts: сущность в журнале — `{}`, из API приходит как `[]`. */
     public function testAuditKeepsShapeOfRelationChanges(): void
     {
         $client = static::createClient();
