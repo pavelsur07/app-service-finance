@@ -1,3 +1,4 @@
+import { plOptions } from '../common/references';
 import { CHARGE_TYPES } from '../common/dealRoutes.api';
 import { useState } from 'react';
 import { useSave } from '../common/useSave';
@@ -78,7 +79,7 @@ export function ChargeTypeFormWidget({ item, csrfToken, costSettings, canFinance
         <ChargeTypeFormView
             {...{ state, dirty, change, submit, autoCode, autoCat, saved, notice, canFinanceWrite }}
             edit={Boolean(item)}
-            categories={costSettings ? categories : null}
+            categories={costSettings ? plOptions(costSettings,'EXPENSE') : null}
             busy={save.busy}
             fields={save.fields}
             message={save.message}

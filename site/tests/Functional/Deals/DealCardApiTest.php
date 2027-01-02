@@ -516,10 +516,16 @@ final class DealCardApiTest extends WebTestCaseBase
         $second = new ChargeType(Uuid::uuid7()->toString(), $this->company, 'other', 'Монтаж');
         $this->em()->persist($second);
         $this->em()->persist(new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $group = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $group->setName('Расходы')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::SUBTOTAL);
+        $this->em()->persist($group);
         $ids = [];
         foreach (['Акт', 'Доставка', 'Монтаж', 'Скрытая'] as $name) {
             $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
             $category->setName($name)->setFlow('Акт' === $name ? PLFlow::INCOME : PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT)->setIsVisible('Скрытая' !== $name);
+            if ('Акт' !== $name) {
+                $category->setParent($group)->setLevel(2);
+            }
             $this->em()->persist($category);
             $ids[] = (string) $category->getId();
         }
@@ -534,7 +540,13 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         $this->client->jsonRequest('PUT', $url, ['name' => 'Старая форма', 'kind' => 'service', 'code' => 'DELIVERY', 'previousCategoryId' => null, 'expenseCategoryId' => null], $token);
         self::assertResponseStatusCodeSame(409);
-        self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);
+        $choices = $this->call('GET', '/financials')['choices'];
+        self::assertSame($ids[1], $choices['expenseMappings'][$a]);
+        $nodes = array_column($choices['categoryTree'], null, 'id');
+        self::assertSame($group->getId(), $nodes[$ids[1]]['parentId']);
+        self::assertFalse($nodes[$group->getId()]['selectable']);
+        self::assertArrayNotHasKey($ids[3], $nodes);
+        self::assertEqualsCanonicalizing(array_slice($ids, 0, 3), array_column($choices['categories'], 'id'));
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
         $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'plannedCost' => '35', 'vatMode' => 'included', 'vatRate' => 22]);
         foreach ([$a, $a, $b] as $type) {

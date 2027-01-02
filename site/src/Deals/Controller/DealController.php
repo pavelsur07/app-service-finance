@@ -94,7 +94,6 @@ final class DealController extends AbstractController
             'costSettings' => $read && $deal ? $planning->categoryChoices($companyId) : null,
             'canFinanceWrite' => $write,
             'csrfToken' => $tokens->getToken(DealsApiCsrfListener::TOKEN_ID)->getValue(),
-            'newPartyUrl' => $this->generateUrl('counterparty_new'),
         ] + $planning->formChoices($companyId)]);
     }
 
@@ -104,6 +103,7 @@ final class DealController extends AbstractController
         Request $request,
         string $id,
         DealRepository $dealRepository,
+        \App\Finance\Facade\PLCategoryFacade $categories,
         ChargeTypeRepository $chargeTypes,
         CsrfTokenManagerInterface $tokens,
     ): Response {
@@ -113,6 +113,10 @@ final class DealController extends AbstractController
         } catch (\Throwable $exception) {
             return $this->handleDealException($exception, $request);
         }
+
+        $expenses = $this->isGranted(ModuleAccess::FINANCE_READ)
+            ? array_column(array_filter($categories->inputTree((string) $company->getId(), \App\Finance\Enum\PLFlow::EXPENSE), static fn (array $row): bool => $row['selectable']), 'name', 'id')
+            : [];
 
         return $this->render('deals/show.html.twig', ['number' => $deal->getNumber(), 'props' => [
             'dealId' => $deal->getId(),
@@ -126,7 +130,7 @@ final class DealController extends AbstractController
             'itemKinds' => $this->options(DealItemKind::cases()),
             'adjustmentTypes' => $this->options(DealAdjustmentType::cases()),
             'chargeTypes' => array_map(
-                static fn (ChargeType $type): array => ['id' => (string) $type->getId(), 'label' => $type->getName()],
+                static fn (ChargeType $type): array => array_filter(['id' => (string) $type->getId(), 'label' => $type->getName(), 'hint' => $expenses[$type->expenseCategoryId() ?? ''] ?? null], static fn (mixed $value): bool => null !== $value),
                 $chargeTypes->findActiveByCompany($company),
             ),
         ]]);

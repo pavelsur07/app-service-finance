@@ -26,6 +26,9 @@ final class PayrollTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $props = json_decode((string) $page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('2026-03', $props['month']);
+        $choices = $props['choices'];
+        self::assertSame(array_keys($choices['categories']), array_column(array_filter($choices['categoryTree'], static fn (array $row): bool => $row['selectable']), 'id'));
+        self::assertSame(array_keys($choices['projects']), array_column($choices['projectTree'], 'id'));
         $body = ['intent' => 'employee', 'employee' => $employee, 'version' => 0];
         $client->jsonRequest('POST', '/payroll/change', $body);
         self::assertResponseStatusCodeSame(403);

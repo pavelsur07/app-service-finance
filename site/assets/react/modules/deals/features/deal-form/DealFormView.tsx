@@ -11,7 +11,9 @@ import { Charges } from './Charges';
 import { totals, type FormState } from './form';
 import type { DealFormProps } from './DealFormWidget';
 import { DealFormAside } from './DealFormAside';
-import { CounterpartyPicker } from './CounterpartyPicker';
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
+import { ReferenceField } from '@/react/shared/reference-picker';
+import { DealPair } from '../common/DealPair';
 import '../common/deals.css';
 
 interface Props {
@@ -75,11 +77,11 @@ export function DealFormView({
         const change = (v: string) =>
             main
                 ? set({ ...state, header: { ...h, [key]: v } })
-                : set({ ...state, terms: { ...t, [key]: v, ...(key === 'projectId' ? { centerId: '' } : {}) } });
+                : set({ ...state, terms: { ...t, [key]: v } });
         const attrs = {
             id: key,
             value,
-            disabled: main ? locked : key === 'centerId' && !t.projectId,
+            disabled: main && locked,
             className: (options ? 'form-select' : 'form-control') + (feedback(key) ? ' is-invalid' : ''),
         };
         return (
@@ -176,7 +178,7 @@ export function DealFormView({
                         <div className="card-header">
                             <h2 className="card-title">Основное</h2>
                         </div>
-                        <fieldset disabled={busy} className="card-body vf-docform-fields">
+                        <fieldset disabled={busy} className="card-body vf-docform-fields vf-reference-grid">
                             {field(
                                 'title',
                                 'Название',
@@ -191,17 +193,21 @@ export function DealFormView({
                                 undefined,
                                 'В этом месяце выручка сделки попадёт в ОПиУ.',
                             )}
-                            <CounterpartyPicker
-                                party={party}
-                                id={h.counterpartyId}
-                                locked={locked}
-                                newPartyUrl={props.newPartyUrl}
-                                error={feedback('counterpartyId')}
-                                onSelect={(counterpartyId, label) => {
-                                    setParty(label);
-                                    set({ ...state, header: { ...h, counterpartyId } });
-                                }}
-                            />
+                            <div className="vf-docform-fields__wide">
+                                <label htmlFor="party" className="form-label">Контрагент</label>
+                                <DirectoryReference
+                                    buttonProps={{ id: 'party', 'aria-invalid': Boolean(feedback('counterpartyId')) }}
+                                    placeholder="Без контрагента"
+                                    value={h.counterpartyId}
+                                    valueLabel={party}
+                                    disabled={locked}
+                                    onParty={(item) => {
+                                        setParty(item?.label ?? '');
+                                        set({ ...state, header: { ...h, counterpartyId: item?.id ?? '' } });
+                                    }}
+                                />
+                                {feedback('counterpartyId')}
+                            </div>
                         </fieldset>
                     </section>
                     <section className="card vf-docform-section">
@@ -220,7 +226,7 @@ export function DealFormView({
                         </div>
                         {open && (
                             <fieldset
-                                className="card-body vf-docform-fields"
+                                className="card-body vf-docform-fields vf-reference-grid"
                                 disabled={busy || card?.status === 'cancelled'}
                             >
                                 {field('contractNumber', 'Номер договора')}
@@ -231,19 +237,22 @@ export function DealFormView({
                                     undefined,
                                     'Для платёжного календаря и контроля сроков.',
                                 )}
-                                {field('managerId', 'Ответственный', members)}
-                                {field(
-                                    'projectId',
-                                    'Проект',
-                                    projects.map((p) => ({ id: p.id, label: p.name })),
-                                )}
-                                {field(
-                                    'centerId',
-                                    'ЦФО',
-                                    pairs
-                                        .filter((p) => p.projectDirectionId === t.projectId)
-                                        .map((p) => ({ id: p.responsibilityCenterId, label: p.responsibilityCenterName })),
-                                )}
+                                <div className="mb-3">
+                                    <label className="form-label" htmlFor="managerId">Ответственный</label>
+                                    <ReferenceField
+                                        items={members}
+                                        dictionary="members"
+                                        value={t.managerId}
+                                        allLabel="Не указан"
+                                        placeholder="Не указан"
+                                        buttonProps={{ id: 'managerId', 'aria-invalid': Boolean(feedback('managerId')) }}
+                                        onChange={(managerId) => set({ ...state, terms: { ...t, managerId } })}
+                                    />
+                                    {feedback('managerId')}
+                                </div>
+                                <DealPair projects={projects} pairs={pairs} value={{projectId:t.projectId,centerId:t.centerId}}
+                                    errors={{ projectId: feedback('projectId'), centerId: feedback('centerId') }}
+                                    requireProject onChange={pair=>set({...state,terms:{...t,...pair}})} />
                                 {field('paymentTerms', 'Условия оплаты')}
                                 {field('comment', 'Комментарий')}
                             </fieldset>

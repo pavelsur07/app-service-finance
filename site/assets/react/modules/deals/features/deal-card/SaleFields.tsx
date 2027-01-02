@@ -1,3 +1,4 @@
+import { ActionReference } from './FinancialAction';
 import { useState } from 'react';
 import { Amount } from '@/react/shared/ui/Amount';
 import type { DealCard } from './dealCard.types';
@@ -42,10 +43,8 @@ export function SaleFields({ card, data }: { card: DealCard; data: FinancialCard
                 return <div key={row.id} className="row g-2 align-items-center mb-2">
                     <div className="col-12 col-md-4 text-break">{row.name} · Осталось <Amount value={left} currency="₽" /></div>
                     <div className="col-12 col-md-4">
-                        <select name={'costItems.' + row.id} aria-label={'Позиция расхода · ' + row.name} className="form-select" defaultValue={linked ?? ''} disabled={Boolean(linked) || left !== row.amount}>
-                            <option value="">Общий расход</option>
-                            {card.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                        </select>
+                        <ActionReference cell optional name={'costItems.' + row.id} label={'Позиция расхода · ' + row.name}
+                            value={linked} disabled={Boolean(linked) || left !== row.amount} options={card.items} />
                     </div>
                     <div className="col-12 col-md-4">
                         <input className="form-control" inputMode="decimal" name={'costAmounts.' + row.id} aria-label={'Затраты в акте · ' + row.name} placeholder="Автоматически, ₽" disabled={Boolean(linked)} />

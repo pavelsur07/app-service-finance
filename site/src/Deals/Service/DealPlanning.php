@@ -13,7 +13,6 @@ use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
-use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
 use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Connection;
@@ -28,15 +27,16 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function categoryChoices(string $companyId, bool $includeTypeNames = false): array
     {
+        $tree = $this->categories->inputTree($companyId);
         $items = [];
-        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
-            if ($category->isVisible && PLCategoryType::LEAF_INPUT === $category->type) {
-                $items[] = ['id' => $category->id, 'name' => $category->name, 'code' => $category->code, 'flow' => $category->flow->value];
+        foreach ($tree as $node) {
+            if ($node['selectable']) {
+                $items[] = ['id' => $node['id'], 'name' => $node['name'], 'code' => $node['code'], 'flow' => $node['flow']];
             }
         }
 
         $types = $this->db->fetchAllAssociative('SELECT id,name,expense_category_id FROM deal_charge_types WHERE company_id=? AND expense_category_id IS NOT NULL ORDER BY name,id', [$companyId]);
-        $result = ['categories' => $items, 'expenseMappings' => array_column($types, 'expense_category_id', 'id')];
+        $result = ['categories' => $items, 'categoryTree' => $tree, 'expenseMappings' => array_column($types, 'expense_category_id', 'id')];
         if ($includeTypeNames) {
             $result['typeNames'] = array_column($types, 'name', 'id');
         }

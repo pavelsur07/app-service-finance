@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { ReferenceField, ReferenceCell } from '@/react/shared/reference-picker';
+import { allocationChoices } from './allocationChoices';
 import { Amount } from '@/react/shared/ui/Amount';
 import { formatDecimal } from '@/react/shared/format/amount';
 import { add } from './summary';
@@ -19,7 +22,7 @@ export function Decimal({label, value, onChange}: DecimalProps): JSX.Element {
 
 interface SplitProps {
     label: string;
-    projects: Values;
+    projects: ReturnType<typeof allocationChoices>['projects'];
     values: Values;
     bonus?: string;
     change: (values: Values) => void;
@@ -30,7 +33,7 @@ function Split({label, projects, values, change, bonus}: SplitProps): JSX.Elemen
     const target = percent ? '100.00' : add('0', bonus);
     const rows = Object.entries(values);
     const allocated = rows.reduce((total, [, value]) => add(total, value), '0');
-    const available = Object.keys(projects).find(id => !(id in values));
+    const available = !('' in values) && projects.some(p => p.selectable && !(p.id in values));
     return <fieldset className="mb-3">
         <legend className="form-label">{label}</legend>
         {rows.map(([project, value], index) => {
@@ -41,12 +44,15 @@ function Split({label, projects, values, change, bonus}: SplitProps): JSX.Elemen
             };
             return <div key={project} className="row g-2 mb-2">
                 <div className="col">
-                    <select className="form-select" aria-label={'Проект ' + (index + 1)} value={project}
-                        onChange={e => replace(e.target.value, value)}>
-                        {!projects[project] && <option value="">Выберите проект</option>}
-                        {Object.entries(projects).map(([id, name]) =>
-                            <option key={id} value={id} disabled={id !== project && id in values}>{name}</option>)}
-                    </select>
+                    <ReferenceCell
+                        tree
+                        dictionary="projects"
+                        buttonProps={{ 'aria-label': 'Проект ' + (index + 1) }}
+                        items={projects.map((p) => ({ ...p, disabled: p.id !== project && p.id in values }))}
+                        value={project}
+                        placeholder="Выберите проект"
+                        onChange={(id) => replace(id, value)}
+                    />
                 </div>
                 <div className="col-5"><Decimal label={label + ' ' + (index + 1)} value={value} onChange={v => replace(project, v)} /></div>
                 <div className="col-auto"><button type="button" className="btn btn-icon btn-ghost-secondary" disabled={rows.length === 1}
@@ -54,7 +60,7 @@ function Split({label, projects, values, change, bonus}: SplitProps): JSX.Elemen
             </div>;
         })}
         <div className="d-flex flex-wrap gap-2 align-items-center justify-content-between">
-            {available && <button className="btn btn-link px-0" type="button" onClick={() => change({...values, [available]: ''})}>+ Добавить проект</button>}
+            {available && <button className="btn btn-link px-0" type="button" onClick={() => change({...values, '': ''})}>+ Добавить проект</button>}
             <span className={allocated === target ? 'text-secondary' : 'text-warning'} role="status">
                 Распределено {percent ? formatDecimal(allocated, 2).replace(/,00$/, '') + '%' :
                     <><Amount value={allocated} /> из <Amount value={target} currency="₽" /></>}
@@ -72,29 +78,46 @@ interface AllocationProps {
 
 export function Allocation({line, choices, monthly, update}: AllocationProps): JSX.Element {
     const separate = Object.keys(line.bonuses).length > 0;
-    const projects = Object.fromEntries(Object.entries(choices.projects).filter(([id]) => !line.center || choices.pairs[line.center]?.[id]));
+    const { projects, centers } = allocationChoices(choices,line);
+    const [cleared, setCleared] = useState(false);
+    const change = (patch: Partial<Line>): void => {
+        const next = {...line,...patch};
+        const invalid = !!next.center && !allocationChoices(choices,next).centers.some(c=>c.id===next.center);
+        setCleared(invalid);
+        update(invalid ? {...patch, center:''} : patch);
+    };
     return <>
-        <label className="form-label mb-3">Статья ОПиУ
-            <select className="form-select mt-1" value={line.category} onChange={e => update({category:e.target.value})}>
-                <option value="">Выберите расходную статью</option>
-                {Object.entries(choices.categories).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-        </label>
-        <label className="form-label mb-3">ЦФО
-            <select className="form-select mt-1" value={line.center} onChange={e => update({center:e.target.value})}>
-                <option value="">Без ЦФО</option>
-                {Object.entries(choices.centers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-        </label>
+        <label className="form-label" htmlFor="payroll-category">Статья ОПиУ</label>
+        <ReferenceField
+            tree
+            dictionary="pl"
+            buttonProps={{ id: 'payroll-category' }}
+            items={choices.categoryTree ?? Object.entries(choices.categories).map(([id, name]) => ({ id, name }))}
+            value={line.category}
+            allLabel="Выберите расходную статью"
+            placeholder="Выберите расходную статью"
+            onChange={(category) => update({ category })}
+        />
+        <label className="form-label" htmlFor="payroll-center">ЦФО</label>
+        <ReferenceField
+            dictionary="centers"
+            items={centers}
+            buttonProps={{ id: 'payroll-center' }}
+            value={line.center}
+            allLabel="Без ЦФО"
+            placeholder="Без ЦФО"
+            onChange={(center) => change({ center })}
+        />
+        {cleared && <small role="status">ЦФО сброшен. Выберите центр для всех проектов распределения.</small>}
         <p className="text-secondary">Распределите 100% фикса. Для общих расходов выберите проект «Общий».</p>
-        <Split label="Доля фикса, %" projects={projects} values={line.shares} change={shares => update({shares})} />
+        <Split label="Доля фикса, %" projects={projects} values={line.shares} change={shares => change({shares})} />
         {monthly && <>
             <label className="form-check form-switch">
                 <input type="checkbox" className="form-check-input" checked={separate}
-                    onChange={e => update({bonuses:e.target.checked ? {[Object.keys(line.shares)[0]]:line.bonus} : {}})} />
+                    onChange={e => change({bonuses:e.target.checked ? {'':line.bonus} : {}})} />
                 Распределить премию отдельно
             </label>
-            {separate ? <Split label="Премия, ₽" bonus={line.bonus} projects={projects} values={line.bonuses} change={bonuses => update({bonuses})} />
+            {separate ? <Split label="Премия, ₽" bonus={line.bonus} projects={projects} values={line.bonuses} change={bonuses => change({bonuses})} />
                 : <div className="text-secondary">Премия делится в тех же долях, что и фикс.</div>}
         </>}
     </>;

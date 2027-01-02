@@ -54,6 +54,10 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
     const update = (patch: Partial<Line>): void => { if (editing) edit({...editing,...patch}); };
     const apply = (): void => {
         if (!editing) return;
+        if ('' in editing.shares || '' in editing.bonuses) {
+            setError('Выберите проект для каждой строки распределения.');
+            return;
+        }
         if (staffTab) { void send('employee'); return; }
         setLines(lines.map(line => line.id === editing.id ? editing : line));
         close();

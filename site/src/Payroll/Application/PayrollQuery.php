@@ -6,7 +6,6 @@ namespace App\Payroll\Application;
 
 use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Facade\PLCategoryFacade;
 use Doctrine\DBAL\Connection;
@@ -17,20 +16,22 @@ final readonly class PayrollQuery
     {
     }
 
-    /** @return array{categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
+    /** @return array{categoryTree:list<array<string,mixed>>,projectTree:array<\App\Company\Application\DTO\ProjectDirectionDTO>,categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
     public function choices(string $companyId): array
     {
         $categories = $pairs = [];
-        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
-            if (PLCategoryType::LEAF_INPUT === $category->type && PLFlow::EXPENSE === $category->flow && $category->isVisible) {
-                $categories[$category->id] = $category->getIndentedName();
+        $tree = $this->categories->inputTree($companyId, PLFlow::EXPENSE);
+        foreach ($tree as $row) {
+            if ($row['selectable']) {
+                $categories[$row['id']] = $row['name'];
             }
         }
+        $projects = $this->companies->listProjectDirections($companyId);
         foreach ($this->centers->getActivePairs($companyId) as $pair) {
             $pairs[$pair->responsibilityCenterId][$pair->projectDirectionId] = true;
         }
 
-        return ['categories' => $categories, 'projects' => array_column($this->companies->listProjectDirections($companyId), 'name', 'id'), 'centers' => array_column($this->centers->getActiveChoices($companyId), 'name', 'id'), 'pairs' => $pairs];
+        return ['categoryTree' => $tree, 'projectTree' => $projects, 'categories' => $categories, 'projects' => array_column($projects, 'name', 'id'), 'centers' => array_column($this->centers->getActiveChoices($companyId), 'name', 'id'), 'pairs' => $pairs];
     }
 
     /** @return array<string,array<string,mixed>> */

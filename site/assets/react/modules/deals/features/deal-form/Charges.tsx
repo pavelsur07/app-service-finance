@@ -1,3 +1,5 @@
+import { ReferenceCell } from '@/react/shared/reference-picker';
+import { plOptions } from '../common/references';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -127,38 +129,28 @@ export function Charges({ props, rows, locked, busy, fields, sum, set }: Props) 
                                                     {type?.name}
                                                 </span>
                                             ) : (
-                                                <select
-                                                    aria-label={'Тип расхода ' + (i + 1)}
-                                                    className={
-                                                        'form-select form-select-sm' +
-                                                        (fields[key + 'chargeTypeId'] ? ' is-invalid' : '')
-                                                    }
+                                                <ReferenceCell
+                                                    dictionary="chargeTypes"
+                                                    placeholder="Выберите тип"
+                                                    allLabel="Выберите тип"
+                                                    buttonProps={{
+                                                        'aria-label': 'Тип расхода ' + (i + 1),
+                                                        'aria-invalid': Boolean(fields[key + 'chargeTypeId']),
+                                                    }}
                                                     value={row.chargeTypeId}
-                                                    onChange={(e) =>
-                                                        change(changeType(row, e.target.value, canFinanceWrite))
-                                                    }
-                                                >
-                                                    <option value="">Выберите тип</option>
-                                                    {kinds.map((k) => {
-                                                        const options = chargeTypes.filter(
-                                                            (t) =>
-                                                                t.kind === k.id &&
-                                                                (t.is_active || t.id === row.chargeTypeId),
-                                                        );
-                                                        return (
-                                                            options.length > 0 && (
-                                                                <optgroup key={k.id} label={k.group}>
-                                                                    {options.map((t) => (
-                                                                        <option key={t.id} value={t.id}>
-                                                                            {t.name}
-                                                                            {!t.is_active && ' (отключён)'}
-                                                                        </option>
-                                                                    ))}
-                                                                </optgroup>
-                                                            )
-                                                        );
-                                                    })}
-                                                </select>
+                                                    items={kinds.flatMap((k) =>
+                                                        chargeTypes
+                                                            .filter((t) => t.kind === k.id && (t.is_active || t.id === row.chargeTypeId))
+                                                            .map((t) => ({
+                                                                id: t.id,
+                                                                name: t.name + (t.is_active ? '' : ' (отключён)'),
+                                                                disabled: !t.is_active,
+                                                                section: k.group,
+                                                                hint: costSettings ? category(costSettings.expenseMappings[t.id]) : undefined,
+                                                            })),
+                                                    )}
+                                                    onChange={(id) => change(changeType(row, id, canFinanceWrite))}
+                                                />
                                             )}
                                             {error('chargeTypeId')}
                                         </td>
@@ -172,33 +164,17 @@ export function Charges({ props, rows, locked, busy, fields, sum, set }: Props) 
                                                     category(selected)
                                                 ) : (
                                                     <>
-                                                        <select
-                                                            aria-label={'Статья ОПиУ ' + (i + 1)}
-                                                            className={
-                                                                'form-select form-select-sm' +
-                                                                (row.expenseCategoryId ? ' is-over' : '')
-                                                            }
+                                                        <ReferenceCell
+                                                            tree
+                                                            dictionary="pl"
+                                                            items={plOptions(costSettings, 'EXPENSE')}
                                                             disabled={!type}
                                                             value={selected}
-                                                            onChange={(e) =>
-                                                                change({
-                                                                    expenseCategoryId:
-                                                                        e.target.value === fromType ? '' : e.target.value,
-                                                                })
-                                                            }
-                                                        >
-                                                            {!fromType && <option value="">Выбирать при проведении</option>}
-                                                            {selected && !cats.some((c) => c.id === selected) && (
-                                                                <option value={selected} disabled>
-                                                                    Статья удалена
-                                                                </option>
-                                                            )}
-                                                            {cats.map((c) => (
-                                                                <option key={c.id} value={c.id}>
-                                                                    {c.name}
-                                                                </option>
-                                                            ))}
-                                                        </select>
+                                                            label={category(selected)}
+                                                            buttonProps={{ 'aria-label': 'Статья ОПиУ ' + (i + 1) }}
+                                                            allLabel={fromType ? undefined : 'Выбирать при проведении'}
+                                                            onChange={(id) => change({ expenseCategoryId: id === fromType ? '' : id })}
+                                                        />
                                                         {row.expenseCategoryId && (
                                                             <div className="vf-dc-over">
                                                                 Изменена для этой сделки · по типу: {category(fromType)}{' '}

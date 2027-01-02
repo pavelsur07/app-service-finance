@@ -28,23 +28,28 @@ testIsland(api, async ({ page, open, clickText }) => {
   await page.waitForSelector('.vf-df-steps');
   assert.equal((await page.$$('.vf-df-steps li')).length, 4);
   await page.click('#party');
-  await page.type('.vf-df-pop input', 'Тест');
+  await page.type('.vf-reference-window input', 'Тест');
   await clickText('Тестовая компания');
   await page.waitForSelector('#party[aria-expanded=false]');
-  assert.equal(await page.$eval('.vf-df-party__name', el => el.innerText), 'Тестовая компания');
+  assert.equal(await page.$eval('#party span', el => el.innerText), 'Тестовая компания');
   await page.click('#party');
-  await page.type('.vf-df-pop input', 'Тест');
-  await page.waitForSelector('.vf-df-pop [aria-current=true]');
+  await page.type('.vf-reference-window input', 'Тест');
+  await page.waitForSelector('.vf-reference-window [aria-selected=true][value=party1]');
   await page.keyboard.press('Escape');
-  await page.click('#party');
-  await page.click('.vf-df-pop button.dropdown-item');
-  await page.waitForFunction(() => document.querySelector('.vf-df-party__name')?.innerText === 'Без контрагента');
+  await page.click('.vf-reference-window button[value=""]');
+  await page.waitForFunction(() => document.querySelector('#party span')?.innerText === 'Без контрагента');
   await page.click('.vf-df-terms');
-  await page.select('#projectId', 'p');
-  await page.select('#centerId', 'c');
+  const pick = async (id, value) => {
+    await page.click('#' + id);
+    await (await page.waitForSelector('.vf-reference-window button[value="' + value + '"]')).click();
+  };
+  await pick('projectId', 'p');
+  assert.equal(await page.$eval('#centerId', el => el.value), '');
+  await pick('centerId', 'c');
   assert.equal(await page.$eval('#centerId', el => el.value), 'c');
-  await page.select('#projectId', '');
+  await pick('projectId', '');
   assert.deepEqual(await page.$eval('#centerId', el => [el.value, el.disabled]), ['', true]);
+  await page.waitForFunction(() => document.body.innerText.includes('ЦФО сброшен'));
   await page.evaluate(() => document.querySelector('form').requestSubmit());
   await page.waitForSelector('.vf-docform-summary:focus');
 

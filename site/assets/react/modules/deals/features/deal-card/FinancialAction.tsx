@@ -1,11 +1,13 @@
-import { useRef, useState } from 'react';
+import { ReferenceField, ReferenceCell } from '@/react/shared/reference-picker';
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
+import { createContext, useContext, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError } from '@/api/client';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { Amount } from '@/react/shared/ui/Amount';
 import type { Body } from './dealCard.api';
 import { financialBody } from './financial';
-import type { Breakdown, Choice } from './financial';
+import type { Breakdown } from './financial';
 import type { FinancialPanelProps as Props } from './FinancialPanel';
 
 interface MoneyProps {
@@ -33,12 +35,32 @@ interface FieldProps {
     name: string;
     label: string;
     value?: string | null;
-    options?: Choice[];
+    options?: ReferenceItem[];
+    dictionary?: string;
     optional?: boolean;
     date?: boolean;
 }
 
-export function Field({ name, label, value, options, optional, date }: FieldProps): JSX.Element {
+const InvalidatePreview = createContext<() => void>(() => undefined);
+
+export function ActionReference({name,label,options = [],optional,value,dictionary,disabled,cell}:FieldProps & {disabled?:boolean; cell?:boolean}): JSX.Element {
+    const invalidate = useContext(InvalidatePreview);
+    const [id,select] = useState(value ?? '');
+    const uid = useId();
+    const Picker = cell ? ReferenceCell : ReferenceField;
+    const empty = cell ? 'Общий расход' : optional ? 'Не выбрано' : 'Выберите';
+    const picker = <Picker items={options} value={id} dictionary={dictionary} disabled={disabled}
+        name={disabled ? undefined : name} tree={dictionary === 'pl'}
+        buttonProps={{id:uid,'aria-label':label, 'aria-required': !optional}}
+        placeholder={empty} allLabel={empty}
+        onChange={next => {select(next);invalidate();}} />;
+    return cell ? picker : <div className="vf-reference-column">
+        <label className="form-label" htmlFor={uid}>{label}</label>{picker}
+    </div>;
+}
+
+export function Field({ name, label, value, options, optional, date, dictionary }: FieldProps): JSX.Element {
+    if (dictionary) return <ActionReference {...{name, label, value, options, optional, dictionary}} />;
     return <label className="col-12 col-md-6 col-lg-4">
         <span className="form-label">{label}</span>
         {options ? <select className="form-select" name={name} defaultValue={value ?? ''} required={!optional}>
@@ -68,6 +90,12 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
     const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
         e.preventDefault();
         if (sending.current || disabled) return;
+        const missing = e.currentTarget.querySelector<HTMLButtonElement>('button[aria-required="true"][value=""]:enabled');
+        if (missing) {
+            missing.focus();
+            setError('Заполните поле «' + missing.getAttribute('aria-label') + '».');
+            return;
+        }
         const body = serialize(new FormData(e.currentTarget));
         if (path === '/amendments' && !body.changes && !body.remainingAmounts) {
             setError('Измените условия или стоимость остатка по позиции.');
@@ -116,7 +144,8 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
         }
     };
     return <form onSubmit={submit} onChange={() => setCalculation(null)} className="mt-3">
-        <fieldset disabled={busy} className="row g-3 align-items-end">{children}
+        <fieldset disabled={busy} className="row g-3 align-items-end">
+            <InvalidatePreview.Provider value={() => setCalculation(null)}>{children}</InvalidatePreview.Provider>
             {calculation && <div className="col-12 bg-light rounded p-3" role="status">
                 <h3>Проверьте суммы акта</h3>
                 <Metrics entries={[['С НДС', calculation.gross], ['Выручка без НДС', calculation.net], ['Себестоимость', calculation.cost], ['Новые расходы ОПиУ', calculation.manual]]} />

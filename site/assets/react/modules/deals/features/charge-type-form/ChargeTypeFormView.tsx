@@ -1,8 +1,10 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import { PageHeader } from '@/react/shared/ui/PageHeader';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { CHARGE_TYPES } from '../common/dealRoutes.api';
 import { FormFooter } from '../common/FormFooter';
-import { kinds, type CostSettings } from '../common/kinds';
+import { kinds } from '../common/kinds';
 import { NoticeBar } from '@/react/shared/ui/Notice';
 import { ROUTES } from '../charge-types/chargeTypes.api';
 import type { TypeState } from './type';
@@ -19,7 +21,7 @@ interface Props {
     notice: (show: boolean) => void;
     canFinanceWrite: boolean;
     edit: boolean;
-    categories: CostSettings['categories'] | null;
+    categories: ReferenceItem[] | null;
     busy: boolean;
     fields: Fields;
     message: string;
@@ -140,27 +142,20 @@ export function ChargeTypeFormView({
                                 <label className="form-label" htmlFor="category">
                                     Статья ОПиУ по умолчанию
                                 </label>
-                                <select
-                                    id="category"
-                                    disabled={!canFinanceWrite}
-                                    className={'form-select' + (fields.expenseCategoryId ? ' is-invalid' : '')}
+                                <ReferenceField
+                                    tree
+                                    dictionary="pl"
+                                    items={categories}
+                                    buttonProps={{ id: 'category', 'aria-invalid': Boolean(fields.expenseCategoryId) }}
+                                    placeholder="Выбирать при проведении"
+                                    allLabel="Выбирать при проведении"
+                                    label={missing ? 'Статья удалена' : undefined}
                                     value={id}
-                                    onChange={(e) => change({ expenseCategoryId: e.target.value })}
-                                >
-                                    <option value="">Выбирать при проведении</option>
-                                    {missing && (
-                                        <option value={id} disabled>
-                                            Статья удалена
-                                        </option>
-                                    )}
-                                    {categories.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    disabled={!canFinanceWrite}
+                                    onChange={(expenseCategoryId) => change({ expenseCategoryId })}
+                                />
                                 {fields.expenseCategoryId ? (
-                                    <div className="invalid-feedback">{fields.expenseCategoryId}</div>
+                                    <FieldError>{fields.expenseCategoryId}</FieldError>
                                 ) : (
                                     <div className="form-hint">
                                         {autoCat && id && 'Подобрана по виду расхода. '}Подставится в расход сделки — в

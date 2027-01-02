@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { EmptyState, EmptyHint } from '@/react/shared/ui/EmptyState';
 import { Amount } from '@/react/shared/ui/Amount';
 import { PayrollTabs } from './PayrollTabs';
@@ -51,14 +52,18 @@ export function PayrollView({lines, sheet, choices, historical, history, employe
                         posted ? <a className="btn" href={'/documents/' + sheet.document}>
                             <i className="ti ti-file-text me-1" aria-hidden="true" />Документ ОПиУ
                         </a> : remaining.length > 0 && <>
-                            <select className="form-select w-auto mw-100" aria-label="Добавить сотрудника" value="" disabled={busy}
-                                onChange={event => {
-                                    const person = remaining.find(p => p.id === event.target.value);
+                            <ReferenceField
+                                dictionary="employees"
+                                value=""
+                                disabled={busy}
+                                placeholder="+ Добавить сотрудника"
+                                buttonProps={{ 'aria-label': 'Добавить сотрудника' }}
+                                items={remaining.map(({ id, name }) => ({ id, name }))}
+                                onChange={(id) => {
+                                    const person = remaining.find((p) => p.id === id);
                                     if (person) change([...lines, person]);
-                                }}>
-                                <option value="">+ Добавить сотрудника</option>
-                                {remaining.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}
-                            </select>
+                                }}
+                            />
                             {lines.length > 0 && fill}
                         </>}
                 </div>

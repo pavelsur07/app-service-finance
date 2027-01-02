@@ -7,6 +7,8 @@ namespace App\Finance\Facade;
 use App\Company\Facade\CompanyFacade;
 use App\Finance\DTO\PLCategoryDTO;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Enum\PLFlow;
 use App\Finance\Repository\PLCategoryRepository;
 
 /**
@@ -22,6 +24,35 @@ final class PLCategoryFacade
         private readonly PLCategoryRepository $repository,
         private readonly CompanyFacade $companyFacade,
     ) {
+    }
+
+    /**
+     * Видимые строки ввода и только их предки для навигации.
+     *
+     * @return list<array{id:string,name:string,parentId:?string,code:?string,flow:string,selectable:bool}>
+     */
+    public function inputTree(string $companyId, ?PLFlow $flow = null): array
+    {
+        $tree = $this->getTreeByCompanyId($companyId);
+        $byId = array_column($tree, null, 'id');
+        $included = [];
+        foreach ($tree as $row) {
+            if (!$row->isVisible || PLCategoryType::LEAF_INPUT !== $row->type || (null !== $flow && $row->flow !== $flow)) {
+                continue;
+            }
+            $included[$row->id] = true;
+            for ($id = $row->parentId; null !== $id && isset($byId[$id]) && !isset($included[$id]); $id = $byId[$id]->parentId) {
+                $included[$id] = false;
+            }
+        }
+        $items = [];
+        foreach ($tree as $row) {
+            if (isset($included[$row->id])) {
+                $items[] = ['id' => $row->id, 'name' => $row->name, 'parentId' => $row->parentId, 'code' => $row->code, 'flow' => $row->flow->value, 'selectable' => $included[$row->id]];
+            }
+        }
+
+        return $items;
     }
 
     /**

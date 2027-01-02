@@ -1,3 +1,4 @@
+import { plOptions } from '../common/references';
 import { financialUrl, costSourcesUrl } from './dealCard.api';
 import { useEffect, useRef, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -153,12 +154,12 @@ function Details({ data, card, canEdit, save, section, preview }: FinancialPanel
             <Field name="recognizedAt" label="Дата признания" date value={card.recognized_at} />
             <Field name="taxDate" label="Дата начисления НДС" date value={card.recognized_at} />
             <Field name="dueDate" label="Срок оплаты" date />
-            <Field name="categoryId" label="Статья выручки ОПиУ" options={choices.categories.filter(c => c.flow === 'INCOME')} />
+            <Field name="categoryId" label="Статья выручки ОПиУ" dictionary="pl" options={plOptions(choices, 'INCOME')} />
             {card.charges.length > 0 && <>
                 <div className="col-12">В новый документ войдут только ручные затраты. Сверьте их с уже распределёнными строками ОПиУ.</div>
                 {card.charges.filter(c => c.expenseCategoryId).map(c => <div key={c.id}>{c.charge_type} · {choices.categories.find(option => option.id === c.expenseCategoryId)?.name ?? 'Статья удалена'}</div>)}
                 {Array.from(new Map(card.charges.filter(c => !c.expenseCategoryId).map(c => [c.charge_type_id, c.charge_type]))).map(([id, name]) =>
-                    id && <Field key={id} name={'expenseCategory.' + id} label={'Статья ОПиУ · ' + name} value={choices.expenseMappings[id]} options={choices.categories.filter(c => c.flow === 'EXPENSE')} />)}
+                    id && <Field key={id} name={'expenseCategory.' + id} label={'Статья ОПиУ · ' + name} value={choices.expenseMappings[id]} dictionary="pl" options={plOptions(choices, 'EXPENSE')} />)}
                 {!partial && <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />}
             </>}
             <Currency />
@@ -186,7 +187,7 @@ function Details({ data, card, canEdit, save, section, preview }: FinancialPanel
         {choices && confirmed && <Action path="/schedule" label="Добавить в платёжный календарь" save={save}>
             <Field name="plannedAt" label="Дата поступления" date />
             <Field name="gross" label="Сумма с НДС, ₽" />
-            <Field name="categoryId" label="Статья поступлений ДДС" options={choices.cashCategories} />
+            <Field name="categoryId" label="Статья поступлений ДДС" dictionary="dds" options={choices.cashCategories} />
             <Currency />
         </Action>}
     </>;

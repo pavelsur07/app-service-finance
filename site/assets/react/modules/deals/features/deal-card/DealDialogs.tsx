@@ -1,3 +1,5 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
+import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import { ApiError } from '@/api/client';
 import { creationKey } from '@/react/shared/lib/creationKey';
@@ -167,7 +169,23 @@ function ChargeDialog({ page, date, onSave, onClose }: FormProps & { date: strin
         >
             {(errors) => (
                 <>
-                    <SelectField label="Тип расходов" options={page.chargeTypes} placeholder="Выберите тип" value={chargeTypeId} onChange={setChargeTypeId} error={errors.chargeTypeId} required autoFocus />
+                    <div className="mb-3">
+                        <label htmlFor="deal-charge-type" className="form-label required">Тип расходов</label>
+                        <ReferenceField
+                            dictionary="chargeTypes"
+                            items={page.chargeTypes}
+                            value={chargeTypeId}
+                            placeholder="Выберите тип"
+                            allLabel="Выберите тип"
+                            onChange={setChargeTypeId}
+                            buttonProps={{
+                                id: 'deal-charge-type',
+                                'aria-required': true,
+                                'aria-invalid': Boolean(errors.chargeTypeId),
+                            }}
+                        />
+                        {errors.chargeTypeId && <FieldError>{errors.chargeTypeId}</FieldError>}
+                    </div>
                     {page.chargeTypes.length === 0 && <p className="text-secondary">Включённых типов расходов нет. <a href={chargeTypeRoutes.new}>Создать тип</a></p>}
                     {money.fields(errors)}
                     <InputField label="Входной НДС в сумме, ₽" value={inputVat} onChange={setInputVat} decimal error={errors.inputVat} />
