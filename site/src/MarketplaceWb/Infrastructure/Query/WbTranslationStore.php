@@ -203,7 +203,8 @@ final readonly class WbTranslationStore
     }
 
     /**
-     * Для экрана администратора: коды без решения с суммой и охватом карантина и черновиком ИИ.
+     * Для экрана администратора: коды без решения с суммой и охватом карантина и черновиком ИИ. Код непрочитанных
+     * денег закрывает правка правил, а не решение: карантин опустел — строка уходит с экрана.
      *
      * @companyScopeExempt справочник кодов общий для платформы
      *
@@ -217,9 +218,10 @@ final readonly class WbTranslationStore
                     COALESCE(sum(q.amount_minor), 0)::bigint AS amount_minor
              FROM mwb_source_type t
              LEFT JOIN mwb_quarantine q ON q.source_type = t.source_type
-             WHERE t.kind IS NULL
+             WHERE t.kind IS NULL AND (q.source_type IS NOT NULL OR NOT starts_with(t.source_type, :unread))
              GROUP BY t.source_type, t.name, t.ai_draft::text, t.first_seen_at
              ORDER BY t.first_seen_at',
+            ['unread' => SalesReportTranslator::UNREAD_PREFIX],
         );
 
         return array_map(static function (array $r): array {

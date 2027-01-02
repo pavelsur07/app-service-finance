@@ -72,6 +72,11 @@ final class WbSourceTypesPageTest extends WebTestCaseBase
         static::getContainer()->get(Connection::class)->executeStatement(
             "INSERT INTO mwb_source_type (source_type, name, kind, status, first_seen_at) VALUES ('wb:unread:paymentSchedule', 'paymentSchedule', NULL, 'pending', now())",
         );
+        static::getContainer()->get(Connection::class)->executeStatement(
+            "INSERT INTO mwb_quarantine (company_id, connection_ref, operation_date, source_type, amount_minor, currency, row_count, source_refs, quarantined_at)
+             VALUES (:company, 'wb-1', '2026-11-10', 'wb:unread:paymentSchedule', 1000, 'RUB', 1, '[]', now())",
+            ['company' => Uuid::uuid7()->toString()],
+        );
 
         $client->loginUser($admin, 'admin');
         $row = $client->request('GET', self::URL)->filter('[data-source-type="wb:unread:paymentSchedule"]');

@@ -125,6 +125,7 @@ final class SalesReportTranslatorTest extends TestCase
         yield 'новый тип документа с выплатой' => [['docTypeName' => 'Сторно', 'forPay' => '40', 'acquiringFee' => '2'], ['wb:unread:docTypeName:сторно' => [4200, null]]];
         yield 'новый тип документа только с выручкой' => [['docTypeName' => 'Сторно', 'quantity' => 2, 'retailPriceWithDisc' => '10'], ['wb:unread:docTypeName:сторно' => [2000, null]]];
         yield 'вознаграждение ПВЗ под новым названием операции' => [['docTypeName' => 'Продажа', 'sellerOperName' => 'Выдача на ПВЗ', 'ppvzReward' => '7'], ['wb:unread:ppvzReward' => [700, null]]];
+        yield 'вознаграждение ПВЗ внутри выплаты второй раз не считается' => [['docTypeName' => 'Продажа', 'sellerOperName' => 'Компенсация', 'forPay' => '300', 'ppvzReward' => '7'], ['wb:payout:компенсация' => [30000, null]]];
         yield 'нулевые, текстовые и похожие на номер значения — не деньги' => [['ecoFee' => '0.00', 'newName' => 'текст', 'newDate' => '2027-01-02', 'newId' => '4816449982144', 'newPercent' => 5.5], []];
         yield 'номера и расчётные поля WB уже разобраны' => [['stickerId' => '61005521440', 'kiz' => '352007', 'vw' => '470', 'vwNds' => '94', 'ppvzSalesCommission' => '3', 'retailPrice' => '100'], []];
     }

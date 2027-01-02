@@ -122,11 +122,12 @@ final class SalesReportTranslator
         $add($components, 'wb:deduction:'.self::deductionReason($row['bonusTypeName'] ?? null), $money('deduction')->negate(), null);
 
         $gross = $money('retailPriceWithDisc')->multiply((string) (\is_int($row['quantity'] ?? null) ? $row['quantity'] : 0));
+        $payout = $money('forPay')->add($money('acquiringFee'));
         if ('продажа' !== $doc && 'возврат' !== $doc) {
-            $payout = $money('forPay')->add($money('acquiringFee'));
             $add($components, self::unread('docTypeName:'.('' === $doc ? 'без типа' : $doc)), $payout->isZero() ? $gross : $payout, null);
         }
-        if (self::PVZ_OPERATION !== $operation && $gross->isZero()) {
+        // В строке с ценой или выплатой ppvzReward уже внутри их разницы — второй раз не считаем.
+        if (self::PVZ_OPERATION !== $operation && $gross->isZero() && $payout->isZero()) {
             $add($components, self::unread('ppvzReward'), $money('ppvzReward'), null);
         }
         foreach (array_diff(array_keys($row), self::KNOWN_FIELDS) as $field) {

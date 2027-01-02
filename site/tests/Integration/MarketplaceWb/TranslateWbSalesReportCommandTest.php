@@ -156,6 +156,15 @@ final class TranslateWbSalesReportCommandTest extends IntegrationTestCase
         } catch (WbSourceTypeNotConfirmableException) {
         }
         self::assertSame('pending', $this->connection->fetchOne("SELECT status FROM mwb_source_type WHERE source_type = 'wb:unread:paymentSchedule'"));
+
+        $this->connection->executeStatement("UPDATE mwb_source_type SET first_seen_at = '2026-11-09 09:00:00' WHERE source_type = 'wb:unread:paymentSchedule'");
+        self::assertSame(Command::FAILURE, $this->healthCheck(), 'непрочитанные деньги > 24 ч — алерт');
+
+        // правила научились читать поле: карантин пуст — код уходит с экрана и из гейта
+        $this->facts(2, [$this->sale(3, '42')]);
+        $this->translate();
+        self::assertSame([], $store->pendingForReview());
+        self::assertSame(Command::SUCCESS, $this->healthCheck());
     }
 
     private function listing(Company $company, string $id, string $size): MarketplaceListing

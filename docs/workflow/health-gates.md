@@ -108,7 +108,8 @@ ozon-fetcher и `app:source-facts:pull`; отключённый кабинет �
 
 Тот же гейт для WB — `app:marketplace-wb:health-check` (09:25 МСК, модуль `MarketplaceWb`, таблицы `mwb_*`): все кабинеты WB.
 Карантин решает администратор на `/admin/marketplace/wb-source-types` (черновика ИИ
-пока нет); `wb:payout:*` — выплата без выручки, вид выбирают по названию операции; непереведённые дни — `error` прогона
+пока нет); `wb:payout:*` — выплата без выручки, вид выбирают по названию операции;
+`wb:unread:*` — деньги отчёта, которые правила не читают: решения на экране нет, нужна правка `SalesReportTranslator` и `RULES_VERSION`; непереведённые дни — `error` прогона
 `app:marketplace-wb:translate`; отставание — покрытие wb-fetcher.
 
 Гейт таблицы воронки — `app:marketplace-funnel:health-check` (09:43 МСК, модуль `MarketplaceFunnel`, таблицы
