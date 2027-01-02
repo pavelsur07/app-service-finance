@@ -15,10 +15,15 @@ function api(url, body, method) {
   dates.push(url.searchParams.get('asOf'));
   return {
     summary: { gross: '100.00', unrealized: '100.00', received: '0.00', unallocated: '0.00', refund_due: '0.00', adjustment: '0.00' },
-    terms: null, choices: { members: [], projects: [], pairs: [],
+    terms: { version: 2, project_id: 'p' }, choices: { members: [], categories: [], projects: [
+      { id: 'group', name: 'Группа', level: 1, selectable: false },
+      { id: 'p', name: 'Проект', level: 2, selectable: true },
+    ], pairs: [{ projectDirectionId: 'p', responsibilityCenterId: 'c', responsibilityCenterName: 'Центр' }],
       receipts: ['r1', 'r2'].map(id => ({ id, occurred_at: '2026-02-01', amount: '100.00', available: '100.00' })),
       paymentTargets: [{ id: 'x', number: '1' }] },
-    sales: [], corrections: [], payments: [], refunds: [], amendments: [], schedule: [], allocations: [],
+    sales: [], corrections: [], payments: [], refunds: [], amendments: card.status === 'confirmed' ? [
+      { signed_at: '2026-03-01', previous: { terms: { project_id: 'group' } }, current: {} },
+    ] : [], schedule: [], allocations: [],
   };
 }
 
@@ -106,4 +111,18 @@ testIsland(api, async ({ page, open, clickText }) => {
   await pick('deal-receipt', 'r2');
   assert.equal(await page.$eval(advance, el => el.value), '');
   assert.deepEqual([sameType, samePayment], ['custom', '25']);
+  await clickText('Признание');
+  await page.waitForSelector('input[name=recognizedAt]');
+  assert.equal(await page.$eval('#projectId', el => el.value), '');
+  await pick('projectId', 'p');
+  await pick('centerId', 'c');
+  assert.deepEqual(await page.$eval('input[name=recognizedAt]', el => {
+    const data = new FormData(el.form);
+    return [data.get('projectId'), data.get('centerId')];
+  }), ['p', 'c']);
+  await page.$eval('input[name=recognizedAt]', el => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2026-03-01');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForSelector('#projectId', { hidden: true });
 });

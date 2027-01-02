@@ -42,7 +42,7 @@ interface FieldProps {
 }
 
 export const ProjectError = createContext<string | undefined>(undefined);
-const InvalidatePreview = createContext<() => void>(() => undefined);
+export const InvalidatePreview = createContext<() => void>(() => undefined);
 
 export function ActionReference({name,label,options = [],optional,value,dictionary,disabled,cell}:FieldProps & {disabled?:boolean; cell?:boolean}): JSX.Element {
     const invalidate = useContext(InvalidatePreview);
@@ -98,7 +98,9 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
             setError('Заполните поле «' + missing.getAttribute('aria-label') + '».');
             return;
         }
-        const body = serialize(new FormData(e.currentTarget));
+        const hasProjectField = e.currentTarget.querySelector('button#projectId') !== null;
+        const values = new FormData(e.currentTarget);
+        const body = serialize(values);
         if (path === '/amendments' && !body.changes && !body.remainingAmounts) {
             setError('Измените условия или стоимость остатка по позиции.');
             return;
@@ -138,12 +140,12 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
             await save(path, { ...body, ...extra });
         } catch (reason) {
             if (reason instanceof ApiError && reason.status === 422) setCalculation(null);
-            if (reason instanceof ApiError && reason.fields?.projectId && (path === '/terms' || path === '/amendments')) {
+            if (reason instanceof ApiError && reason.fields?.projectId && (path === '/terms' || path === '/amendments' || hasProjectField)) {
                 setProjectError(reason.fields.projectId);
                 return;
             }
             if (reason instanceof ApiError && reason.fields?.projectId && path === '/sales') {
-                setError(reason.fields.projectId + '. Проверьте проект в условиях договора на дату признания.');
+                setError(reason.fields.projectId + '. Обновите карточку и выберите проект акта.');
                 return;
             }
             setError(reason instanceof ApiError && reason.status !== 0
@@ -156,7 +158,7 @@ export function Action({ path, label, children, extra, save, preview, disabled, 
     };
     return <form onSubmit={submit} onChange={() => setCalculation(null)} className="mt-3">
         <fieldset disabled={busy} className="row g-3 align-items-end">
-            <InvalidatePreview.Provider value={() => setCalculation(null)}>
+            <InvalidatePreview.Provider value={() => {setCalculation(null);setProjectError(undefined);}}>
                 <ProjectError.Provider value={projectError}>{children}</ProjectError.Provider>
             </InvalidatePreview.Provider>
             {calculation && <div className="col-12 bg-light rounded p-3" role="status">

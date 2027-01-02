@@ -1,16 +1,17 @@
+import { DealPair } from '../common/DealPair';
 import { plOptions } from '../common/references';
 import { financialUrl, costSourcesUrl } from './dealCard.api';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { documentHref } from '../common/dealRoutes.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
-import { decimal, units, costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
+import { decimal, units, costRecognition, reviewNotes, reversalDates } from './financial';
 import { SaleFields } from './SaleFields';
 import type { Breakdown, CostPage, ExpenseLine, FinancialCard } from './financial';
-import { Action, Field, Money, Currency, Metrics } from './FinancialAction';
+import { Action, Field, Money, Currency, Metrics, InvalidatePreview, ProjectError } from './FinancialAction';
 import { Contract } from './Contract';
 import { Payments } from './Payments';
 
@@ -50,6 +51,38 @@ export function FinancialPanel({ card, canEdit, save, preview }: FinancialPanelP
                 : data && <Details preview={preview} data={data} card={card} canEdit={canEdit && !day} save={save} section={section} />}
         </div>
     </section>;
+}
+
+function SalePair({ choices }: { choices: NonNullable<FinancialCard['choices']> }): JSX.Element {
+    const [pair, setPair] = useState({projectId: '', centerId: ''});
+    const invalidate = useContext(InvalidatePreview);
+    const error = useContext(ProjectError);
+    return <>
+        <div className="col-12">На дату признания в договоре указана группа. Выберите проект для этого акта. Условия договора сохранятся.</div>
+        <DealPair {...choices} value={pair} requireProject
+            errors={{projectId: error && <small className="text-danger" role="alert">{error}</small>}}
+            onChange={next => { setPair(next); invalidate(); }} />
+    </>;
+}
+
+function Recognition({ data, initial }: { data: FinancialCard; initial: string }): JSX.Element {
+    const [day, setDay] = useState(initial);
+    let terms = data.terms;
+    for (const entry of data.amendments) {
+        if (entry.signed_at <= day) break;
+        terms = entry.previous.terms;
+    }
+    const group = data.choices?.projects.some(p => p.id === terms?.project_id && p.selectable === false);
+    return <>
+        <label className="col-12 col-md-6 col-lg-4">
+            <span className="form-label">Дата признания</span>
+            <input className="form-control" type="date" name="recognizedAt" required value={day} onChange={e => setDay(e.target.value)} />
+        </label>
+        {group && data.choices ? <SalePair key={day} choices={data.choices} /> : <>
+            <input type="hidden" name="projectId" value={terms?.project_id ?? ''} />
+            <input type="hidden" name="centerId" value={terms?.center_id ?? ''} />
+        </>}
+    </>;
 }
 
 function Details({ data, card, canEdit, save, section, preview }: FinancialPanelProps & { data: FinancialCard; section: string }): JSX.Element {
@@ -135,23 +168,14 @@ function Details({ data, card, canEdit, save, section, preview }: FinancialPanel
             <span className="form-check-label">Частичная реализация по позициям</span>
         </label>}
         {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save}
-            serialize={values => {
-                const day = String(values.get('recognizedAt'));
-                let terms = t;
-                for (const entry of data.amendments) {
-                    if (entry.signed_at <= day) break;
-                    terms = entry.previous.terms;
-                }
-                return { ...financialBody(values), ...(data.amendments.length ? { termsVersion: t?.version ?? 0 } : {}),
-                    projectId: terms?.project_id ?? null, centerId: terms?.center_id ?? null };
-            }}>
+            extra={data.amendments.length ? { termsVersion: t?.version ?? 0 } : undefined}>
             <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Вручную <Money value={card.total_direct_cost} /> · Из ОПиУ <Money value={s.allocated_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
             {partial && <SaleFields card={card} data={data} />}
             <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
             <Field name="number" label="Номер первичного документа" />
             <Field name="gross" label="По документу с НДС, ₽" value={partial ? s.unrealized : card.total_amount} />
             <Field name="signedAt" label="Дата подписания" date />
-            <Field name="recognizedAt" label="Дата признания" date value={card.recognized_at} />
+            <Recognition data={data} initial={card.recognized_at} />
             <Field name="taxDate" label="Дата начисления НДС" date value={card.recognized_at} />
             <Field name="dueDate" label="Срок оплаты" date />
             <Field name="categoryId" label="Статья выручки ОПиУ" dictionary="pl" options={plOptions(choices, 'INCOME')} />

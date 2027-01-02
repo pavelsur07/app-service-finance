@@ -128,7 +128,7 @@ export interface FinancialCard {
     summary: Summary;
     choices?: {
         members: { id: string; label: string }[];
-        projects: Choice[];
+        projects: (Choice & { selectable?: boolean })[];
         pairs: { projectDirectionId: string; responsibilityCenterId: string; responsibilityCenterName: string }[];
         categoryTree?: ReferenceItem[];
         categories: (Choice & { flow: string })[];
