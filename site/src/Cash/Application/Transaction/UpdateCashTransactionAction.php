@@ -78,6 +78,9 @@ final class UpdateCashTransactionAction
             // контрагент) связь не перепроверяет и заново не сопоставляет — иначе снялись бы связи,
             // созданные по прежним правилам, а снятая правкой разбивки (решение D2) вернулась бы.
             $matchFieldsChanged = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d');
+            if ($matchFieldsChanged) {
+                $this->recalculator->lockActiveAccounts($company, $oldAccount, $account);
+            }
             $materialChange = $matchFieldsChanged || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
             $this->settlementLifecycle->changing($tx, $materialChange);
 

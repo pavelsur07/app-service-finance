@@ -30,7 +30,7 @@ final class AccountBalancesPageController extends AbstractController
 
     public function __invoke(): Response
     {
-        $today = $this->clock->now();
+        $today = $this->clock->now()->setTimezone(new \DateTimeZone('Europe/Moscow'));
 
         return $this->render('report/account_balances_structured.html.twig', ['props' => [
             'csrfToken' => $this->csrf->getToken(CashApiCsrfListener::TOKEN_ID)->getValue(),

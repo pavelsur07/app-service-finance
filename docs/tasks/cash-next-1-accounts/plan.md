@@ -10,11 +10,11 @@ Baseline — `docker compose run --rm --no-deps -T site-php-cli vendor/bin/phpun
 
 |Метод и путь|Право|Вход|Выход и доменные ошибки|
 |---|---|---|---|
-|GET /accounts|R|без параметров|MoneyAccountsResponse с today, accounts всех статусов, итогами по валютам|
+|GET /accounts|R|q, closed для итогов|MoneyAccountsResponse с today, accounts всех статусов, итогами по валютам|
 |POST /accounts|W|SaveMoneyAccountRequest|MoneyAccountSavedResponse с id|
 |PUT /accounts/{id}|W|SaveMoneyAccountRequest|MoneyAccountSavedResponse, 422 при смене валюты|
-|POST /accounts/{id}/close|W|без тела|MoneyAccountStatusResponse с id и closed, 422 account_not_empty с суммой либо account_bank_connected|
-|POST /accounts/{id}/reopen|W|без тела|MoneyAccountStatusResponse|
+|POST /accounts/{id}/close|W|без тела|MoneyAccountSavedResponse с id и closed, 422 account_not_empty с суммой либо account_bank_connected|
+|POST /accounts/{id}/reopen|W|без тела|MoneyAccountSavedResponse|
 |GET /account-balances|R|AccountBalancesPeriodRequest, from и to|AccountBalancesResponse, расширение ниже|
 |GET /account-balances/{id}/daily|R|тот же период|AccountDailyBalancesResponse с id, реквизитами, days из date и closing|
 |GET /account-balances/export|R|тот же период|XLSX из той же выборки и итогов|
@@ -52,11 +52,11 @@ SaveMoneyAccountRequest содержит name, type, currency, opening_balance, 
 
 - В приложении нет отправителя bank_provider, bank_external_account_id, bank_auth в старую форму. Тест MoneyAccountNewControllerTest проверяет отсутствие полей. Удалить обработчик вместе с POST, оставить отдельный BankSync. Валюта после сохранения неизменяема по контракту Cash. SaveMoneyAccountAction сейчас пересчитывает при любом сохранении.
 - Макет не задаёт дату закрытия в модели. Следовать TASK.md для подписей банка, БИК, итогов по валютам и отсутствия даты закрытия.
-- STOP §3.4.1. При переводе 9000 RUB в 100 USD без других операций внешние обороты нулевые, остатки меняются на −9000 RUB и +100 USD. Даже без переводов AccountBalancesApiTest::testInitialBalanceInsidePeriodIsExplained даёт 0 + 30 − 0 и конец 530. Безусловное равенство из приёмки несовместимо с этими данными. Предложение на согласование — сверять конец с началом плюс внешние поступления минус внешние списания плюс входящие переводы минус исходящие. Разницу с регистром объяснять прежними причинами, не корректировать обороты. Простое равенство проверять при нулевом сальдо переводов и отсутствии расхождений.
+- Решение владельца §3.4.1. При переводе 9000 RUB в 100 USD без других операций внешние обороты нулевые, остатки меняются на −9000 RUB и +100 USD. Даже без переводов AccountBalancesApiTest::testInitialBalanceInsidePeriodIsExplained даёт 0 + 30 − 0 и конец 530. Безусловное равенство из приёмки несовместимо с этими данными. Согласовано — сверять конец с началом плюс внешние поступления минус внешние списания плюс входящие переводы минус исходящие. Разницу с регистром объяснять прежними причинами, не корректировать обороты. Простое равенство проверять при нулевом сальдо переводов и отсутствии расхождений.
 
 ## Stage 1 — API счетов
 
-HIGH-LOCAL. stage_base_commit записать после решения перед 1.1.
+HIGH-LOCAL. stage_base_commit 831a5f614.
 1.1 Красные тесты и DTO, OpenAPI, список и сохранение. 1.2 Закрытие, открытие, основной, защита записи и пересчёта. 1.3 Проверка потребителей, документация.
 Готово при равенстве остатков на сегодня, одном основном после назначения, защите от гонки и проверках успешного запроса, чужой компании, прав, валидации, CSRF. PHPUnit Cash и затронутые модули, точечные PHPStan и CS. Ревью блокировок, IDOR, секретов.
 

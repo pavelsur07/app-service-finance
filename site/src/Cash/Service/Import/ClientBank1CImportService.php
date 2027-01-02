@@ -334,6 +334,10 @@ class ClientBank1CImportService
         }
 
         try {
+            $this->entityManager->refresh($account);
+            if (!$account->isActive()) {
+                throw new \DomainException('Счёт закрыт.');
+            }
             if ($overwrite) {
                 $context['settlement_prelocked_ids'] = array_fill_keys($this->cashTransactionRepository->lockSettlementSourcesForAccount($companyId, $accountId, $this->overwriteExternalIds($preview, $account)), true);
             }

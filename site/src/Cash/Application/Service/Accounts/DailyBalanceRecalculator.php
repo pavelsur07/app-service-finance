@@ -19,6 +19,17 @@ class DailyBalanceRecalculator
     ) {
     }
 
+    public function lockActiveAccounts(Company $company, \App\Cash\Entity\Accounts\MoneyAccount ...$accounts): void
+    {
+        $accounts = array_values(array_combine(array_map(static fn ($a) => (string) $a->getId(), $accounts), $accounts));
+        usort($accounts, static fn ($a, $b) => $a->getId() <=> $b->getId());
+        foreach ($accounts as $account) {
+            if (!$this->accountBalanceService->lockAndRefresh($company, $account)->isActive()) {
+                throw new \DomainException('Счёт закрыт. Выберите действующий счёт.');
+            }
+        }
+    }
+
     /**
      * Пересчёт по компании и (опционально) списку счетов.
      *

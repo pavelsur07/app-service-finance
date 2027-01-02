@@ -19,6 +19,30 @@ class MoneyAccountDailyBalanceRepository extends ServiceEntityRepository
         parent::__construct($registry, MoneyAccountDailyBalance::class);
     }
 
+    /**
+     * @param array<int|string> $accountIds
+     *
+     * @return array<int|string,string>
+     */
+    public function latestBalances(Company $company, \DateTimeInterface $date, array $accountIds, bool $opening): array
+    {
+        if ([] === $accountIds) {
+            return [];
+        }
+        $column = $opening ? 'CASE WHEN b.date=:day THEN b.opening_balance ELSE b.closing_balance END' : 'b.closing_balance';
+
+        return $this->getEntityManager()->getConnection()->fetchAllKeyValue(
+            "SELECT DISTINCT ON (b.money_account_id) b.money_account_id, $column
+             FROM money_account_daily_balance b
+             JOIN money_account a ON a.id=b.money_account_id AND a.company_id=b.company_id
+             WHERE b.company_id=:company AND b.money_account_id IN (:ids)
+               AND b.date<=:day AND b.date>=a.opening_balance_date
+             ORDER BY b.money_account_id,b.date DESC",
+            ['day' => $date->format('Y-m-d'), 'company' => $company->getId(), 'ids' => $accountIds],
+            ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING]
+        );
+    }
+
     public function findLastBefore(Company $company, MoneyAccount $account, \DateTimeImmutable $date): ?MoneyAccountDailyBalance
     {
         return $this->createQueryBuilder('b')

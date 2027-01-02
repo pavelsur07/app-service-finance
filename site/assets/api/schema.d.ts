@@ -1435,6 +1435,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/accounts/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["post_api_cash_accounts_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_api_cash_accounts_list"];
+        put?: never;
+        post: operations["post_api_cash_accounts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/accounts/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["post_api_cash_accounts_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["put_api_cash_accounts_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules/candidates/dismiss": {
         parameters: {
             query?: never;
@@ -5082,6 +5146,42 @@ export interface components {
              */
             to: string;
         };
+        SaveMoneyAccountRequest: {
+            is_default: boolean;
+            /** @default  */
+            name: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            type: "bank" | "cash" | "ewallet" | "crypto_wallet";
+            /** @default  */
+            currency: string;
+            /** @default  */
+            opening_balance_date: string;
+            /** @default  */
+            opening_balance: string;
+            /** @default  */
+            minimum_safe_balance: string;
+            /** @default null */
+            bank_name: string | null;
+            /** @default null */
+            account_number: string | null;
+            /** @default null */
+            iban: string | null;
+            /** @default null */
+            bic: string | null;
+            /** @default null */
+            corr_account: string | null;
+            /** @default null */
+            location: string | null;
+            /** @default null */
+            responsible_person: string | null;
+            /** @default null */
+            provider: string | null;
+            /** @default null */
+            wallet_id: string | null;
+        };
         CashAutoRuleCandidateDismissRequest: {
             /**
              * @description Ключ кандидата, 64 hex
@@ -7543,6 +7643,41 @@ export interface components {
                 }[];
             }[];
         };
+        MoneyAccountSavedResponse: {
+            id: string;
+            closed: boolean;
+        };
+        MoneyAccountsResponse: {
+            /** Format: date */
+            today: string;
+            totals: {
+                [key: string]: string;
+            };
+            accounts: {
+                id: string;
+                type: string;
+                name: string;
+                currency: string;
+                opening_balance: string;
+                opening_balance_date: string;
+                minimum_safe_balance: string;
+                balance: string;
+                is_default: boolean;
+                closed: boolean;
+                can_change_currency: boolean;
+                bank_connected: boolean;
+                below_minimum: boolean;
+                bank_name: string | null;
+                account_number: string | null;
+                iban: string | null;
+                bic: string | null;
+                corr_account: string | null;
+                location: string | null;
+                responsible_person: string | null;
+                provider: string | null;
+                wallet_id: string | null;
+            }[];
+        };
         CashAutoRuleCandidateEvidence: {
             reason: string;
             /**
@@ -9398,6 +9533,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                is_default: boolean;
                 /** @example RUB */
                 currency: string;
             }[];
@@ -14868,6 +15004,230 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверный период или дата начального остатка счёта в будущем */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_accounts_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счета и кассы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountSavedResponse"];
+                };
+            };
+            /** @description Нет прав или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_accounts_list: {
+        parameters: {
+            query?: {
+                /** @description Поиск для итогов */
+                q?: string;
+                /** @description Итоги закрытых счетов */
+                closed?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счета и кассы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountsResponse"];
+                };
+            };
+            /** @description Нет прав или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_accounts_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMoneyAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Счета и кассы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountSavedResponse"];
+                };
+            };
+            /** @description Нет прав или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_accounts_reopen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счета и кассы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountSavedResponse"];
+                };
+            };
+            /** @description Нет прав или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_cash_accounts_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMoneyAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Счета и кассы */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyAccountSavedResponse"];
+                };
+            };
+            /** @description Нет прав или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибка ввода или отказ в закрытии (account_not_empty, account_bank_connected) */
             422: {
                 headers: {
                     [name: string]: unknown;

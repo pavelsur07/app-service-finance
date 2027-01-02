@@ -53,7 +53,7 @@ class CashTransactionType extends AbstractType
         $builder
             ->add('occurredAt', DateType::class, ['widget' => 'single_text'])
             ->add('moneyAccount', ChoiceType::class, [
-                'choices' => $this->accountRepo->findBy(['company' => $company]),
+                'choices' => array_values(array_filter($this->accountRepo->findBy(['company' => $company]), static fn (MoneyAccount $account): bool => $account->isActive() || ($data instanceof CashTransactionDTO && $account->getId() === ($data->moneyAccountId ?? null)))),
                 'choice_label' => static fn (MoneyAccount $a) => $a->getName(),
                 'choice_value' => 'id',
                 'choice_attr' => static fn (MoneyAccount $a) => ['data-currency' => $a->getCurrency()],

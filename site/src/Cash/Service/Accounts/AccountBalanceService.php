@@ -26,6 +26,14 @@ final class AccountBalanceService
     ) {
     }
 
+    public function lockAndRefresh(Company $company, MoneyAccount $account): MoneyAccount
+    {
+        $this->balanceRepo->acquireRecalculationLock($account);
+
+        return $this->accounts->findOneByIdAndCompanyId((string) $account->getId(), (string) $company->getId(), refresh: true)
+            ?? throw new \DomainException('Счёт не найден.');
+    }
+
     public function getBalanceOnDate(Company $company, MoneyAccount $account, \DateTimeImmutable $date): MoneyBalanceDTO
     {
         $date = $date->setTime(0, 0);
@@ -89,12 +97,9 @@ final class AccountBalanceService
         }
 
         $recalculate = function () use ($company, $account, $from, $to): void {
-            $this->balanceRepo->acquireRecalculationLock($account);
-            // The entity may have been loaded before waiting for a concurrent save.
-            $account = $this->accounts->findOneByIdAndCompanyId((string) $account->getId(), (string) $company->getId(), refresh: true)
-                ?? throw new \DomainException('Счёт не найден.');
+            $account = $this->lockAndRefresh($company, $account);
             $openingDate = $account->getOpeningBalanceDate()->setTime(0, 0);
-            $today = (new \DateTimeImmutable('today'))->setTime(0, 0);
+            $today = new \DateTimeImmutable((new \DateTimeImmutable('now', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d'));
             if ($openingDate > $today) {
                 throw new OpeningBalanceDateInFutureException();
             }

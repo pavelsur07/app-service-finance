@@ -205,6 +205,9 @@ final readonly class UpdateCashTransferAction
         }
 
         $company = $transfer->getCompany();
+        if ($locked) {
+            $this->recalculator->lockActiveAccounts($company, $source->getMoneyAccount(), $target->getMoneyAccount(), $sourceAccount, $targetAccount);
+        }
         $this->guard->assertPeriodIsOpen($company, $source->getOccurredAt());
         $this->guard->assertPeriodIsOpen($company, $occurredAt);
         $this->guard->assertAccounts($sourceAccount, $targetAccount, $occurredAt);

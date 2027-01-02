@@ -13,7 +13,13 @@ $account = $container->get(App\Cash\Repository\Accounts\MoneyAccountRepository::
 assert($account instanceof App\Cash\Entity\Accounts\MoneyAccount);
 echo "ready\n";
 flush();
-if ('save' === getenv('CASH_RACE_OPERATION')) {
+if ('close' === getenv('CASH_RACE_OPERATION')) {
+    try {
+        $container->get(App\Cash\Application\Accounts\SaveMoneyAccountAction::class)->changeStatus($account->getCompany(), (string) $account->getId(), true);
+    } catch (App\Cash\Exception\MoneyAccountInputException $exception) {
+        echo $exception->errorCode()."\n";
+    }
+} elseif ('save' === getenv('CASH_RACE_OPERATION')) {
     $account->setOpeningBalance('234.56');
     $container->get(App\Cash\Application\Accounts\SaveMoneyAccountAction::class)($account);
 } else {

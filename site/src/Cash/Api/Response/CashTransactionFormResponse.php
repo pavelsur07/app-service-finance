@@ -18,9 +18,10 @@ use Symfony\Component\Form\FormInterface;
     required: ['default_date', 'accounts', 'categories', 'projects', 'responsibility_centers'],
     properties: [
         new OA\Property(property: 'default_date', type: 'string', format: 'date'),
-        new OA\Property(property: 'accounts', type: 'array', items: new OA\Items(required: ['id', 'name', 'currency'], properties: [
+        new OA\Property(property: 'accounts', type: 'array', items: new OA\Items(required: ['id', 'name', 'currency', 'is_default'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'name', type: 'string'),
+            new OA\Property(property: 'is_default', type: 'boolean'),
             new OA\Property(property: 'currency', type: 'string', example: 'RUB'),
         ], type: 'object')),
         new OA\Property(property: 'categories', description: 'Статьи в порядке дерева', type: 'array', items: new OA\Items(required: ['id', 'name', 'level', 'parent_id', 'flow', 'disabled'], properties: [
@@ -75,7 +76,7 @@ final readonly class CashTransactionFormResponse
     {
         return [
             'default_date' => $this->defaultDate,
-            'accounts' => array_map(static fn (MoneyAccount $account): array => ['id' => (string) $account->getId(), 'name' => $account->getName(), 'currency' => $account->getCurrency()], $this->accounts),
+            'accounts' => array_map(static fn (MoneyAccount $account): array => ['id' => (string) $account->getId(), 'name' => $account->getName(), 'currency' => $account->getCurrency(), 'is_default' => $account->isDefault()], $this->accounts),
             'categories' => array_map(static fn (CashflowCategory $category): array => [
                 'id' => (string) $category->getId(),
                 'name' => $category->getName(),

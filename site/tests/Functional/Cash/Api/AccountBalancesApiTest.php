@@ -25,6 +25,73 @@ final class AccountBalancesApiTest extends WebTestCaseBase
     private const API = '/api/cash/account-balances';
     private const RECALCULATE = '/api/cash/account-balances/recalculate';
 
+    public function testAccountsLifecycleAndBalances(): void
+    {
+        [$client,$company] = $this->signIn(9521);
+        $old = $this->account($company, 'USD', 'USD')->setIsDefault(true)->setAccountNumber('old');
+        $this->em()->flush();
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
+        $url = '/api/cash/accounts';
+        $today = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->format('Y-m-d');
+        $body = ['type' => 'bank', 'name' => 'Main', 'currency' => 'RUB', 'opening_balance' => '15.00', 'opening_balance_date' => $today, 'is_default' => true, 'account_number' => '12345 67890 12345 67890'];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        $id = $this->json($client)['id'];
+        $client->request('GET', $url);
+        $rows = array_column($this->json($client)['accounts'], null, 'id');
+        self::assertFalse($rows[$old->getId()]['is_default']);
+        self::assertSame('12345678901234567890', $rows[$id]['account_number']);
+        self::assertSame('15.00', $rows[$id]['balance']);
+        $client->request('GET', $url.'?q=Main');
+        self::assertSame(['RUB' => '15.00'], $this->json($client)['totals']);
+        $report = $this->report($client, $today, $today);
+        self::assertSame($rows[$id]['balance'], array_column($report['currencies'], null, 'currency')['RUB']['accounts'][0]['closing']);
+        $client->jsonRequest('POST', "$url/$id/close", [], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('account_not_empty', $this->json($client)['error']['code']);
+        $body['opening_balance'] = '0';
+        $client->jsonRequest('PUT', "$url/$id", $body, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', "$url/$id/close", [], $headers);
+        self::assertResponseIsSuccessful();
+        $client->request('GET', $url);
+        $row = array_column($this->json($client)['accounts'], null, 'id')[$id];
+        self::assertTrue($row['closed']);
+        self::assertFalse($row['is_default']);
+        $client->jsonRequest('POST', "$url/$id/reopen", [], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertFalse($this->json($client)['closed']);
+    }
+
+    public function testAccountIsolationAndValidation(): void
+    {
+        [$client,$company] = $this->signIn(9522);
+        [, $foreign] = $this->company(9523);
+        $other = $this->account($foreign, 'Foreign');
+        $local = $this->account($company, 'Local')->setAccountNumber('old');
+        $local->markBankApiSource('test');
+        $this->em()->flush();
+        $url = '/api/cash/accounts';
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')];
+        $body = ['type' => 'bank', 'currency' => 'RUB', 'name' => 'Updated', 'opening_balance' => '0', 'is_default' => false, 'opening_balance_date' => '2024-01-01', 'account_number' => 'old'];
+        foreach ([$other->getId(), 'invalid'] as $id) {
+            foreach (['', '/close', '/reopen'] as $suffix) {
+                $client->jsonRequest('' === $suffix ? 'PUT' : 'POST', "$url/$id$suffix", $body, $headers);
+                self::assertResponseStatusCodeSame(404);
+            }
+        }
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(422);
+        $client->jsonRequest('PUT', $url.'/'.$local->getId(), $body, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $url.'/'.$local->getId().'/close', [], $headers);
+        self::assertSame('account_bank_connected', $this->json($client)['error']['code']);
+        $client->jsonRequest('POST', $url, $body);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('GET', $url);
+        self::assertSame(['Updated'], array_column($this->json($client)['accounts'], 'name'));
+    }
+
     public function testPageRendersIslandShell(): void
     {
         [$client] = $this->signIn(9501);

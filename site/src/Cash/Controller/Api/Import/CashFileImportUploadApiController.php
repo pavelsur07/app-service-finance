@@ -48,7 +48,7 @@ final class CashFileImportUploadApiController extends AbstractController
         }
         $accountId = $request->request->all()['money_account_id'] ?? null;
         $account = is_string($accountId) && CanonicalUuid::isValid($accountId) ? $this->accounts->findOneByIdAndCompanyId($accountId, (string) $this->companyService->getActiveCompany()->getId()) : null;
-        if (null === $account) {
+        if (null === $account || !$account->isActive()) {
             throw new InvalidCashImportFileException('Выбранная касса не найдена.');
         }
         try {

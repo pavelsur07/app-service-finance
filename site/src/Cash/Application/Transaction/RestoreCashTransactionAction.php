@@ -36,6 +36,7 @@ final class RestoreCashTransactionAction
             $this->restoreLocked($tx);
             $company = $tx->getCompany();
             $account = $tx->getMoneyAccount();
+            $this->recalculator->lockActiveAccounts($company, $account);
 
             // Диапазон пересчёта
             $from = $tx->getOccurredAt()->setTime(0, 0);

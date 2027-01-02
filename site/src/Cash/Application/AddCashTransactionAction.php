@@ -179,6 +179,7 @@ final class AddCashTransactionAction
                     }
                 }
                 $this->transactions->assertNotLockedForCompany($company, $dto->occurredAt);
+                $this->recalculator->lockActiveAccounts($company, $account);
                 $this->entityManager->persist($tx);
                 $this->entityManager->flush(); // ← flush перед пересчётом обязателен
 

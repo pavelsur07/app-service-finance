@@ -319,7 +319,7 @@ final class TelegramWebhookController extends AbstractController
             // Касса ищется только среди компаний активных привязок этого пользователя.
             $bindingCompanies = array_map(static fn (ClientBinding $binding) => $binding->getCompany(), $clientBindings);
             $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->findOneBy([
-                'id' => $requestedMoneyAccountId,
+                'isActive' => true, 'id' => $requestedMoneyAccountId,
                 'company' => $bindingCompanies,
             ]);
             if (!$moneyAccount instanceof MoneyAccount) {
@@ -570,7 +570,7 @@ final class TelegramWebhookController extends AbstractController
 
         // Касса — только компании привязки, чтобы не записать чужие данные.
         $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->findOneBy([
-            'id' => $moneyAccountId,
+            'isActive' => true, 'id' => $moneyAccountId,
             'company' => $clientBinding->getCompany(),
         ]);
         if (!$moneyAccount instanceof MoneyAccount) {
@@ -923,7 +923,7 @@ final class TelegramWebhookController extends AbstractController
         }
 
         $moneyAccount = $clientBinding->getMoneyAccount();
-        if (!$moneyAccount instanceof MoneyAccount) {
+        if (!$moneyAccount instanceof MoneyAccount || !$moneyAccount->isActive()) {
             return $this->respondWithMessage($bot, $message, 'Сначала выберите кассу: /set_cash');
         }
 
@@ -1339,7 +1339,7 @@ final class TelegramWebhookController extends AbstractController
         }
 
         $moneyAccounts = $this->entityManager->getRepository(MoneyAccount::class)->findBy(
-            ['company' => $clientBinding->getCompany()],
+            ['isActive' => true, 'company' => $clientBinding->getCompany()],
             ['sortOrder' => 'ASC', 'name' => 'ASC'],
         );
 
