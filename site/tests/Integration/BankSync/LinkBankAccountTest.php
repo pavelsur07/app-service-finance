@@ -83,7 +83,7 @@ final class LinkBankAccountTest extends IntegrationTestCase
         $target = $this->id($this->moneyAccount);
 
         try {
-            $link($target, null);
+            $link(strtoupper($target), null);
             self::fail('Привязка счёта с чужой историей без даты должна быть отклонена.');
         } catch (\DomainException $e) {
             self::assertStringContainsString('25.11.2026', $e->getMessage());
@@ -99,7 +99,7 @@ final class LinkBankAccountTest extends IntegrationTestCase
         self::assertSame([null, null], $this->oneCLink($connection), 'Дата снимается вместе с привязкой.');
 
         $changes = $this->em->getConnection()->fetchFirstColumn("SELECT diff->>'import_from' FROM audit_log WHERE entity_id = ? AND diff->>'bank_account' IS NOT NULL ORDER BY created_at, id", [$connection]);
-        self::assertCount(3, $changes);
+        self::assertSame([[null, '2026-11-26'], ['2026-11-26', '2026-11-10'], ['2026-11-10', null]], array_map(static fn (string $change): array => json_decode($change, true, flags: \JSON_THROW_ON_ERROR), $changes));
     }
 
     /** @return list<string|null> */

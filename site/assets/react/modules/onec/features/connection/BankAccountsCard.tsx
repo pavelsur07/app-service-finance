@@ -2,7 +2,7 @@ import { ReferenceCell } from '@/react/shared/reference-picker';
 import { useEffect, useId, useState } from 'react';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import type { BankAccount, MoneyAccount, Pending } from './connection.types';
-import { currentChoice, linkOptions, overlapText, suggestedStart } from './format';
+import { currentChoice, linkOptions, overlapText, startHint, suggestedStart } from './format';
 
 export interface BankAccountsCardProps {
     items: readonly BankAccount[];
@@ -117,7 +117,7 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
                         className="form-control"
                         value={from}
                         required={changed && moneyAccount?.last_operation_date != null}
-                        readOnly={saving}
+                        readOnly={saving || !item.present || moneyAccount === undefined}
                         aria-describedby={hintId}
                         onChange={(event) => setFromChoice(event.target.value)}
                     />
@@ -128,7 +128,7 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
             )}
             {selected !== '' && (
                 <div id={hintId} className={`w-100 small ${overlap === null ? 'text-secondary' : 'text-warning'}`}>
-                    {overlap ?? 'Операции 1С раньше этой даты не загружаются. Без даты загружаются все.'}
+                    {overlap ?? startHint(from, moneyAccount)}
                 </div>
             )}
         </form>

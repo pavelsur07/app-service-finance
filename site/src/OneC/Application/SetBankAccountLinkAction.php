@@ -27,6 +27,8 @@ final readonly class SetBankAccountLinkAction
 
     public function __invoke(string $id, string $companyId, string $guid, ?string $target, string $actor, ?\DateTimeImmutable $importFrom = null): void
     {
+        // База отдаёт UUID в нижнем регистре, запрос может прислать в верхнем.
+        $target = null === $target ? null : strtolower($target);
         $this->em->wrapInTransaction(function () use ($id, $companyId, $guid, $target, $actor, $importFrom): void {
             $connection = $this->connections->lockForCompany($id, $companyId);
             $account = $this->em->find(OneCBankAccount::class, ['connection' => $connection->id, 'guid' => Uuid::fromString($guid)->toString()]);

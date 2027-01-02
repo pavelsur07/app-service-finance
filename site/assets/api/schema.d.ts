@@ -6611,7 +6611,7 @@ export interface components {
             money_account_id: string | null;
             /**
              * Format: date
-             * @description Операции раньше этой даты не создаются. Обязательна, если на денежном счёте есть операции не из 1С.
+             * @description Операции раньше этой даты не создаются. null или пропущенное поле снимает дату. Обязательна, если на денежном счёте есть операции не из 1С.
              * @default null
              */
             import_from: string | null;

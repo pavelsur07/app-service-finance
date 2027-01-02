@@ -16,8 +16,9 @@ final readonly class OneCBankLinkRequest
         #[SerializedName('money_account_id')]
         #[Assert\Uuid(message: 'Выберите денежный счёт из списка.')]
         public ?string $moneyAccountId,
-        #[OA\Property(description: 'Операции раньше этой даты не создаются. Обязательна, если на денежном счёте есть операции не из 1С.', type: 'string', format: 'date', nullable: true)]
+        #[OA\Property(description: 'Операции раньше этой даты не создаются. null или пропущенное поле снимает дату. Обязательна, если на денежном счёте есть операции не из 1С.', type: 'string', format: 'date', nullable: true)]
         #[SerializedName('import_from')]
+        #[Assert\NotBlank(message: 'Укажите дату начала загрузки.', allowNull: true)]
         #[Assert\Date(message: 'Укажите дату начала загрузки.')]
         public ?string $importFrom = null,
     ) {

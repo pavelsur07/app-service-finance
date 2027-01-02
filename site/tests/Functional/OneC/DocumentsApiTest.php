@@ -169,7 +169,9 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->put($client, $link, ['money_account_id' => $accounts['RUB']], 204);
         self::assertSame($accounts['RUB'], $this->json($client, $url)['bank_accounts'][0]['money_account_id']);
         self::assertNull($this->json($client, $url)['bank_accounts'][0]['import_from'], 'На пустом счёте дата не обязательна.');
-        self::assertSame(['importFrom'], array_keys((array) $this->put($client, $link, ['money_account_id' => $accounts['RUB'], 'import_from' => '31.12.2026'], 422)['error']['fields']));
+        foreach (['31.12.2026', ''] as $invalid) {
+            self::assertSame(['importFrom'], array_keys((array) $this->put($client, $link, ['money_account_id' => $accounts['RUB'], 'import_from' => $invalid], 422)['error']['fields']));
+        }
         $this->put($client, $link, ['money_account_id' => $accounts['RUB'], 'import_from' => '2026-12-31'], 204);
         self::assertSame('2026-12-31', $this->json($client, $url)['bank_accounts'][0]['import_from']);
         $this->put($client, $link, ['money_account_id' => null], 204);

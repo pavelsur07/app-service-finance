@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BankAccount, MoneyAccount, Package } from './connection.types';
-import { currentChoice, dateTimeRu, errorsText, linkNotice, linkOptions, overlapText, packageOutcome, skippedText, suggestedStart } from './format';
+import { currentChoice, dateTimeRu, errorsText, linkNotice, linkOptions, overlapText, packageOutcome, skippedText, startHint, suggestedStart } from './format';
 
 const bank = (patch: Partial<BankAccount> = {}): BankAccount => ({
     id: 'b', number: '40702', bank_name: 'Банк', currency: 'RUB', present: true, money_account_id: null, import_from: null, ...patch,
@@ -61,6 +61,12 @@ describe('дата начала загрузки', () => {
         expect(overlapText('2026-12-31', accounts[0])).toBe('На счёте есть операции до 31.12.2026 не из 1С. Выписка с этой даты может их задвоить.');
         expect(overlapText('', accounts[0])).toBe('На счёте есть операции до 31.12.2026 не из 1С. Укажите дату начала загрузки.');
         expect(overlapText('', accounts[1])).toBeNull();
+    });
+
+    it('просит проверить полноту истории', () => {
+        expect(startHint('', accounts[1])).toBe('Загружаются все операции 1С. Укажите дату, чтобы не загружать более ранние.');
+        expect(startHint('2027-01-01', accounts[1])).toBe('Операции 1С раньше этой даты не загружаются.');
+        expect(startHint('2027-01-01', accounts[0])).toBe('Операции 1С раньше этой даты не загружаются. Последняя операция не из 1С — 31.12.2026. Проверьте, что до даты начала история полная.');
     });
 
     it('различает привязку, смену даты и снятие', () => {

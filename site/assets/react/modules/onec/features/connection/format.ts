@@ -58,6 +58,16 @@ export function overlapText(from: string, account: MoneyAccount | undefined): st
     return `На счёте есть операции до ${formatDateRu(last)} не из 1С. ${from === '' ? 'Укажите дату начала загрузки.' : 'Выписка с этой даты может их задвоить.'}`;
 }
 
+/** Пояснение к дате. Пропуск между историей и выпиской виден только человеку, поэтому просим проверить. */
+export function startHint(from: string, account: MoneyAccount | undefined): string {
+    if (from === '') {
+        return 'Загружаются все операции 1С. Укажите дату, чтобы не загружать более ранние.';
+    }
+    const last = account?.last_operation_date ?? null;
+
+    return `Операции 1С раньше этой даты не загружаются.${last === null ? '' : ` Последняя операция не из 1С — ${formatDateRu(last)}. Проверьте, что до даты начала история полная.`}`;
+}
+
 export function linkNotice(number: string, linked: string | null, target: string | null): string {
     if (target === null) {
         return `Привязка счёта ${number} снята.`;
