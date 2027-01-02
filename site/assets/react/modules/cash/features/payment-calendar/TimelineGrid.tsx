@@ -1,26 +1,12 @@
 import type { GridActions } from './drag.types';
 import { usePlanDrag } from './usePlanDrag';
 import { MoveOverlay } from './MoveOverlay';
-import { shift, groups, unit } from './calendar';
-import { PlanList } from './Panels';
-import { Fragment, useState } from 'react';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import {
-    columns,
-    compact,
-    contains,
-    dateOf,
-    label,
-    lowest,
-    mark,
-    money,
-    overdue,
-    state,
-    sum,
-    title,
-    visible,
-} from './calendar';
-import type { Direction, Panel, Period, Plan, Preset, Series, Timeline, View } from './calendar';
+import { columns, compact, contains, dateOf, groups, label, mark, money, overdue, state, sum, title, unit, visible } from './calendar';
+import type { Direction, Panel, Period, Plan, Preset, Timeline, View } from './calendar';
+import { BalanceRows } from './BalanceRows';
+import { TimelineDays } from './TimelineDays';
 
 export interface GridProps extends GridActions {
     data: Timeline;
@@ -46,7 +32,6 @@ export function TimelineGrid({
     separate,
     setSeparate,
 }: GridProps): JSX.Element {
-    const [expanded, setExpanded] = useState(true);
     const cols = columns(view),
         week = view.scale === 'week',
         period = { from: cols[0].from, to: cols[cols.length - 1].to };
@@ -163,32 +148,6 @@ export function TimelineGrid({
             },
         );
     }
-    function number(c: Period, value: string, small = false, min?: string, currency = view.currency) {
-        return (
-            <div
-                key={c.from}
-                title={money(value, currency)}
-                className={
-                    cell(c) + ' vf-cal-num' + (small ? ' is-small' : '') + (Number(min ?? value) < 0 ? ' is-neg' : '')
-                }
-            >
-                {compact(value)}
-                {week && min && Number(min) < 0 && min !== value && <small>мин {compact(min)}</small>}
-            </div>
-        );
-    }
-    function balances(series: Series, small = false, currency = view.currency) {
-        return (c: Period) => number(c, series[c.to], small, series[lowest(series, c)], currency);
-    }
-    const bars = unavailableReason
-        ? []
-        : cols.map((c) => {
-              const low = Number(data.series[lowest(data.series, c)]);
-              return low < 0 ? low : Number(data.series[c.to]);
-          });
-    const hi = Math.max(0, ...bars),
-        k = 52 / (hi - Math.min(0, ...bars) || 1),
-        zero = 8 + hi * k;
     const byAccount = [
         ...accountIds.map((id) => ({ id, currency: data.accountCurrencies[id] })),
         ...unassigned.map((currency) => ({ id: '', currency })),
@@ -198,19 +157,6 @@ export function TimelineGrid({
         preset: { account: id || null, currency },
     }));
     const directions: Direction[] = ['INFLOW', 'OUTFLOW'];
-    function unassignedFlow(c: Period, type: Direction, items: Plan[]) {
-        return sum(
-            items
-                .filter(
-                    (p) =>
-                        p.status !== 'PAID' &&
-                        p.type === type &&
-                        (!overdue(p, today) || type === 'OUTFLOW') &&
-                        contains(c, overdue(p, today) ? today : p.day),
-                )
-                .map((p) => p.amount),
-        );
-    }
     return (
         <>
             {drag && <MoveOverlay key={drag.plan.id + drag.date} {...{ drag, cancel, save, csrfToken }} />}
@@ -265,71 +211,7 @@ export function TimelineGrid({
                             <b>{week ? label(c.from) + ' – ' + label(c.to) : dateOf(c.from).getUTCDate()}</b>
                         </div>
                     ))}
-                    {!unavailableReason && (
-                        <>
-                            {row('chart', <span className="vf-cal-cap">График остатка</span>, 'plain', (c, i) => (
-                                <div key={c.from} className={cell(c) + ' vf-cal-bars'}>
-                                    <i className="vf-cal-zero" style={{ top: zero }} />
-                                    <i
-                                        className={
-                                            'vf-cal-bar ' + (bars[i] < 0 ? 'is-neg' : c.to < today ? 'is-fact' : '')
-                                        }
-                                        style={{
-                                            height: Math.max(2, Math.abs(bars[i]) * k),
-                                            top: zero - Math.max(0, bars[i]) * k,
-                                        }}
-                                    />
-                                </div>
-                            ))}
-                            {row(
-                                'total',
-                                <button
-                                    className="vf-cal-toggle"
-                                    aria-expanded={expanded}
-                                    onClick={() => setExpanded(!expanded)}
-                                >
-                                    Остаток на конец {week ? 'недели' : 'дня'}
-                                    <i className={'ti ti-chevron-down vf-cal-chev ' + (expanded ? 'is-open' : '')} />
-                                </button>,
-                                'bal',
-                                balances(data.series),
-                            )}
-                            {expanded &&
-                                accountIds.map((id, i) =>
-                                    row(
-                                        id,
-                                        <>
-                                            <i
-                                                className="vf-cal-dot"
-                                                style={{ background: ['#1d4ed8', '#7a2a93', '#1d7a30'][i % 3] }}
-                                            />
-                                            {accounts[id]} · {unit(data.accountCurrencies[id])}
-                                        </>,
-                                        'acc',
-                                        balances(data.accountSeries[id], true, data.accountCurrencies[id]),
-                                    ),
-                                )}
-                            {expanded &&
-                                unassigned.map((currency) =>
-                                    row('none' + currency, 'Без счёта · ' + unit(currency), 'acc', (c) => {
-                                        const items = plans.filter((p) => !p.account && p.currency === currency);
-                                        return (
-                                            <div key={c.from} className={cell(c) + ' vf-cal-num is-small'}>
-                                                {['INFLOW', 'OUTFLOW'].map((dir) => {
-                                                    const v = unassignedFlow(c, dir as Direction, items);
-                                                    return v === '0.00' ? null : (
-                                                        <span key={dir}>
-                                                            {dir === 'INFLOW' ? '+' : '−'}
-                                                            {compact(v)}
-                                                        </span>
-                                                    );
-                                                })}
-                                            </div>
-                                        );
-                                    }),
-                                )}
-                        </>
-                    )}
+                    <BalanceRows {...{ data, view, cols, accountIds, unassigned, cell, row }} />
                     {view.rows === 'accounts'
                         ? byAccount.map(lane)
                         : directions.map((type) => {
@@ -386,53 +268,7 @@ export function TimelineGrid({
                 <span>✓ Оплачено</span>
                 <span>↪ Переносили</span>
             </div>
-            <div className="vf-cal-days">
-                {Array.from({ length: week ? 56 : 14 }, (_, i) => {
-                    const d = shift(period.from, i),
-                        items = shown.filter((p) => p.day === d);
-                    return (
-                        <section key={d}>
-                            <header>
-                                <h3>
-                                    {label(d, true)}
-                                    <span className="vf-cal-wd">
-                                        {d === today
-                                            ? 'сегодня'
-                                            : dateOf(d).toLocaleDateString('ru-RU', {
-                                                  weekday: 'short',
-                                                  timeZone: 'UTC',
-                                              })}
-                                    </span>
-                                </h3>
-                                {!unavailableReason && (
-                                    <span
-                                        className={
-                                            'vf-cal-day__bal ' + (data.series[d].startsWith('-') ? 'is-neg' : '')
-                                        }
-                                    >
-                                        {money(data.series[d], view.currency)}
-                                    </span>
-                                )}
-                            </header>
-                            {items.length ? (
-                                <PlanList
-                                    {...{ items, data, bind }}
-                                    select={(plan) => open({ kind: 'detail', plan })}
-                                />
-                            ) : write && d >= today ? (
-                                <button
-                                    className="btn btn-link"
-                                    onClick={() => open({ kind: 'form', preset: { date: d } })}
-                                >
-                                    + Добавить операцию
-                                </button>
-                            ) : (
-                                <p>Нет операций</p>
-                            )}
-                        </section>
-                    );
-                })}
-            </div>
+            <TimelineDays from={period.from} {...{ data, view, shown, write, bind, open }} />
         </>
     );
 }
