@@ -119,6 +119,31 @@ final class CashAutoRuleApplicationPlannerTest extends TestCase
         self::assertFalse($planner->create($match, $tx)->hasChanges());
     }
 
+    public function testGroupTargetDoesNotOverrideProtectionOrPreventCompletingCenter(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Выбранный');
+        $group = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Группа');
+        $center = Uuid::uuid7()->toString();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->setProjectDirection($project);
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Пара', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY);
+        $rule->setProjectDirection($group)->setResponsibilityCenterId($center);
+        $pairs = [
+            new \App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO((string) $group->getId(), $center, selectable: false),
+            new \App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO((string) $project->getId(), $center),
+        ];
+        $planner = new CashAutoRuleApplicationPlanner($this->createStub(FinancialResponsibilityCenterFacade::class), new CashCategoryReviewQuery($this->createStub(Connection::class)));
+        $match = (new CashAutoRuleMatcher())->match($tx, [$rule]);
+        $plan = $planner->create($match, $tx, $pairs);
+        self::assertSame(['responsibilityCenterId'], array_keys($plan->changes));
+        self::assertNull($plan->pairIssue);
+
+        $tx->setResponsibilityCenterId($center);
+        $protected = $planner->create($match, $tx, $pairs);
+        self::assertNull($protected->pairIssue);
+        self::assertFalse($protected->hasChanges());
+    }
+
     public function testExplicitEmptyPairSnapshotDoesNotReloadUnavailablePairOrMutate(): void
     {
         $company = CompanyBuilder::aCompany()->build();

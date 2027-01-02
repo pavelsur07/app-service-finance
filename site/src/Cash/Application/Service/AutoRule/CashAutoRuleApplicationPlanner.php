@@ -141,17 +141,6 @@ final readonly class CashAutoRuleApplicationPlanner
             return $emptyPlan;
         }
 
-        $targetId = $projectRule?->getProjectDirection()?->getId();
-        if (null !== $targetId) {
-            foreach ($activePairs as $pair) {
-                if ($pair->projectDirectionId === $targetId && !$pair->selectable) {
-                    $emptyPlan['issue'] = CashTransactionAutoRulePairIssue::PROJECT_GROUP;
-
-                    return $emptyPlan;
-                }
-            }
-        }
-
         $currentProject = $transaction->getProjectDirection();
         $currentProjectId = $currentProject?->getId();
         $currentResponsibilityCenterId = $transaction->getResponsibilityCenterId();
@@ -172,6 +161,17 @@ final readonly class CashAutoRuleApplicationPlanner
         $resultProject = $protectedProject ?? $projectRule?->getProjectDirection();
         $resultResponsibilityCenterId = $protectedResponsibilityCenterId
             ?? $responsibilityCenterRule?->getResponsibilityCenterId();
+
+        $targetId = $resultProject?->getId();
+        if (null !== $targetId && $currentProjectId !== $targetId) {
+            foreach ($activePairs as $pair) {
+                if ($pair->projectDirectionId === $targetId && !$pair->selectable) {
+                    $emptyPlan['issue'] = CashTransactionAutoRulePairIssue::PROJECT_GROUP;
+
+                    return $emptyPlan;
+                }
+            }
+        }
 
         if (null === $resultProject || null === $resultResponsibilityCenterId) {
             $emptyPlan['issue'] = CashTransactionAutoRulePairIssue::INCOMPLETE;
