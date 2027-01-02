@@ -37,7 +37,21 @@ function RunPanel({ runId, page, csrfToken, hrefFor, navigate, onNotice, onConfi
     const resource = useResource<AutoRuleRun>(API_URLS.run(runId, page));
     const [busy, setBusy] = useState(false);
     const active = useActive();
+    const { currentData, reload } = resource;
+    useEffect(() => {
+        if (busy || !currentData?.confirmed_at || currentData.pending <= 0) return;
+        const refresh = (): void => {
+            if (!document.hidden) reload();
+        };
+        const timer = window.setInterval(refresh, 3000);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [busy, currentData, reload]);
     const confirm = (confirmReplace: boolean): void => {
+        if (busy) return;
         setBusy(true);
         onNotice(null);
         confirmRun(runId, confirmReplace, csrfToken).then(
@@ -57,7 +71,7 @@ function RunPanel({ runId, page, csrfToken, hrefFor, navigate, onNotice, onConfi
             {(run) => (
                 <RunResult
                     run={run}
-                    busy={busy}
+                    busy={busy || resource.loading}
                     onConfirm={confirm}
                     onReload={resource.reload}
                     editHref={hrefFor({ edit: runId })}
@@ -133,11 +147,11 @@ export function AutoRuleApplyPage({ accounts, rules, defaultPeriod, csrfToken, c
             )}
             {recent.data !== null && recent.data.items.length > 0 && (
                 <section className="card">
-                    <div className="card-body">
-                        <h2 className="card-title">Последние запуски</h2>
+                    <div>
+                        <div className="vf-cx-h"><h2>Последние запуски</h2></div>
                         <ul className="list-unstyled mb-0">
                             {recent.data.items.map((run) => (
-                                <li key={run.id}>
+                                <li className="vf-cx-row" key={run.id}>
                                     <a href={hrefFor({ run: run.id })} aria-current={run.id === state.run ? 'true' : undefined} onClick={navClick(() => go({ run: run.id }))}>{dateTimeRu(run.confirmed_at, true)}</a>
                                 </li>
                             ))}

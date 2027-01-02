@@ -83,7 +83,7 @@ const NOTE = `E2E-${Date.now()}`;
   await t('stand has two RUB accounts and one USD/EUR', async () => (rub.length >= 2 && foreign !== undefined) || JSON.stringify(list.map((a) => a.currency)));
   await press('Создать перевод');
   await p.waitForSelector('.dds-op__summary');
-  await t('new: four required fields are explained, focus on the first', async () => same(`${await count('.dds-op__summary li')}|${await p.evaluate(() => document.activeElement.id)}`, '4|cash-transfer-sourceAccount'));
+  await t('new: three visible required fields are explained, focus on the first', async () => same(`${await count('.dds-op__summary li')}|${await p.evaluate(() => document.activeElement.id)}`, '3|cash-transfer-sourceAccount'));
   await shot('t01-errors-1440.png');
   await chooseAccount(p, F('sourceAccount'), rub[0].id);
   await chooseAccount(p, F('targetAccount'), rub[1].id);

@@ -97,7 +97,7 @@ export function validate(state: TransferState, accounts: Accounts): FieldErrors 
         sourceAccount: state.sourceAccount === '' ? 'Выберите счёт' : null,
         sourceAmount: amountError(state.sourceAmount),
         targetAccount: state.targetAccount === '' ? 'Выберите счёт' : same ? 'Выберите другой счёт: переводить на тот же нельзя' : null,
-        targetAmount: sameCurrency(state, accounts) ? null : amountError(state.targetAmount),
+        targetAmount: !state.sourceAccount || !state.targetAccount || sameCurrency(state, accounts) ? null : amountError(state.targetAmount),
         description: null,
     };
 
@@ -166,14 +166,19 @@ function minor(raw: string): bigint {
     return BigInt(whole + fraction.padEnd(2, '0'));
 }
 
-export function balanceHint(state: TransferState, options: FormOptions): string {
+export function balanceHint(state: TransferState, options: FormOptions, original: Card | null = null): string {
     const account = options.accounts.find(a => a.id === state.sourceAccount);
     if (!account) return '';
     const now = money(account.balance, account.currency);
     if (state.occurredAt < options.default_date) return 'Сейчас на счёте ' + now;
     const prefix = 'На счёте ' + now;
     if (amountError(state.sourceAmount)) return prefix;
-    const rest = minor(account.balance) - minor(state.sourceAmount);
+    let rest = minor(account.balance) - minor(state.sourceAmount);
+    // В остатке на сегодня уже учтены проведённые плечи редактируемого перевода.
+    if (original && !original.deleted_at && original.occurred_at <= options.default_date) {
+        if (original.source.account.id === account.id) rest += minor(original.source.amount);
+        if (original.target.account.id === account.id) rest -= minor(original.target.amount);
+    }
     const digits = (rest < 0n ? -rest : rest).toString().padStart(3, '0');
     return prefix + (rest < 0n ? ', не хватает ' : ', останется ') +
         money(digits.slice(0, -2) + '.' + digits.slice(-2), account.currency);

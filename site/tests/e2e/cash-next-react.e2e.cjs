@@ -21,12 +21,19 @@ const leg = (i) => ({transaction_id:'leg'+i,account:accounts[i],amount:'100.00',
 const transfer = {id:props.id,occurred_at:day,version:'v',description:'Перевод',rate:null,source:leg(0),target:leg(2),
   actions:{edit:true,delete:true,restore:false},deleted_at:null,edit_blocked_reason:null};
 const refunds = {visible:true,links:[],can_link:true,currency:'RUB',amount:'100.00',candidates:[{...side,id:'original',available:'100.00',account:'Банк'}]};
+let runReads=0;
+const run = {id:'run',filter:{from:day,to:day,accounts:[],rules:[],mode:'safe'},pending:4,counts:[],reasons:[],totals_by_reason:[],
+  totals:[{direction:'INFLOW',currency:'RUB',amount:'100.00',count:1}],items:[],total:0,confirmed_at:null,can_confirm:true,dispatch_failed:false};
 function api(url, payload, method) {
   if(method==='PUT') return {status:409,error:{code:'cash_transfer_changed',message:'Версия изменилась'}};
   if(method==='POST') return {status:422,error:{code:'domain_rule_violated',message:'Период закрыт'}};
   const deleted = {...side, deleted_at:day+'T12:00:00+03:00',deleted_by:'author@example.test', source:accounts[0],target:accounts[1],
     account:'Банк',categories:[],direction:'INFLOW',currency:'RUB',transfer_id:null};
+  if(url.searchParams.get('actor')==='foreign') return {status:404,error:{code:'not_found',message:'Нет автора'}};
+  if(url.searchParams.get('from')==='invalid') return {status:422,error:{code:'validation_failed',message:'Неверная дата'}};
   switch(url.pathname) {
+    case '/api/cash/auto-rule-runs': return {items:[{id:'run',confirmed_at:day+'T12:00:00+03:00'}]};
+    case '/api/cash/auto-rule-runs/run': runReads++; return run;
     case '/api/cash/transactions/audit': return {actors:[{id:'owner',email:'author@example.test'}],page:1,total:2,limit:50,
       items:[null,{date:day,label:'Продажи',amount:'-1000.00',currency:'RUB'}].map((operation,i)=>({id:String(i),created_at:deleted.deleted_at,
         action:'UPDATE',actor:'author@example.test',transaction_id:side.id,operation,diff:{description:['до','после']}}))};
@@ -46,7 +53,7 @@ function api(url, payload, method) {
 }
 testIsland(api, async ({page,open,clickText}) => {
   page.on('dialog', dialog => dialog.accept());
-  const pages = (screen, search='') => open('cash_operations_pages','cash-operations-pages',{...props,categories},search,screen);
+  const pages = (screen, search='') => open('cash_operations_pages','cash-operations-pages',{...props,categories,accounts,rules:[],defaultPeriod:{from:day,to:day}},search,screen);
   const operation = screen => open('cash_operation_pages','cash-operation-pages',props,'',screen);
   const body = () => page.evaluate(() => document.body.innerText);
   async function fits(selector) {
@@ -55,6 +62,11 @@ testIsland(api, async ({page,open,clickText}) => {
       await page.setViewport({width,height:820});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),selector+' '+width);
     }
+  }
+  for(const query of ['?actor=foreign','?from=invalid']) {
+    await pages('audit',query);
+    const link=await page.waitForSelector('[role=alert] a');
+    assert.equal(await link.evaluate(a=>a.getAttribute('href')),'/cash/transactions/audit');
   }
   for(const state of ['partial','none','full','over']) {
     card.pnl = {state,allocated:'45.00',unallocated:'55.00'};
@@ -185,4 +197,35 @@ testIsland(api, async ({page,open,clickText}) => {
   await open('cash_transfer_pages','cash-transfer-pages',props,'','deleted');
   await fits('.vf-cx-log');
   assert.ok((await body()).includes('author@example.test'));
+  await pages('auto-rule-apply');
+  await fits('[data-rule-run-preview]');
+  const result = () => pages('auto-rule-apply','?run=run');
+  await result();
+  await fits('[data-rule-run-results]');
+  assert.ok(await page.$('[data-rule-run-confirm] button:enabled'));
+  run.filter.mode='replace_auto_assigned';
+  await result();
+  await fits('[data-rule-run-confirm]');
+  assert.ok(await page.$('[data-rule-run-confirm] button:disabled'));
+  await page.click('[data-rule-run-confirm] input');
+  assert.ok(await page.$('[data-rule-run-confirm] button:enabled'));
+  run.confirmed_at=day+'T12:00:00+03:00';
+  await result();
+  await waitText('Ожидают применения');
+  assert.equal(await page.$('[data-rule-run-confirm]'),null);
+  const previous = runReads;
+  const visible = hidden=>page.evaluate(h=>{
+    Object.defineProperty(document,'hidden',{value:h,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  await visible(true);
+  await new Promise(resolve=>setTimeout(resolve,3500));
+  assert.equal(runReads,previous);
+  run.dispatch_failed=true;
+  await visible(false);
+  await waitText('Повторить отправку ожидающих');
+  run.pending=0;
+  run.dispatch_failed=false;
+  await page.waitForSelector('[data-rule-run-confirm]',{hidden:true});
+  await waitText('Применение завершено');
 });

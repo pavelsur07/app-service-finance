@@ -6,6 +6,7 @@ import type { PagedList } from './usePagedList';
 
 export interface PagedTableProps<T> {
     list: PagedList<T>;
+    resetHref?: string;
     /** «Загружаю историю» — для экранного диктора. */
     loadingLabel: string;
     empty: string;
@@ -14,9 +15,9 @@ export interface PagedTableProps<T> {
 }
 
 /** Таблица вкладки: загрузка, ошибка, пустота, строки и страницы. */
-export function PagedTable<T extends { items: readonly unknown[]; total: number; limit: number }>({ list, loadingLabel, empty, head, rows }: PagedTableProps<T>): JSX.Element {
+export function PagedTable<T extends { items: readonly unknown[]; total: number; limit: number }>({ list, loadingLabel, empty, head, rows, resetHref }: PagedTableProps<T>): JSX.Element {
     return (
-        <LoadState resource={list.resource} skeleton={<BlockSkeleton label={loadingLabel} lines={6} />} resetHref={list.hrefFor(1)} inCard>
+        <LoadState resource={list.resource} skeleton={<BlockSkeleton label={loadingLabel} lines={6} />} resetHref={resetHref ?? list.hrefFor(1)} notFound={{ href: resetHref ?? list.hrefFor(1), label: 'К списку' }} inCard>
             {(data) => data.total === 0 ? (
                 <EmptyState title={empty} />
             ) : (

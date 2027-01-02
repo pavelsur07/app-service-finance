@@ -82,6 +82,7 @@ export function AuditPage(): JSX.Element {
             </form>
             <PagedTable
                 list={list}
+                resetHref={ROUTES.audit}
                 loadingLabel="Загружаю историю"
                 empty={Object.entries(filters).some(([key, value]) => key !== 'page' && value) ? 'По этому отбору ничего не нашлось' : 'Нет записей'}
                 head={() => <tr><th>Дата и время</th><th>Действие</th><th>Пользователь</th><th>Операция</th><th>Изменения</th></tr>}

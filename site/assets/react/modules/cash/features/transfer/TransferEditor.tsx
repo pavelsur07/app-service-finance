@@ -99,6 +99,7 @@ export function TransferEditor({ card, options, csrfToken, canWrite, onReload }:
                 <div className="dds-op__main">
                     <form id="cash-transfer-form" className="dds-op__form" noValidate onSubmit={submit}>
                         <TransferFields
+                            original={card}
                             options={options}
                             state={state}
                             errors={failure.fields}

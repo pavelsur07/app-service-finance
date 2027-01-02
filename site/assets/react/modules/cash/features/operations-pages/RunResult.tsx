@@ -70,6 +70,7 @@ export function RunResult({ run, busy, onConfirm, onReload, editHref, onEdit, pa
     const confirmed = run.confirmed_at !== null;
     const replacing = run.filter.mode === 'replace_auto_assigned';
     const needsConsent = replacing && !confirmed;
+    const blocked = busy || (needsConsent && !consent);
 
     return (
         <section className="card-body" data-rule-run-results>
@@ -86,10 +87,14 @@ export function RunResult({ run, busy, onConfirm, onReload, editHref, onEdit, pa
 
             {confirmed && (
                 <>
+                    <div className="vf-cx-h" role="status">
+                        <h3 className="h4 mb-0">{run.pending > 0 ? 'Ожидают применения · ' + formatNumber(run.pending) : 'Применение завершено'}</h3>
+                        {run.pending > 0 && <span className="vf-cx-s">Итог обновляется автоматически. Страницу можно закрыть.</span>}
+                    </div>
                     <h3 className="h4">Фактические итоги</h3>
-                    <ul className="list-inline mb-3">
-                        {run.counts.map((row) => <li key={row.status} className="list-inline-item">{resultLabel(row.status)} — {formatNumber(row.count)}</li>)}
-                    </ul>
+                    <dl className="vf-cx-kpi">
+                        {run.counts.map(row => <div key={row.status}><dt>{resultLabel(row.status)}</dt><dd>{formatNumber(row.count)}</dd></div>)}
+                    </dl>
                     {run.dispatch_failed && <p className="alert alert-warning">Часть операций ожидает отправки. Повторная отправка продолжит текущий запуск.</p>}
                 </>
             )}
@@ -116,15 +121,15 @@ export function RunResult({ run, busy, onConfirm, onReload, editHref, onEdit, pa
                 </>
             )}
 
-            {run.can_confirm && run.pending > 0 && (
-                <form className="mb-3" data-rule-run-confirm onSubmit={(event) => { event.preventDefault(); onConfirm(consent); }}>
+            {run.can_confirm && run.pending > 0 && (!confirmed || run.dispatch_failed) && (
+                <form className="mb-3" data-rule-run-confirm onSubmit={(event) => { event.preventDefault(); if (!blocked) onConfirm(consent); }}>
                     {needsConsent && (
                         <label className="form-check mb-3">
                             <input type="checkbox" className="form-check-input" checked={consent} required onChange={(e) => setConsent(e.target.checked)} />
                             <span className="form-check-label">Подтверждаю замену назначений автоправил и ИИ в показанных операциях.</span>
                         </label>
                     )}
-                    <button type="submit" className={confirmed ? 'btn' : 'btn btn-primary'} disabled={busy}>
+                    <button type="submit" className={confirmed ? 'btn' : 'btn btn-primary'} disabled={blocked}>
                         {busy ? 'Отправляю…' : confirmed ? 'Повторить отправку ожидающих' : 'Подтвердить запуск'}
                     </button>
                 </form>
@@ -134,7 +139,7 @@ export function RunResult({ run, busy, onConfirm, onReload, editHref, onEdit, pa
                 <>
                     <h3 className="h4">Операции</h3>
                     <div className="table-responsive">
-                        <table className="table vf-ops-table">
+                        <table className="table vf-ops-table vf-cx-log">
                             <thead><tr><th>Дата операции</th><th className="text-end">Сумма</th><th>План и причины</th><th>Результат</th></tr></thead>
                             <tbody>{run.items.map((item) => <ItemRow key={item.transaction_id} item={item} />)}</tbody>
                         </table>

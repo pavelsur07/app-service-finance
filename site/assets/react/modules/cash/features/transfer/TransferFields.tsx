@@ -4,11 +4,12 @@ import type { ReactNode } from 'react';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
 import { formatAmount } from '../operation/operationForm';
-import type { FormOptions } from './transfer.api';
+import type { Card, FormOptions } from './transfer.api';
 import { currencyOf, DESCRIPTION_LIMIT, FIELD_LABELS, sameCurrency, swapSides, enteredRate, balanceHint } from './transferForm';
 import type { FieldErrors, FieldName, TransferState } from './transferForm';
 
 export interface TransferFieldsProps {
+    original: Card | null;
     options: FormOptions;
     state: TransferState;
     errors: FieldErrors;
@@ -19,7 +20,7 @@ export interface TransferFieldsProps {
 export const fieldId = (name: FieldName): string => `cash-transfer-${name}`;
 
 /** Карточки «Списание» и «Поступление», дата и примечание. */
-export function TransferFields({ options, state, errors, disabled, onField }: TransferFieldsProps): JSX.Element {
+export function TransferFields({ original, options, state, errors, disabled, onField }: TransferFieldsProps): JSX.Element {
     const mirrored = sameCurrency(state, options.accounts);
     const rate = enteredRate(state, options.accounts);
     const different = !mirrored && !!state.sourceAccount && !!state.targetAccount;
@@ -90,7 +91,7 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
                         <h2 className="h3">Списание</h2>
                         {account('sourceAccount')}
                         {amount('sourceAmount', state.sourceAccount)}
-                        <p className="vf-cx-s" role="status">{balanceHint(state, options)}</p>
+                        <p className="vf-cx-s" role="status">{balanceHint(state, options, original)}</p>
                     </div>
                     <button type="button" className="vf-cx-move__ar" aria-label="Поменять местами" title="Поменять местами" onClick={() => onField(swapSides(state, options.accounts))}>
                         <i className="ti ti-arrows-exchange" aria-hidden />

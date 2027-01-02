@@ -36,7 +36,7 @@ describe('transferForm', () => {
     });
 
     it('explains empty and wrong fields', () => {
-        expect(Object.keys(validate(newState({ default_date: '', accounts }), accounts))).toEqual(['occurredAt', 'sourceAccount', 'sourceAmount', 'targetAccount', 'targetAmount']);
+        expect(Object.keys(validate(newState({ default_date: '', accounts }), accounts))).toEqual(['occurredAt', 'sourceAccount', 'sourceAmount', 'targetAccount']);
         expect(validate({ ...state, targetAccount: 'rub', sourceAmount: '0' }, accounts)).toEqual({
             sourceAmount: 'Сумма должна быть больше нуля', targetAccount: 'Выберите другой счёт: переводить на тот же нельзя',
         });
@@ -78,4 +78,12 @@ it('shows present balances, swaps both amounts and derives a live rate', () => {
     expect(swapSides(state, accounts)).toMatchObject({ sourceAccount: 'usd', sourceAmount: '100', targetAccount: 'rub', targetAmount: '9 500,25' });
     expect(enteredRate(state, accounts)).toBe('1 USD = 95,0025 RUB');
     expect(swapSides({ ...state, targetAccount: 'rub2' }, accounts).sourceAmount).toBe(state.sourceAmount);
+});
+
+it('undoes the posted legs only in the edit balance forecast', () => {
+    const options = { default_date: card.occurred_at, accounts };
+    expect(balanceHint(state, options, card).replace(/\s/g,'')).toContain('останется9501,25');
+    const swapped = { ...state, ...swapSides(state, accounts) };
+    expect(balanceHint(swapped, options, card).replace(/\s/g,'')).toContain('останется9301,25');
+    expect(balanceHint(state, options, { ...card, occurred_at: '2027-01-01' })).toContain('останется 1,00');
 });
