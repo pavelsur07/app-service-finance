@@ -49,9 +49,9 @@ export function Floating({ anchor, close, children, reference, alignEnd }: Float
                     zIndex: '1090',
                 });
                 width = menu.offsetWidth;
-                height = menu.offsetHeight;
+                height = Math.max(menu.offsetHeight, reference && menu.querySelector("input[role=combobox]") ? 360 : 0);
                 const list = menu.querySelector<HTMLElement>('[data-reference-list]');
-                minimum = list ? height - list.offsetHeight + 180 : 180;
+                minimum = list ? menu.offsetHeight - list.offsetHeight + 180 : 180;
             }
             const bounds = { top: rect.top - y, bottom: rect.bottom - y, left: rect.left - x, right: rect.right - x };
             const p = placePopover({ anchor: bounds, width, height, viewport: area, side, fixedWidth: true, minHeight: minimum });

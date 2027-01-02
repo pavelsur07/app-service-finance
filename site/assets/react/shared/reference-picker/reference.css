@@ -154,3 +154,19 @@
         border-radius: 0;
     }
 }
+.vf-reference-wide {
+    grid-column: 1/-1;
+}
+.dds-card__grid.vf-reference-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--vf-ref-m)), 1fr));
+    gap: var(--vf-ref-gap);
+    max-width: 856px;
+}
+.vf-reference-window .vf-reference-list {
+    max-height: 360px;
+}
+.vf-reference-cell button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

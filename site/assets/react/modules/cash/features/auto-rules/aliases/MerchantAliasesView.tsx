@@ -1,11 +1,9 @@
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
 import type { FormEvent } from 'react';
-import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import { clip } from '@/react/shared/format/clip';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { TableSkeleton } from '@/react/shared/ui/Skeleton';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import type { AliasPreviewResult, MerchantAlias, MerchantAliases } from '../common/autoRules.api';
 import { LoadState } from '../common/LoadState';
 import { NoticeBar } from '@/react/shared/ui/Notice';
@@ -16,7 +14,7 @@ import { ROUTES } from '../common/routes';
 import type { Resource } from '@/react/shared/lib/useResource';
 
 const COLUMNS = ['Название в выписке', 'Контрагент', 'Распознавание'] as const;
-const NO_ITEMS: readonly PickerItem[] = [];
+
 
 /** Ключ строки привязки: у неоднозначного названия несколько контрагентов. */
 export const aliasKey = (row: MerchantAlias): string => `${row.normalized_name}/${row.counterparty_id}`;
@@ -78,23 +76,7 @@ export function MerchantAliasesView(props: MerchantAliasesViewProps): JSX.Elemen
                                         <div className="form-label required">Контрагент</div>
                                         {/* Поиск контрагента — как пилюля «Контрагент» в «Операциях ДДС». TODO(ds): поле-пикер формы вместо пилюли фильтра. */}
                                         <div>
-                                            <FilterPill label={props.counterparty ? clip(props.counterparty.label) : 'Выберите контрагента'} active={props.counterparty !== null} dialogLabel="Выбор контрагента">
-                                                {(close) => (
-                                                    <ListPicker
-                                                        items={NO_ITEMS}
-                                                        selectedId={props.counterparty?.id ?? ''}
-                                                        allLabel="Не выбран"
-                                                        onSelect={(item) => { close(); props.onCounterparty(item); }}
-                                                        search={{
-                                                            placeholder: 'Название или ИНН',
-                                                            ariaLabel: 'Найти контрагента по названию или ИНН',
-                                                            emptyText: 'Никого не нашли. Проверьте название или ИНН.',
-                                                            hint: 'Начните вводить название или ИНН',
-                                                            load: searchCounterparties,
-                                                        }}
-                                                    />
-                                                )}
-                                            </FilterPill>
+                                            <DirectoryReference value={props.counterparty?.id??''} valueLabel={props.counterparty?.label} placeholder="Выберите контрагента" onParty={props.onCounterparty}/>
                                         </div>
                                     </div>
                                 </div>

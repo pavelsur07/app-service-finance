@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
 import { currencySymbol } from '@/react/shared/format/amount';
@@ -37,10 +38,7 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
         </div>
     );
     const account = (name: 'sourceAccount' | 'targetAccount'): JSX.Element => field(name, (
-        <select {...attrs(name)} className={input(name, 'form-select')} value={state[name]} onChange={(e) => onField({ [name]: e.target.value })}>
-            <option value="">Выберите счёт</option>
-            {options.accounts.map((option) => <option key={option.id} value={option.id}>{option.name} — {option.currency}</option>)}
-        </select>
+        <ReferenceField items={options.accounts.map(a=>({...a,hint:a.currency}))} dictionary="accounts" buttonProps={attrs(name)} placeholder="Выберите счёт" allLabel="Выберите счёт" value={state[name]} onChange={id=>onField({[name]:id})}/>
     ));
     const amount = (name: 'sourceAmount' | 'targetAmount', accountId: string): JSX.Element => {
         const currency = currencyOf(options.accounts, accountId);
@@ -81,7 +79,7 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
             {([['source', 'Списание'], ['target', 'Поступление']] as const).map(([side, title]) => (
                 <section key={side} className="dds-card" aria-labelledby={`cash-transfer-${side}-title`}>
                     <h2 className="dds-card__title" id={`cash-transfer-${side}-title`}>{title}</h2>
-                    <div className="dds-card__grid">
+                    <div className="dds-card__grid vf-reference-grid">
                         {account(`${side}Account`)}
                         {amount(`${side}Amount`, state[`${side}Account`])}
                     </div>
@@ -89,7 +87,7 @@ export function TransferFields({ options, state, errors, disabled, onField }: Tr
             ))}
             <section className="dds-card" aria-labelledby="cash-transfer-details-title">
                 <h2 className="dds-card__title" id="cash-transfer-details-title">Дата и примечание</h2>
-                <div className="dds-card__grid">
+                <div className="dds-card__grid vf-reference-grid">
                     {field('occurredAt', <input {...attrs('occurredAt')} type="date" className={input('occurredAt')} value={state.occurredAt} onChange={(e) => onField({ occurredAt: e.target.value })} />)}
                     {field('description', (
                         <textarea {...attrs('description')} className={input('description')} rows={3} maxLength={DESCRIPTION_LIMIT} value={state.description} onChange={(e) => onField({ description: e.target.value })} />

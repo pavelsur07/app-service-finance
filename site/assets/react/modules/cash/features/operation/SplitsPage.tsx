@@ -2,7 +2,7 @@ import { FieldError } from '@/react/shared/ui/FieldError';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
-import { CategoryField } from '@/react/shared/filters/PickerFields';
+import { CategoryReference } from '@/react/shared/reference-picker/References';
 import { cn } from '@/react/shared/lib/cn';
 import { leaveNotice } from '@/react/shared/lib/nextNotice';
 import { useResource } from '@/react/shared/lib/useResource';
@@ -121,8 +121,7 @@ function SplitsForm({ card, categories, csrfToken, editable }: SplitsFormProps):
                                 return (
                                     <tr key={row.key}>
                                         <td>
-                                            <CategoryField
-                                                wide
+                                            <CategoryReference cell
                                                 categories={categories}
                                                 value={row.categoryId}
                                                 placeholder="Выберите статью"

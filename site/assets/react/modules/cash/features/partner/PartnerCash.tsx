@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { apiFetch } from '@/api/client';
@@ -53,6 +54,7 @@ interface CashPageProps {
 function CashPage({ notice, onSaved }: CashPageProps) {
     const url = '/api' + location.pathname + location.search;
     const { data, loading, error, denied, notFound, reload } = useResource<Cash>(url);
+    const [refs,setRefs]=useState<Record<string,string>>({});
     const [direction, choose] = useState('');
     const [failure, fail] = useState<SaveFailure | null>(null);
     const [busy, lock] = useState(false);
@@ -63,6 +65,7 @@ function CashPage({ notice, onSaved }: CashPageProps) {
     const flow = form?.direction.find((c) => c.value === direction)?.flow ?? form?.direction[0]?.flow;
     async function submit(input: FormData) {
         if (!form || pending.current) return;
+        if(!refs.moneyAccount)return;
         pending.current = true;
         lock(true);
         fail(null);
@@ -126,8 +129,8 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                     void submit(new FormData(e.currentTarget));
                                 }}
                             >
-                                <fieldset disabled={busy} className="row g-3 mt-2">
-                                    <label className="col-md-4">
+                                <fieldset disabled={busy} className="vf-reference-grid mt-2">
+                                    <label >
                                         Дата
                                         <input
                                             type="date"
@@ -138,39 +141,13 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                         />
                                     </label>
                                     {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-                                        <label key={k} className="col-md-4">
+                                        <label key={k} >
                                             {fields[k]}
-                                            <select
-                                                key={k === 'cashflowCategory' ? flow : k}
-                                                onChange={
-                                                    k === 'direction' ? (e) => choose(e.target.value) : undefined
-                                                }
-                                                name={k}
-                                                className="form-select"
-                                                required={k === 'moneyAccount' || k === 'direction'}
-                                            >
-                                                {k !== 'direction' && <option value="">Не выбрано</option>}
-                                                {form[k]
-                                                    .filter(
-                                                        (c) =>
-                                                            k !== 'cashflowCategory' ||
-                                                            c.flow === 'both' ||
-                                                            c.flow === flow,
-                                                    )
-                                                    .map((c) => (
-                                                        <option
-                                                            key={c.value}
-                                                            value={c.value}
-                                                            disabled={c.disabled}
-                                                        >
-                                                            {c.label}
-                                                            {c.currency ? ' · ' + c.currency : ''}
-                                                        </option>
-                                                    ))}
-                                            </select>
+                                             {k==='direction'?<select name={k} className="form-select" required onChange={e=>{choose(e.target.value);setRefs({...refs,cashflowCategory:''});}}>{form.direction.map(c=><option key={c.value} value={c.value} disabled={c.disabled}>{c.label}</option>)}</select>:
+<ReferenceField name={k} items={form[k].filter(c=>k!=='cashflowCategory'||c.flow==='both'||c.flow===flow).map(c=>({id:c.value,label:c.label,disabled:c.disabled,hint:c.currency}))} value={refs[k]??''} placeholder="Не выбрано" allLabel="Не выбрано" onChange={id=>setRefs({...refs,[k]:id})}/>}
                                         </label>
                                     ))}
-                                    <label className="col-md-4">
+                                    <label >
                                         Сумма
                                         <input
                                             className="form-control"
@@ -181,12 +158,12 @@ function CashPage({ notice, onSaved }: CashPageProps) {
                                             name="amount"
                                         />
                                     </label>
-                                    <label className="col-md-4">
+                                    <label >
                                         Описание
                                         <input className="form-control" name="description" />
                                     </label>
                                     <div>
-                                        <button className="btn btn-primary">Сохранить</button>
+                                        <button className="btn btn-primary" disabled={!refs.moneyAccount}>Сохранить</button>
                                     </div>
                                 </fieldset>
                             </form>

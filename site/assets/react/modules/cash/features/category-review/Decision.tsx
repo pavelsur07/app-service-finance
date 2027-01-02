@@ -1,8 +1,9 @@
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferenceCell } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TreeNode } from '@/dds_tree_rows.js';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+
 import type { ReviewRow } from './review.api';
 
 export interface DecisionProps {
@@ -43,26 +44,7 @@ export function Decision({ category, notes, count, splitsHref, suggestions, tree
                             </button>
                         )}
                         {splitsHref !== undefined ? <a className="btn btn-sm" href={splitsHref}>Изменить разбивку</a> : (
-                            <DropdownMenu label={picked === null ? pickLabel : nameOf(tree, picked)} buttonClassName="btn btn-sm dropdown-toggle vf-review-pick" panelClassName="vf-ops-pop">
-                                {(close) => (
-                                    <CategoryTreePicker
-                                        tree={tree}
-                                        selectedId={picked ?? ''}
-                                        pickGroups={false}
-                                        onSelect={(item) => {
-                                            close();
-                                            if (item !== null) {
-                                                // Одна операция решается сразу, группа — кнопкой: операций много.
-                                                if (many) {
-                                                    setPicked(item.id);
-                                                } else {
-                                                    onDecide(item.id);
-                                                }
-                                            }
-                                        }}
-                                    />
-                                )}
-                            </DropdownMenu>
+                            <ReferenceCell tree dictionary="dds" items={treeItems(tree,false)} value={picked??''} label={picked===null?pickLabel:nameOf(tree,picked)} onChange={id=>{if(many)setPicked(id);else onDecide(id);}}/>
                         )}
                         {picked !== null && <button type="button" className="btn btn-sm btn-primary" onClick={() => onDecide(picked)}>Заменить у {count}</button>}
                     </div>

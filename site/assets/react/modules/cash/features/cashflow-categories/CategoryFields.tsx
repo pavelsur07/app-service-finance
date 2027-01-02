@@ -1,9 +1,10 @@
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
-import { FilterPill } from '@/react/shared/filters/FilterPill';
+
 import { cn } from '@/react/shared/lib/cn';
 import type { CategoryCard, FormOptions } from './cashflowCategories.types';
 import { FLOW_KIND_OPTIONS } from './categoryForm';
@@ -53,38 +54,26 @@ export function CategoryFields({ card, options, state, errors, disabled, onField
                     <div className="card-header"><h2 className="card-title">Основные данные</h2></div>
                     <div className="card-body">
                         {system && <div className="alert alert-info">Системную категорию нельзя переименовать, переместить или удалить.</div>}
-                        <div className="row g-3">
-                            <div className="col-md-8">
+                        <div className="vf-reference-grid">
+                            <div>
                                 {field('name', 'Наименование', <input {...control('name')} className={inputClass('name')} maxLength={255} disabled={system} value={state.name} onChange={(e) => onField({ name: e.target.value })} />, undefined, !system)}
                             </div>
-                            <div className="col-md-4">
+                            <div>
                                 {field('code', 'Код', <input {...control('code')} className={inputClass('code')} maxLength={32} disabled={system} value={state.code} onChange={(e) => onField({ code: e.target.value })} />, system ? undefined : 'Латинские буквы, цифры и _, уникальный в компании')}
                             </div>
-                            <div className="col-md-6">
+                            <div>
                                 {field('parent', 'Родитель', locked || disabled
                                     ? <input {...control('parent')} className="form-control" disabled value={parentName} />
                                     : (
-                                        <FilterPill label={parentName} active={inherits} dialogLabel="Выбор родителя" buttonProps={control('parent')} wide>
-                                            {(close) => (
-                                                <CategoryTreePicker
-                                                    tree={tree}
-                                                    selectedId={state.parent}
-                                                    allLabel="Корневая статья"
-                                                    onSelect={(picked) => { close(); onField({ parent: picked?.id ?? '' }); }}
-                                                />
-                                            )}
-                                        </FilterPill>
+                                        <ReferenceField tree items={treeItems(tree,true)} placeholder="Корневая статья" value={state.parent} allLabel="Верхний уровень" onChange={parent=>onField({parent})} buttonProps={control('parent')}/>
                                     ), locked && !system ? 'Статья базового дерева: перенос недоступен, переименовать можно.' : undefined)}
                             </div>
-                            <div className="col-md-6">
+                            <div>
                                 {field('plCategory', 'Категория ОПиУ по умолчанию', (
-                                    <select {...control('plCategory')} className={selectClass('plCategory')} value={state.plCategory} onChange={(e) => onField({ plCategory: e.target.value })}>
-                                        <option value="">—</option>
-                                        {options.plCategories.map((item) => <option key={item.id} value={item.id}>{`${'—'.repeat(item.level - 1)} ${item.name}`.trim()}</option>)}
-                                    </select>
+                                    <ReferenceField tree items={options.plCategories} dictionary="pl" placeholder="Без категории" allLabel="Без категории" value={state.plCategory} buttonProps={control('plCategory')} onChange={plCategory=>onField({plCategory})}/>
                                 ))}
                             </div>
-                            <div className="col-12">
+                            <div className="vf-reference-wide">
                                 {field('description', 'Описание', <textarea {...control('description')} className={inputClass('description')} rows={3} value={state.description} onChange={(e) => onField({ description: e.target.value })} />, 'Что входит в статью, что не входит и почему. По описанию ИИ подбирает статью для операций.')}
                             </div>
                         </div>

@@ -1,8 +1,10 @@
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { useMemo } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import type { AppliedFilter } from '@/react/shared/filters/AppliedFilters';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
+
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
@@ -122,18 +124,7 @@ function FilterBar(props: AutoRulesListViewProps): JSX.Element {
                     )}
                 </FilterPill>
 
-                <FilterPill label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'} active={category !== undefined} dialogLabel="Фильтр по статье ДДС">
-                    {(close) => (
-                        <CategoryTreePicker
-                            tree={categoryTree}
-                            selectedId={params.category ?? ''}
-                            allLabel="Все статьи"
-                            placeholder="Название статьи"
-                            // Группа — со вложенными статьями (includeChildren), как в прежнем фильтре.
-                            onSelect={(picked) => { close(); onFilters({ category: picked?.id ?? '', includeChildren: picked?.group ? '1' : '' }); }}
-                        />
-                    )}
-                </FilterPill>
+                <ReferencePill tree label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'} dialogLabel="Фильтр по статье ДДС" items={treeItems(categoryTree,true)} value={params.category??''} allLabel="Все статьи" onChange={id=>onFilters({category:id,includeChildren:props.categories.some(c=>c.parentId===id)?'1':''})}/>
 
                 <FilterPill label={action ? `Действие: ${clip(action.label)}` : 'Действие'} active={action !== undefined} dialogLabel="Фильтр по действию">
                     {(close) => (

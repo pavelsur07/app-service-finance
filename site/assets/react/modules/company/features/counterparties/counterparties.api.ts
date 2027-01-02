@@ -1,7 +1,9 @@
+import { LIST_URL } from '@/react/shared/reference-picker/create.api';
+export { LIST_URL, createCounterparty } from '@/react/shared/reference-picker/create.api';
 import { apiFetch } from '@/api/client';
 import type { CounterpartyRequest } from './counterparties.types';
 
-export const LIST_URL = '/api/counterparties';
+
 export const NORMALIZE_URL = `${LIST_URL}/display-names/normalize`;
 export const cardUrl = (id: string): string => `${LIST_URL}/${encodeURIComponent(id)}`;
 
@@ -15,10 +17,6 @@ export const ROUTES = {
     settlements: (id: string): string => `/settlements/counterparties/${encodeURIComponent(id)}`,
     statementImport: '/cash/import/bank1c',
 };
-
-export function createCounterparty(body: CounterpartyRequest, csrfToken: string): Promise<{ id: string }> {
-    return apiFetch(LIST_URL, { method: 'POST', body, csrfToken });
-}
 
 export function updateCounterparty(id: string, body: CounterpartyRequest, csrfToken: string): Promise<{ id: string }> {
     return apiFetch(cardUrl(id), { method: 'PUT', body, csrfToken });

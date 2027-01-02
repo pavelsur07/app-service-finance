@@ -1,9 +1,10 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import type { RuleForm } from '../common/autoRules.api';
 import { availableFields, CARD_OPERATIONS, conditionErrorKey, operatorsOf, valueControl } from './conditions';
 import type { ConditionDraft, Version } from './conditions';
-import { CounterpartyField } from '@/react/shared/filters/PickerFields';
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
 
 export interface ConditionsEditorProps {
     form: RuleForm;
@@ -134,19 +135,16 @@ function ConditionRow({ form, version, condition: c, number, counterpartyLabels,
                 <div className="col-12 col-md">
                     <div className="d-flex gap-2">
                         {kind.control === 'counterparty' && cell('counterparty', (
-                            <CounterpartyField
+                            <DirectoryReference
                                 value={c.counterparty_id}
                                 valueLabel={counterpartyLabels.get(c.counterparty_id)}
                                 placeholder={labels.counterparty?.placeholder ?? 'Не выбран'}
-                                onChange={(item) => onCounterparty(c.key, item)}
+                                onParty={(item) => onCounterparty(c.key, item)}
                                 buttonProps={attrs('counterparty')}
                             />
                         ), 'flex-fill')}
                         {kind.control === 'money_account' && cell('moneyAccount', (
-                            <select {...control('moneyAccount', 'form-select')} value={c.money_account_id} onChange={(e) => onChange(c.key, { money_account_id: e.target.value })}>
-                                <option value="">{labels.moneyAccount?.placeholder ?? ''}</option>
-                                {options.money_accounts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                            </select>
+                            <ReferenceField buttonProps={attrs('moneyAccount')} dictionary="accounts" items={options.money_accounts.map(o=>({id:o.value,label:o.label}))} value={c.money_account_id} placeholder={labels.moneyAccount?.placeholder??'Выберите счёт'} allLabel="Без счёта" onChange={money_account_id=>onChange(c.key,{money_account_id})}/>
                         ), 'flex-fill')}
                         {kind.control === 'phrases' && cell('value', (
                             <textarea {...control('value')} rows={3} placeholder={kind.placeholder} maxLength={255} value={c.value} onChange={(e) => onChange(c.key, { value: e.target.value })} />

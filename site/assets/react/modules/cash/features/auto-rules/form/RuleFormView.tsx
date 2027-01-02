@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
@@ -11,7 +12,7 @@ import { categoryDirection } from './conditions';
 import type { FormState } from './conditions';
 import { ConditionsEditor } from './ConditionsEditor';
 import type { ConditionsEditorProps } from './ConditionsEditor';
-import { CategoryField, CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
+import { CategoryReference, DirectoryReference } from '@/react/shared/reference-picker/References';
 
 export type RuleFormBusy = 'preview' | 'save';
 
@@ -148,11 +149,11 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
                                     ))}
                                 </div>
                             </div>
-                            <div className="row">
-                                <div className="col-md-6">
+                            <div className="vf-reference-grid">
+                                <div>
                                     {row('cashflowCategory', 'auto-rule-category', (
                                         <div>
-                                            <CategoryField
+                                            <CategoryReference
                                                 categories={options.categories}
                                                 value={state.cashflow_category_id}
                                                 placeholder={labels.cashflowCategory?.placeholder ?? 'Выберите статью'}
@@ -163,23 +164,23 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
                                         </div>
                                     ), props.categoryNote !== null && <div className="form-hint text-warning" role="status">{props.categoryNote}</div>)}
                                 </div>
-                                <div className="col-md-6">
+                                <div>
                                     {row('counterparty', 'auto-rule-counterparty', (
                                         <div>
-                                            <CounterpartyField
+                                            <DirectoryReference
                                                 value={state.counterparty_id}
                                                 valueLabel={props.counterpartyLabels.get(state.counterparty_id)}
                                                 placeholder={labels.counterparty?.placeholder ?? 'Не выбран'}
-                                                onChange={props.onCounterpartyPicked}
+                                                onParty={props.onCounterpartyPicked}
                                                 buttonProps={attrs('counterparty', 'auto-rule-counterparty')}
                                             />
                                         </div>
                                     ))}
                                 </div>
-                                <div className="col-md-6">
+                                <div>
                                     {row('projectDirection', 'auto-rule-project', (
                                         <div>
-                                            <ProjectField
+                                            <DirectoryReference
                                                 projects={options.projects}
                                                 value={state.project_direction_id}
                                                 placeholder={labels.projectDirection?.placeholder ?? 'Не выбрано'}
@@ -189,11 +190,8 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
                                         </div>
                                     ))}
                                 </div>
-                                <div className="col-md-6">
-                                    {row('responsibilityCenterId', 'auto-rule-center', select(
-                                        'responsibilityCenterId', 'auto-rule-center', state.responsibility_center_id, options.responsibility_centers,
-                                        (id) => props.onField({ responsibility_center_id: id }), labels.responsibilityCenterId?.placeholder ?? 'Не выбран',
-                                    ))}
+                                <div>
+                                    {row('responsibilityCenterId', 'auto-rule-center', <ReferenceField buttonProps={attrs('responsibilityCenterId','auto-rule-center')} items={options.responsibility_centers.map(o=>({id:o.value,label:o.label}))} dictionary="centers" value={state.responsibility_center_id} placeholder="Не выбран" allLabel="Не выбран" onChange={responsibility_center_id=>props.onField({responsibility_center_id})}/>)}
                                 </div>
                             </div>
                             <fieldset className="mb-3">

@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -18,22 +19,9 @@ interface ChoicesProps {
 
 function Choices({ legend, hint, options, selected, onChange }: ChoicesProps): JSX.Element {
     return (
-        <fieldset className="col-md-6">
+        <fieldset>
             <legend className="form-label">{legend}</legend>
-            <div className="vf-ops-pop__list border rounded">
-                {options.length === 0 && <div className="vf-ops-pop__empty">Выбирать не из чего</div>}
-                {options.map((option) => (
-                    <label key={option.id} className="dropdown-item">
-                        <input
-                            className="form-check-input m-0"
-                            type="checkbox"
-                            checked={selected.includes(option.id)}
-                            onChange={(e) => onChange(e.target.checked ? [...selected, option.id] : selected.filter((id) => id !== option.id))}
-                        />
-                        {option.name}
-                    </label>
-                ))}
-            </div>
+            <ReferenceField items={options} selectedIds={selected} onApply={onChange} placeholder={legend}/>
             <div className="form-hint mt-1">{hint}</div>
         </fieldset>
     );
@@ -70,19 +58,19 @@ export function RunForm({ initial, accounts, rules, csrfToken, onCreated }: RunF
 
     return (
         <form className="card-body" onSubmit={submit} data-rule-run-preview>
-            <div className="row g-3">
+            <div className="vf-reference-grid">
                 {restored.lost.length > 0 && (
-                    <div className="col-12">
+                    <div className="vf-reference-wide">
                         <div className="alert alert-warning mb-0" role="status">
                             Из прежней выборки больше недоступны: {restored.lost.join(', ')}. Проверьте выбор.
                         </div>
                     </div>
                 )}
-                <div className="col-sm-6">
+                <div>
                     <label className="form-label" htmlFor="rule-run-from">С даты</label>
                     <input id="rule-run-from" className="form-control" type="date" value={filter.from} required onChange={(e) => patch({ from: e.target.value })} />
                 </div>
-                <div className="col-sm-6">
+                <div>
                     <label className="form-label" htmlFor="rule-run-to">По дату включительно</label>
                     <input id="rule-run-to" className="form-control" type="date" value={filter.to} required onChange={(e) => patch({ to: e.target.value })} />
                 </div>
@@ -94,7 +82,7 @@ export function RunForm({ initial, accounts, rules, csrfToken, onCreated }: RunF
                     selected={filter.rules}
                     onChange={(ids) => patch({ rules: ids })}
                 />
-                <div className="col-12">
+                <div className="vf-reference-wide">
                     <label className="form-label" htmlFor="rule-run-mode">Режим</label>
                     <select id="rule-run-mode" className="form-select" value={filter.mode} onChange={(e) => patch({ mode: e.target.value === 'safe' ? 'safe' : 'replace_auto_assigned' })}>
                         <option value="safe">Заполнить пустые и системные значения</option>
@@ -103,15 +91,15 @@ export function RunForm({ initial, accounts, rules, csrfToken, onCreated }: RunF
                     <div className="form-hint">Режим замены включает назначения правил и ИИ. Подтверждённые финансистом статьи защищены.</div>
                 </div>
                 {needsWiden && (
-                    <div className="col-12">
+                    <div className="vf-reference-wide">
                         <label className="form-check mb-0">
                             <input type="checkbox" className="form-check-input" checked={widen} required onChange={(e) => setWiden(e.target.checked)} />
                             <span className="form-check-label">Выбранное раньше недоступно — рассчитать по всем {restored.widened.filter((key) => filter[key].length === 0).map((key) => key === 'accounts' ? 'счетам' : 'правилам').join(' и ')}.</span>
                         </label>
                     </div>
                 )}
-                {error !== null && <div className="col-12"><div className="alert alert-danger mb-0" role="alert">{error}</div></div>}
-                <div className="col-12">
+                {error !== null && <div className="vf-reference-wide"><div className="alert alert-danger mb-0" role="alert">{error}</div></div>}
+                <div className="vf-reference-wide">
                     <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Рассчитываю…' : 'Рассчитать'}</button>
                 </div>
             </div>
