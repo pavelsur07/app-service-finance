@@ -123,6 +123,11 @@ module.exports = {
       files: ['assets/react/modules/**/*.{tsx,jsx}'],
       rules: {
         'no-restricted-syntax': ['error', ...restrictedSyntax,
+          sharedMarkup(/(?:^|\s)vf-reference-window(?:\s|$)/, 'ReferenceField'),
+          {
+            selector: "JSXOpeningElement[name.name=/^Reference(Field|Cell|Pill)$/] > JSXAttribute[name.name=/^(style|className)$/]",
+            message: 'Ширину задаёт ReferenceField.',
+          },
           sharedMarkup(/^(?![\s\S]*(?:^|\s)budget-head(?:\s|$))[\s\S]*(?:^|\s)vf-ops-head(?:\s|$)/, 'PageHeader'),
           sharedMarkup(/(?:^|\s)vf-ops-empty(?:__title)?(?:\s|$)/, 'EmptyState или LoadingState'),
           sharedMarkup(/(?:^|\s)vf-ops-empty__hint(?:\s|$)/, 'EmptyState с hint или EmptyHint'),

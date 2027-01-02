@@ -48,3 +48,7 @@ it('сохраняет запреты any, non-null и прямого fetch в �
     const errors = await messages('const request: any = window.fetch!;');
     expect(errors).toHaveLength(3);
 });
+
+it.each(['<ReferenceField className="w-100" />','<ReferencePill style={{ width: 520 }} />','<div className="vf-reference-window" />'])('отклоняет %s', async (source) => {
+    expect(await messages(source)).toEqual([expect.stringContaining('Reference')]);
+});

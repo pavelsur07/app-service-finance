@@ -24,18 +24,20 @@ export function usePopover(firstFocus: readonly string[] = FIRST_FOCUS): Popover
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
 
+    const menuRef = useRef<HTMLElement | null>(null);
     useEffect(() => {
         if (!open) {
             return undefined;
         }
         const onPointer = (event: PointerEvent): void => {
-            if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
+            if (rootRef.current !== null && !rootRef.current.contains(event.target as Node) && !menuRef.current?.contains(event.target as Node)) {
                 setOpen(false);
             }
         };
         document.addEventListener('pointerdown', onPointer);
         // Без прокрутки: меню строки ставится fixed в том же кадре, фокус не должен двигать таблицу.
-        const menu = rootRef.current?.querySelector('.dropdown-menu');
+        const menu = document.getElementById(buttonRef.current?.getAttribute('aria-controls') ?? '') ?? rootRef.current?.querySelector<HTMLElement>('.dropdown-menu');
+        menuRef.current = menu ?? rootRef.current;
         const target = firstFocus.map((selector) => menu?.querySelector<HTMLElement>(selector)).find((el) => el !== null && el !== undefined);
         target?.focus({ preventScroll: true });
 
@@ -57,7 +59,7 @@ export function usePopover(firstFocus: readonly string[] = FIRST_FOCUS): Popover
         if (event.target instanceof HTMLInputElement && ['date', 'month'].includes(event.target.type)) {
             return;
         }
-        const items = [...(rootRef.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])].filter((item) => !item.hidden);
+        const items = [...(menuRef.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])].filter((item) => !item.hidden);
         if (items.length === 0) {
             return;
         }
@@ -66,7 +68,7 @@ export function usePopover(firstFocus: readonly string[] = FIRST_FOCUS): Popover
         const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length : index) - 1;
         items[next]?.focus();
     }, [close]);
-    useMenuKeys(open, rootRef, onKey);
+    useMenuKeys(open, menuRef, onKey);
 
     return { open, toggle: () => setOpen((v) => !v), close, rootRef, buttonRef };
 }
