@@ -7,7 +7,6 @@ namespace App\OneC\Controller\Api;
 use App\Cash\Facade\CashFacade;
 use App\Company\Security\ModuleAccess;
 use App\OneC\Api\Response\OneCConnectionCardResponse;
-use App\OneC\Entity\OneCBankAccount;
 use App\OneC\Infrastructure\Repository\OneCConnectionRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
@@ -36,10 +35,7 @@ final class ConnectionCardController extends AbstractController
         $company = (string) $activeCompany->getActiveCompany()->getId();
         $connection = $connections->getForCompany($id, $company);
         $banks = $connections->bankAccounts($connection);
-        $moneyAccounts = [];
-        foreach (array_unique(array_map(static fn (OneCBankAccount $bank): string => $bank->currency, $banks)) as $currency) {
-            array_push($moneyAccounts, ...$cash->listStatementLinkCandidates($company, $currency));
-        }
+        $moneyAccounts = [] === $banks ? [] : $cash->listStatementLinkCandidates($company, null);
         $card = new OneCConnectionCardResponse($connection, $connections->organizations($connection), $banks, $moneyAccounts, $connections->packages($connection), $clock->now());
 
         return $this->json($card->toArray(), headers: ['Cache-Control' => 'private, no-store']);

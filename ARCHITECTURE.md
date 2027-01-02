@@ -2219,7 +2219,7 @@ listExternalTransactions(string $companyId, DateTimeImmutable $from, DateTimeImm
 // Чтение: активный денежный счёт компании по id — цель загрузки привязанного счёта банка; иначе null
 getStatementImportAccount(string $companyId, string $moneyAccountId): ?StatementImportAccount
 // Чтение: активные денежные счета компании в валюте — варианты привязки (по названию; номер — только цифры)
-listStatementLinkCandidates(string $companyId, string $currency): list<StatementLinkCandidate>
+listStatementLinkCandidates(string $companyId, ?string $currency): list<StatementLinkCandidate>
 // Признак «выписка по API» (`money_account.bank_api_source`): только внутри транзакции вызывающего, счёт перечитывается под FOR UPDATE; коммитит BankSync (привязка/отвязка/удаление)
 markBankApiStatementSource(string $companyId, string $moneyAccountId, string $bankCode): void // чужой счёт — StatementImportTargetNotFoundException
 clearBankApiStatementSource(string $companyId, string $moneyAccountId): void // чужой или отсутствующий — без изменений
@@ -7475,6 +7475,8 @@ diagnostic/main pagers. Версии назначений/подтвержден
 подключению, чтобы изменение marketplace листинга не скрыло старую ревизию.
 
 ## Модуль OneC
+
+При наличии банковских счетов карточка получает money_accounts всех валют через CashFacade::listStatementLinkCandidates с null. Доступны только активные счета своей компании с совпадающей валютой. BankSync передаёт конкретную валюту.
 
 ### OneC — подключение баз и приём пакетов
 

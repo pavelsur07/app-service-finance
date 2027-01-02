@@ -1,11 +1,13 @@
-import { FilterPill } from '@/react/shared/filters/FilterPill';
+import { ReferencePill } from '@/react/shared/reference-picker';
+import { ReferencePanel } from '@/react/shared/reference-picker/ReferencePanel';
+import type { PanelProps } from '@/react/shared/reference-picker/ReferencePanel';
+import { useResource } from '@/react/shared/lib/useResource';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { navClick } from '@/react/shared/lib/navClick';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { buildPeriodPresets } from '@/react/shared/period/periodPresets';
 import { ProductPills } from '../../shared/ProductPills';
-import type { ReportPageProps } from './report.types';
-import { SkuPicker } from './SkuPicker';
+import type { ReportPageProps, SkuOption } from './report.types';
 import { STEPS, VIEWS } from './state';
 import type { Period, ReportState } from './state';
 
@@ -40,19 +42,36 @@ export function ReportFilterBar({ page, state, period, skusUrl, onChange, hrefWi
                     onChannel={(channel) => onChange({ channel })}
                     onTags={(tags) => onChange({ tags })}
                 />
-                <FilterPill label={state.skus.length > 0 ? `SKU: ${state.skus.length}` : 'SKU'} active={state.skus.length > 0} dialogLabel="Фильтр по SKU">
-                    {(close) => (
-                        <SkuPicker
-                            url={skusUrl}
-                            selected={state.skus}
-                            max={page.maxSkus}
-                            channelLabels={page.channelLabels}
-                            onApply={(skus) => { close(); onChange({ skus }); }}
-                        />
-                    )}
-                </FilterPill>
+                <ReferencePill
+                    label={state.skus.length ? `SKU: ${state.skus.length}` : 'SKU'}
+                    dialogLabel="Фильтр по SKU"
+                    items={[]}
+                    selectedIds={state.skus}
+                    maxSelected={page.maxSkus}
+                    onApply={(skus) => onChange({ skus })}
+                    renderPanel={(props) => <SkuOptions {...props} key={skusUrl} url={skusUrl} labels={page.channelLabels} />}
+                />
             </div>
         </div>
+    );
+}
+
+// Загружаем варианты только на время открытия окна отчёта.
+function SkuOptions({ url, labels, ...panel }: PanelProps & { url: string; labels: ReportPageProps['channelLabels'] }): JSX.Element {
+    const { data, error, reload } = useResource<{ items: SkuOption[] }>(url);
+    return (
+        <ReferencePanel
+            {...panel}
+            search={{ placeholder: 'SKU, артикул, название', ariaLabel: 'Найти SKU', emptyText: 'SKU не найдены' }}
+            status={error ? (
+                <div role="alert">{error} <button type="button" className="btn btn-link" onClick={reload}>Повторить</button></div>
+            ) : data === null ? <div role="status">Загрузка…</div> : null}
+            items={(data?.items ?? []).map((item) => ({
+                id: item.value,
+                name: [labels[item.channel] ?? item.channel, item.sku, item.supplier_sku].filter(Boolean).join(' · '),
+                hint: item.name,
+            }))}
+        />
     );
 }
 

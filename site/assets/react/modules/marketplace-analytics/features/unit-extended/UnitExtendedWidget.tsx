@@ -108,10 +108,6 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
         ));
     }, []);
 
-    const handleClearTags = useCallback(() => {
-        setSelectedTagIds([]);
-    }, []);
-
     return (
         <>
             <div className="page-header d-print-none mb-3">
@@ -154,9 +150,10 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 tagsMatchAll={tagsMatchAll}
                 onMarketplaceChange={handleMarketplaceChange}
                 onDateRangeChange={handleDateRangeChange}
-                onToggleTag={handleToggleTag}
-                onTagsMatchAllChange={setTagsMatchAll}
-                onClearTags={handleClearTags}
+                onTagsChange={(ids, all) => {
+                    setSelectedTagIds(ids);
+                    setTagsMatchAll(ids.length > 0 && all);
+                }}
             />
 
             <ErrorBoundary widgetName="UnitEconomyWidgets">

@@ -10782,7 +10782,7 @@ export interface components {
                  */
                 money_account_id: string | null;
             }[];
-            /** @description Активные денежные счета в валютах банковских счетов */
+            /** @description Активные денежные счета компании. Привязка доступна только при совпадении валют. */
             money_accounts: {
                 /** Format: uuid */
                 id: string;

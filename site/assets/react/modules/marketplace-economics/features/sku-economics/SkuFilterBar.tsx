@@ -1,8 +1,7 @@
-import { useState } from 'react';
-import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
+import { ReferencePill } from '@/react/shared/reference-picker';
+import { TagPill } from '@/react/shared/filters/TagPill';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
-import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { clip } from '@/react/shared/format/clip';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -27,8 +26,6 @@ export interface SkuFilterBarProps {
     onChange: (patch: Partial<ReportState>) => void;
     hrefWith: (patch: Partial<ReportState>) => string;
 }
-
-const toItems = (refs: readonly { id: string; name: string }[]): PickerItem[] => refs.map((ref) => ({ id: ref.id, label: ref.name }));
 
 /**
  * Строка фильтров отчёта, как `marketplace_economics/_filters.html.twig`: пресеты периода и сегмент
@@ -88,49 +85,39 @@ export function SkuFilterBar({ state, period, refs, channels, connections, conne
                 )}
 
                 {connections.length > 1 && (
-                    <FilterPill label={state.connection ? `Кабинет: ${clip(connectionLabel(state.connection, connectionLabels))}` : 'Кабинет'} active={state.connection !== ''} dialogLabel="Фильтр по кабинету" popClassName="vf-ops-pop--sm">
-                        {(close) => (
-                            <>
-                                <ListPicker
-                                    items={connectionItems(connections, connectionLabels)}
-                                    selectedId={state.connection}
-                                    allLabel="Все кабинеты"
-                                    onSelect={(item) => { close(); onChange({ connection: item?.id ?? '' }); }}
-                                />
-                                {hasUnnamedConnections(connections, connectionLabels) && (
-                                    <>
-                                        <div className="dropdown-divider" />
-                                        <a className="dropdown-item text-secondary" href={connectionsHref}>Задать названия кабинетов</a>
-                                    </>
-                                )}
-                            </>
+                    <ReferencePill
+                        label={state.connection ? `Кабинет: ${clip(connectionLabel(state.connection, connectionLabels))}` : 'Кабинет'}
+                        dialogLabel="Фильтр по кабинету"
+                        items={connectionItems(connections, connectionLabels)}
+                        value={state.connection}
+                        allLabel="Все кабинеты"
+                        onChange={(connection) => onChange({ connection })}
+                    >
+                        {hasUnnamedConnections(connections, connectionLabels) && (
+                            <a className="dropdown-item text-secondary" href={connectionsHref}>Задать названия кабинетов</a>
                         )}
-                    </FilterPill>
+                    </ReferencePill>
                 )}
 
                 {refs.categories.length > 0 && (
-                    <FilterPill label={categoryLabel(state, refs.categories) || 'Категория'} active={state.category.length > 0} dialogLabel="Фильтр по категории" popClassName="vf-ops-pop--sm">
-                        {(close) => (
-                            <CheckListPicker
-                                items={[{ id: 'none', label: 'Без категории' }, ...toItems(refs.categories)]}
-                                selectedIds={state.category}
-                                onApply={(category) => { close(); onChange({ category }); }}
-                            />
-                        )}
-                    </FilterPill>
+                    <ReferencePill
+                        label={categoryLabel(state, refs.categories) || 'Категория'}
+                        dialogLabel="Фильтр по категории"
+                        items={[{ id: 'none', name: 'Без категории' }, ...refs.categories]}
+                        inListOrder
+                        selectedIds={state.category}
+                        onApply={(category) => onChange({ category })}
+                    />
                 )}
 
                 {refs.tags.length > 0 && (
-                    <FilterPill label={tagsLabel(state, refs.tags) || 'Теги'} active={state.tags.length > 0} dialogLabel="Фильтр по тегам" popClassName="vf-ops-pop--sm">
-                        {(close) => (
-                            <TagsPicker
-                                items={toItems(refs.tags)}
-                                selectedIds={state.tags}
-                                matchAll={state.tagsAll}
-                                onApply={(tags, tagsAll) => { close(); onChange({ tags, tagsAll: tags.length > 0 && tagsAll }); }}
-                            />
-                        )}
-                    </FilterPill>
+                    <TagPill
+                        label={tagsLabel(state, refs.tags) || 'Теги'}
+                        items={refs.tags}
+                        selectedIds={state.tags}
+                        matchAll={state.tagsAll}
+                        onApply={(tags, tagsAll) => onChange({ tags, tagsAll: tags.length > 0 && tagsAll })}
+                    />
                 )}
 
                 <div className="vf-card-bar__spacer" />
@@ -149,32 +136,5 @@ export function SkuFilterBar({ state, period, refs, channels, connections, conne
                 )}
             </div>
         </div>
-    );
-}
-
-interface TagsPickerProps {
-    items: readonly PickerItem[];
-    selectedIds: readonly string[];
-    matchAll: boolean;
-    onApply: (ids: string[], matchAll: boolean) => void;
-}
-
-/** Теги и режим совпадения: оба применяются одной кнопкой. */
-function TagsPicker({ items, selectedIds, matchAll, onApply }: TagsPickerProps): JSX.Element {
-    const [all, setAll] = useState(matchAll);
-
-    return (
-        <CheckListPicker items={items} selectedIds={selectedIds} onApply={(ids) => onApply(ids, all)}>
-            <div className="vf-ops-pop__body me-pop-mode" role="radiogroup" aria-label="Совпадение тегов">
-                <label className="form-check mb-0">
-                    <input className="form-check-input" type="radio" name="tags_mode" checked={!all} onChange={() => setAll(false)} />
-                    <span className="form-check-label">Любой из выбранных</span>
-                </label>
-                <label className="form-check mb-0">
-                    <input className="form-check-input" type="radio" name="tags_mode" checked={all} onChange={() => setAll(true)} />
-                    <span className="form-check-label">Все выбранные сразу</span>
-                </label>
-            </div>
-        </CheckListPicker>
     );
 }

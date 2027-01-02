@@ -1,7 +1,6 @@
 import { PageHeader } from '@/react/shared/ui/PageHeader';
 import type { ReactNode } from 'react';
-import { FilterPill } from '@/react/shared/filters/FilterPill';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { clip } from '@/react/shared/format/clip';
 import { navClick } from '@/react/shared/lib/navClick';
 import { settingsHref } from './address';
@@ -67,20 +66,14 @@ export function DocumentsView(props: DocumentsViewProps): JSX.Element {
                 </div>
                 <div className="vf-ops-filterbar d-print-none">
                     <div className="vf-ops-filterbar__row">
-                        <FilterPill label={`Подключение: ${clip(name)}`} active={false} dialogLabel="Подключение 1С" popClassName="vf-ops-pop--sm">
-                            {(close) => (
-                                <ListPicker
-                                    items={connections.map((item) => ({ id: item.id, label: item.name, hint: item.disabled ? 'отключено' : undefined }))}
-                                    selectedId={connectionId}
-                                    onSelect={(item) => {
-                                        close();
-                                        if (item !== null && item.id !== connectionId) {
-                                            props.onConnection(item.id);
-                                        }
-                                    }}
-                                />
-                            )}
-                        </FilterPill>
+                        <ReferencePill
+                            label={`Подключение: ${clip(name)}`}
+                            active={false}
+                            dialogLabel="Подключение 1С"
+                            items={connections.map(item => ({ id: item.id, name: item.name, hint: item.disabled ? 'отключено' : undefined }))}
+                            value={connectionId}
+                            onChange={id => { if (id && id !== connectionId) props.onConnection(id); }}
+                        />
                         {props.filters}
                     </div>
                 </div>

@@ -1,3 +1,4 @@
+import { TagPill } from '@/react/shared/filters/TagPill';
 import React from 'react';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import type { ListingTag, MarketplaceOption } from './unitExtended.types';
@@ -12,9 +13,7 @@ interface UnitExtendedFiltersProps {
     tagsMatchAll: boolean;
     onMarketplaceChange: (mp: string) => void;
     onDateRangeChange: (from: string, to: string) => void;
-    onToggleTag: (tagId: string) => void;
-    onTagsMatchAllChange: (matchAll: boolean) => void;
-    onClearTags: () => void;
+    onTagsChange: (ids: string[], all: boolean) => void;
 }
 
 const UnitExtendedFilters: React.FC<UnitExtendedFiltersProps> = ({
@@ -27,9 +26,7 @@ const UnitExtendedFilters: React.FC<UnitExtendedFiltersProps> = ({
     tagsMatchAll,
     onMarketplaceChange,
     onDateRangeChange,
-    onToggleTag,
-    onTagsMatchAllChange,
-    onClearTags,
+    onTagsChange,
 }) => (
     <>
         {/* Период — как фильтр «Транзакции ДДС»: пресеты DS и одно окно «Дата с / по». */}
@@ -51,50 +48,13 @@ const UnitExtendedFilters: React.FC<UnitExtendedFiltersProps> = ({
 
         {tags.length > 0 && (
             <div className="d-flex align-items-center gap-2 flex-wrap mb-3">
-                <span className="text-muted small">Теги:</span>
-                {tags.map((tag) => {
-                    const isActive = selectedTagIds.includes(tag.id);
-                    return (
-                        <button
-                            key={tag.id}
-                            type="button"
-                            className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-outline-secondary'}`}
-                            aria-pressed={isActive}
-                            onClick={() => onToggleTag(tag.id)}
-                        >
-                            {tag.name}
-                        </button>
-                    );
-                })}
-                {selectedTagIds.length > 1 && (
-                    <div className="btn-group btn-group-sm ms-1" role="group" aria-label="Совпадение тегов">
-                        <button
-                            type="button"
-                            className={`btn ${tagsMatchAll ? 'btn-outline-secondary' : 'btn-secondary'}`}
-                            aria-pressed={!tagsMatchAll}
-                            onClick={() => onTagsMatchAllChange(false)}
-                        >
-                            Любой
-                        </button>
-                        <button
-                            type="button"
-                            className={`btn ${tagsMatchAll ? 'btn-secondary' : 'btn-outline-secondary'}`}
-                            aria-pressed={tagsMatchAll}
-                            onClick={() => onTagsMatchAllChange(true)}
-                        >
-                            Все
-                        </button>
-                    </div>
-                )}
-                {selectedTagIds.length > 0 && (
-                    <button
-                        type="button"
-                        className="btn btn-sm btn-link text-muted"
-                        onClick={onClearTags}
-                    >
-                        Сбросить
-                    </button>
-                )}
+                <TagPill
+                    label={selectedTagIds.length ? `Теги: ${tagsMatchAll && selectedTagIds.length > 1 ? 'все ' : ''}${selectedTagIds.length}` : 'Теги'}
+                    items={tags}
+                    selectedIds={selectedTagIds}
+                    matchAll={tagsMatchAll}
+                    onApply={onTagsChange}
+                />
             </div>
         )}
     </>

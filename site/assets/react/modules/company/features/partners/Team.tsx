@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import { changes, levels, type Cabinet, type Command, type Matrix } from './model';
 import { Confirm, Level } from './Shared';
@@ -186,20 +187,15 @@ export function Team({ data, run }: TeamProps) {
             <h3>Передача назначений на этой странице</h3>
             <div className="d-flex flex-wrap gap-2">
                 {[from, to].map((id, i) => (
-                    <select
+                    <ReferenceField
                         key={i}
-                        aria-label={i ? 'Кому' : 'От кого'}
-                        className="form-select w-auto"
+                        items={members.map(([id, name]) => ({ id, name }))}
+                        buttonProps={{ 'aria-label': i ? 'Кому' : 'От кого' }}
+                        placeholder={i ? 'Кому' : 'От кого'}
+                        allLabel={i ? 'Кому' : 'От кого'}
                         value={id}
-                        onChange={(e) => (i ? target : source)(e.target.value)}
-                    >
-                        <option value="">{i ? 'Кому' : 'От кого'}</option>
-                        {members.map(([key, email]) => (
-                            <option key={key} value={key}>
-                                {email}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={i ? target : source}
+                    />
                 ))}
                 <button
                     className="btn"

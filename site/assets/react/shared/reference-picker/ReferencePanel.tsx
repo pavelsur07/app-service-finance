@@ -18,6 +18,10 @@ export interface PanelProps {
     selectAll?: boolean;
     includeDescendants?: boolean;
     requireSelection?: boolean;
+    /** Для плоских фильтров после изменения отдаём только доступные id в порядке справочника. */
+    inListOrder?: boolean;
+    maxSelected?: number;
+    status?: ReactNode;
     close?: () => void;
     children?: ReactNode;
     top?: ReactNode;
@@ -38,6 +42,9 @@ export function ReferencePanel({
     selectAll,
     includeDescendants,
     requireSelection,
+    inListOrder,
+    maxSelected,
+    status,
     close,
     children,
     top,
@@ -111,7 +118,7 @@ export function ReferencePanel({
         return () => controller.abort();
     }, [loadRecent, recent, onApply]);
     const isTree = (tree || data.groups.size > 0) && !q;
-    const searchable = !!load || tree || data.groups.size > 0 || items.length >= 8;
+    const searchable = !!search?.placeholder || !!load || tree || data.groups.size > 0 || items.length >= 8;
     const rows = useMemo(() => {
         const result = rowsFor(data, expanded, load ? '' : q);
         const recentItems = loadRecent ? indexItems(resolved) : data;
@@ -148,6 +155,13 @@ export function ReferencePanel({
     const checked = includeDescendants
         ? new Set(data.all.filter(i => explicit.has(i.id) || i.parents.some(id => explicit.has(id))).map(i => i.id))
         : new Set(draft.flatMap((id) => leaves(data, id)));
+    const unchanged = draft.length === initial.size && draft.every((id) => initial.has(id));
+    const selection = inListOrder
+        ? unchanged ? [...initial] : items.filter(({ id }) => explicit.has(id)).map(({ id }) => id)
+        : draft;
+    const count = inListOrder ? selection.length : checked.size;
+    const pending = !!status && (draft.length > 0 || !initial.size);
+    const exceeded = maxSelected !== undefined && draft.length > maxSelected;
     const empty = requireSelection && checked.size === 0;
     const selectEverything = (): void => {
         const ids = data.all.filter(i => i.selectable && (includeDescendants
@@ -289,7 +303,7 @@ export function ReferencePanel({
                 aria-label="Значения"
                 {...(!searchable ? { ...control, tabIndex: 0 } : {tabIndex: -1})}
             >
-                {busy ? (
+                {status ?? (busy ? (
                     <div role="status">Ищем…</div>
                 ) : request && remote?.failed ? (
                     <div role="alert">
@@ -300,7 +314,7 @@ export function ReferencePanel({
                     </div>
                 ) : (
                     <>
-                        {!rows.length && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
+                        {!rows.length && (!load || request) && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
                         {rows.slice(0, rendered).map(({ item, depth, childCount, open }, i) => {
                             const ids = onApply ? leaves(data, item.id) : [];
                             const implied = includeDescendants && checked.has(item.id) && !explicit.has(item.id);
@@ -375,7 +389,7 @@ export function ReferencePanel({
                             <small>Уточните запрос, показаны первые {rows.length}</small>
                         )}
                     </>
-                )}
+                ))}
             </div>
             {actions?.map(({label, run}) => (
                 <button key={label} type="button" className="btn btn-link" onClick={() => {close?.(); run();}}>{label}</button>
@@ -388,7 +402,7 @@ export function ReferencePanel({
             )}
             {onApply && (
                 <div className="vf-reference-bar">
-                    <small>{empty ? 'Выберите хотя бы одно значение.' : 'Выбрано ' + checked.size}</small>
+                    <small>{exceeded ? <span role="alert">Не больше {maxSelected}</span> : empty ? 'Выберите хотя бы одно значение.' : 'Выбрано ' + count}</small>
                     {selectAll && (
                         <button
                             type="button"
@@ -401,7 +415,7 @@ export function ReferencePanel({
                     <button type="button" className="btn btn-link ms-auto" onClick={() => setDraft([])}>
                         Сбросить
                     </button>
-                    <button type="button" className="btn btn-primary" disabled={empty} onClick={() => onApply(draft)}>
+                    <button type="button" className="btn btn-primary" disabled={empty || exceeded || pending} onClick={() => onApply(selection)}>
                         Применить
                     </button>
                 </div>
