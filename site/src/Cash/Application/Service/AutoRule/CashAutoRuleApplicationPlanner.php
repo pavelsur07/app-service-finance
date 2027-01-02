@@ -70,7 +70,7 @@ final readonly class CashAutoRuleApplicationPlanner
             $rulesByField['cashflowCategory'] = $categoryRule;
         }
         $activePairs ??= $this->matchNeedsPairPlan($match)
-            ? $this->responsibilityCenterFacade->getActivePairs((string) $transaction->getCompany()->getId())
+            ? $this->responsibilityCenterFacade->getActivePairs((string) $transaction->getCompany()->getId(), forAllocation: true)
             : [];
         $pairPlan = $this->planPair($match, $transaction, $activePairs, $mode, $provenance);
         $changes += $pairPlan['changes'];
@@ -139,6 +139,17 @@ final readonly class CashAutoRuleApplicationPlanner
         $responsibilityCenterRule = $match->winners['responsibilityCenterId'] ?? null;
         if (null === $projectRule && null === $responsibilityCenterRule) {
             return $emptyPlan;
+        }
+
+        $targetId = $projectRule?->getProjectDirection()?->getId();
+        if (null !== $targetId) {
+            foreach ($activePairs as $pair) {
+                if ($pair->projectDirectionId === $targetId && !$pair->selectable) {
+                    $emptyPlan['issue'] = CashTransactionAutoRulePairIssue::PROJECT_GROUP;
+
+                    return $emptyPlan;
+                }
+            }
         }
 
         $currentProject = $transaction->getProjectDirection();

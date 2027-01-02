@@ -17,6 +17,24 @@ use Ramsey\Uuid\Uuid;
 
 final class CashTransactionResponsibilityCenterApiTest extends WebTestCaseBase
 {
+    public function testAllocationGeneralRemainsAvailableInBothCashForms(): void
+    {
+        $client = static::createClient();
+        [$user, $company, , $project] = $this->seedCompanyGraph();
+        $general = $this->em()->find(ProjectDirection::class, '44444444-4444-4444-4444-000000007621');
+        self::assertInstanceOf(ProjectDirection::class, $general);
+        $project->setParent($general);
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        foreach (['transactions', 'auto-rules'] as $path) {
+            $client->request('GET', '/api/cash/'.$path.'/form');
+            self::assertResponseIsSuccessful();
+            $response = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+            self::assertFalse(array_column(($response['options'] ?? $response)['projects'], 'disabled', 'id')[$general->getId()]);
+        }
+    }
+
     public function testAllocationGroupCannotBeCreated(): void
     {
         $client = static::createClient();

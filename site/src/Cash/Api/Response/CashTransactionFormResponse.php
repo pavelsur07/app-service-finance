@@ -50,15 +50,19 @@ final readonly class CashTransactionFormResponse
     /**
      * @param list<MoneyAccount> $accounts
      * @param list<CashflowCategory> $categories
+     * @param array<string, bool> $selectable
      * @param list<ProjectDirection> $projects
      * @param array<string, string> $centers подпись => id
      */
-    private function __construct(private string $defaultDate, private array $accounts, private array $categories, private array $projects, private array $centers)
+    private function __construct(private string $defaultDate, private array $accounts, private array $categories, private array $projects, private array $selectable, private array $centers)
     {
     }
 
-    /** @param FormInterface<CashTransactionDTO> $form */
-    public static function fromForm(FormInterface $form, \DateTimeImmutable $defaultDate): self
+    /**
+     * @param FormInterface<CashTransactionDTO> $form
+     * @param array<string, bool> $selectable
+     */
+    public static function fromForm(FormInterface $form, \DateTimeImmutable $defaultDate, array $selectable): self
     {
         $choices = static fn (string $field): array => $form->get($field)->getConfig()->getOption('choices');
 
@@ -67,6 +71,7 @@ final readonly class CashTransactionFormResponse
             array_values($choices('moneyAccount')),
             array_values($choices('cashflowCategory')),
             array_values($choices('projectDirection')),
+            $selectable,
             $choices('responsibilityCenterId'),
         );
     }
@@ -74,6 +79,8 @@ final readonly class CashTransactionFormResponse
     /** @return array<string, mixed> */
     public function toArray(): array
     {
+        $selectable = $this->selectable;
+
         return [
             'default_date' => $this->defaultDate,
             'accounts' => array_map(static fn (MoneyAccount $account): array => ['id' => (string) $account->getId(), 'name' => $account->getName(), 'currency' => $account->getCurrency(), 'is_default' => $account->isDefault()], $this->accounts),
@@ -90,7 +97,7 @@ final readonly class CashTransactionFormResponse
                 'name' => $project->getName(),
                 'level' => $project->getLevel(),
                 'parent_id' => $project->getParent()?->getId(),
-                'disabled' => !$project->getChildren()->isEmpty(),
+                'disabled' => !($selectable[(string) $project->getId()] ?? false),
             ], $this->projects),
             'responsibility_centers' => array_map(static fn (string $label, string $id): array => ['id' => $id, 'label' => $label], array_keys($this->centers), array_values($this->centers)),
         ];

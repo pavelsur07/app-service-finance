@@ -327,6 +327,28 @@ final class CashAutoRuleFormApiTest extends WebTestCaseBase
         self::assertSame('Выберите статью ДДС без вложенных статей.', $this->invalid($client, $form['values'], $grouped->getId())['cashflowCategory']);
     }
 
+    public function testAllocationAutoRuleGroupRejectedForNewButNotUnchangedRule(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        [, $rent] = $this->tree($company);
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Группа');
+        $center = new FinancialResponsibilityCenter((string) $company->getId(), 'CFO_SOUTH', 'Краснодар');
+        $rule = $this->rule($company, 'Аренда', $rent, 'аренда');
+        $rule->setProjectDirection($project)->setResponsibilityCenterId($center->getId());
+        foreach ([$user, $company, $project, $center, $rule, new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center), (new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний'))->setParent($project)] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->login($client, $user, $company);
+        $values = $this->getJson($client, self::FORM.'?id='.$rule->getId())['values'];
+        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'values' => $values]);
+        self::assertSame(['ok' => true], $this->send($client, 'POST', self::SAVE, ['rule_id' => $rule->getId(), 'confirmation' => $checked['confirmation'], 'values' => $values]));
+        $fields = $this->invalid($client, ['name' => 'Другое', 'comparison_version' => 2] + $values);
+        self::assertStringContainsString('конкретный проект', $fields['projectDirection']);
+    }
+
     public function testEditSavesProjectAndCenterPairAndKeepsRevisionWithoutChanges(): void
     {
         $client = static::createClient();

@@ -10,6 +10,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use Ramsey\Uuid\Uuid;
 
@@ -84,14 +85,20 @@ final readonly class CashTransactionAutoRuleTargetValidator
             throw new \DomainException(self::UNAVAILABLE_MESSAGE);
         }
 
-        if (null !== $submittedProjectDirectionId
-            && (!Uuid::isValid($submittedProjectDirectionId)
-                || !$this->responsibilityCenterFacade->isProjectAllowed(
-                    $companyId,
-                    $submittedProjectDirectionId,
-                    $submittedResponsibilityCenterId,
-                ))) {
-            throw new \DomainException('Выбранная пара проекта и ЦФО недоступна для автоправила.');
+        if (null === $submittedProjectDirectionId) {
+            return;
         }
+
+        foreach ($this->responsibilityCenterFacade->getActivePairs($companyId, forAllocation: true) as $pair) {
+            if ($pair->projectDirectionId === $submittedProjectDirectionId && $pair->responsibilityCenterId === $submittedResponsibilityCenterId) {
+                if (!$pair->selectable && $submittedProjectDirectionId !== $currentProjectDirectionId) {
+                    throw new \DomainException(CompanyFacade::ALLOCATION_PROJECT_ERROR);
+                }
+
+                return;
+            }
+        }
+
+        throw new \DomainException('Выбранная пара проекта и ЦФО недоступна для автоправила.');
     }
 }

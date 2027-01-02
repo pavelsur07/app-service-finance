@@ -105,6 +105,7 @@ final readonly class CashAutoRuleFormResponse
     /**
      * @param list<CashflowCategory> $categories
      * @param list<ProjectDirection> $projects
+     * @param array<string, bool> $selectable
      * @param array<string, string> $counterparties id => подпись
      * @param array{id: string, category_name: string, count: int, examples: list<array{id: string, occurred_at: string, description: string|null, category_name: string|null, matches: bool}>}|null $batch
      */
@@ -114,6 +115,7 @@ final readonly class CashAutoRuleFormResponse
         FormView $form,
         array $categories,
         array $projects,
+        array $selectable,
         array $counterparties,
         ?CashTransaction $source,
         ?array $batch,
@@ -163,7 +165,7 @@ final readonly class CashAutoRuleFormResponse
                     'name' => $project->getName(),
                     'level' => $project->getLevel(),
                     'parent_id' => $project->getParent()?->getId(),
-                    'disabled' => !$project->getChildren()->isEmpty(),
+                    'disabled' => !($selectable[(string) $project->getId()] ?? false),
                 ], $projects),
                 'responsibility_centers' => self::choices($form['responsibilityCenterId']),
                 'money_accounts' => self::choices($condition['moneyAccount']),

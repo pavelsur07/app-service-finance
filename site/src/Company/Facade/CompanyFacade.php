@@ -348,13 +348,19 @@ final class CompanyFacade
         ], $projects);
     }
 
+    /** @return array<string, bool> */
+    public function allocationProjectFlags(string $companyId): array
+    {
+        return array_column($this->allocationProjects($companyId), 'selectable', 'id');
+    }
+
     /** @param list<string> $projectIds */
     public function assertAllocationProjects(string $companyId, array $projectIds): void
     {
         if ([] === $projectIds) {
             return;
         }
-        $selectable = array_column($this->allocationProjects($companyId), 'selectable', 'id');
+        $selectable = $this->allocationProjectFlags($companyId);
         foreach ($projectIds as $id) {
             if (!($selectable[$id] ?? false)) {
                 throw new \DomainException(self::ALLOCATION_PROJECT_ERROR);

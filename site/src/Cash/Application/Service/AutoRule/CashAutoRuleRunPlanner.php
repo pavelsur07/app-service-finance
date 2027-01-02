@@ -56,7 +56,7 @@ final readonly class CashAutoRuleRunPlanner
         if ($match->hasConflict()) {
             $reasons[] = 'conflict';
         }
-        if (null !== $plan?->categoryIssue || \in_array($plan?->pairIssue, [CashTransactionAutoRulePairIssue::UNAVAILABLE, CashTransactionAutoRulePairIssue::INCOMPLETE], true)) {
+        if (null !== $plan?->categoryIssue || \in_array($plan?->pairIssue, [CashTransactionAutoRulePairIssue::PROJECT_GROUP, CashTransactionAutoRulePairIssue::UNAVAILABLE, CashTransactionAutoRulePairIssue::INCOMPLETE], true)) {
             $reasons[] = 'unavailable';
         }
         $current = $transaction->getCashflowCategory();

@@ -72,7 +72,6 @@ class DocumentOperationType extends AbstractType
                 'choice_label' => static function (ProjectDirection $item) {
                     return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
                 },
-                'choice_attr' => static fn (ProjectDirection $item) => !$item->getChildren()->isEmpty() ? ['disabled' => 'disabled'] : [],
                 'required' => false,
                 // Пустой вариант: без него браузер выбирает первый проект, и операция без проекта
                 // (или новая строка при пустой шапке) молча сохраняется с чужим проектом.

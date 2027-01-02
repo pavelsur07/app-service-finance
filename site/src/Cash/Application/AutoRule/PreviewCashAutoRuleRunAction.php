@@ -51,7 +51,7 @@ final readonly class PreviewCashAutoRuleRunAction
             $rules = array_values($this->rules->findActiveByCompany($company));
             $this->checkFilters($company, $filter, array_map(static fn ($rule): ?string => $rule->getId(), $rules));
             $this->categories->findTreeByCompany($company);
-            $pairs = $this->planner->requiresPairSnapshot($rules) ? $this->centers->getActivePairs($companyId) : [];
+            $pairs = $this->planner->requiresPairSnapshot($rules) ? $this->centers->getActivePairs($companyId, forAllocation: true) : [];
             $this->runs->create($companyId, $runId, $actorId, $filter);
             $batch = [];
             foreach ($this->transactions->iterateForAutoRulePreview($company, $filter->from, $filter->to, $filter->accountIds) as $transaction) {

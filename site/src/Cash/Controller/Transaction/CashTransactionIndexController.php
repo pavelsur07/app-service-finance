@@ -81,17 +81,11 @@ final class CashTransactionIndexController extends AbstractController
     /** @return list<array{project_id:string,center_id:string,label:string}> */
     private function projectPairs(string $companyId): array
     {
-        $projects = $this->companies->listProjectDirections($companyId);
-        $leaves = [];
-        foreach ($projects as $i => $project) {
-            if (($projects[$i + 1]->level ?? 0) <= $project->level) {
-                $leaves[$project->id] = $project->name;
-            }
-        }
+        $projects = array_column(array_filter($this->companies->allocationProjects($companyId), static fn (array $project): bool => $project['selectable']), 'name', 'id');
         $items = [];
         foreach ($this->centers->getActivePairs($companyId) as $pair) {
-            if (isset($leaves[$pair->projectDirectionId])) {
-                $items[] = ['project_id' => $pair->projectDirectionId, 'center_id' => $pair->responsibilityCenterId, 'label' => $leaves[$pair->projectDirectionId].' · '.$pair->responsibilityCenterName];
+            if (isset($projects[$pair->projectDirectionId])) {
+                $items[] = ['project_id' => $pair->projectDirectionId, 'center_id' => $pair->responsibilityCenterId, 'label' => $projects[$pair->projectDirectionId].' · '.$pair->responsibilityCenterName];
             }
         }
 

@@ -105,7 +105,7 @@ final readonly class CashAutoRulePreviewBuilder
         );
         $needsPairSnapshot = $this->planner->requiresPairSnapshot($activeRules) || $this->planner->requiresPairSnapshot($proposedRules);
         $activePairs = $needsPairSnapshot
-            ? $this->responsibilityCenterFacade->getActivePairs($companyId)
+            ? $this->responsibilityCenterFacade->getActivePairs($companyId, forAllocation: true)
             : [];
         $responsibilityCenterLabels = $needsPairSnapshot
             ? $this->responsibilityCenterLabels($activePairs)
@@ -338,7 +338,7 @@ final readonly class CashAutoRulePreviewBuilder
         $key = CashAutoRuleText::normalize($merchant);
         $rules = array_values($this->ruleRepo->findActiveByCompany($company));
         $pairs = $this->planner->requiresPairSnapshot($rules)
-            ? $this->responsibilityCenterFacade->getActivePairs((string) $company->getId())
+            ? $this->responsibilityCenterFacade->getActivePairs((string) $company->getId(), forAllocation: true)
             : [];
         $labels = $this->responsibilityCenterLabels($pairs);
         $impact = new CashAutoRulePreviewImpact();

@@ -88,7 +88,7 @@ readonly class FinancialResponsibilityCenterFacade
      */
     public function getActivePairs(string $companyId, bool $forAllocation = false): array
     {
-        $availability = $forAllocation ? array_column($this->companies->allocationProjects($companyId), 'selectable', 'id') : [];
+        $availability = $forAllocation ? $this->companies->allocationProjectFlags($companyId) : [];
 
         return \array_map(
             static fn (FinancialResponsibilityCenterProject $pair): FinancialResponsibilityCenterProjectDTO => new FinancialResponsibilityCenterProjectDTO(

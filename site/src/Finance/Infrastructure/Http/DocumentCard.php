@@ -46,7 +46,7 @@ final readonly class DocumentCard
     public function options(Company $company): DocumentFormOptionsResponse
     {
         $projects = $this->companies->listProjectDirectionEntities((string) $company->getId(), true);
-        $parents = array_flip(self::ids(array_map(static fn (ProjectDirection $project): ?string => $project->getParent()?->getId(), $projects)));
+        $selectable = $this->companies->allocationProjectFlags((string) $company->getId());
 
         return new DocumentFormOptionsResponse([
             'defaultDate' => (new \DateTimeImmutable())->format('Y-m-d'),
@@ -64,7 +64,7 @@ final readonly class DocumentCard
                 'name' => $project->getName(),
                 'level' => $project->getLevel(),
                 'parentId' => $project->getParent()?->getId(),
-                'disabled' => isset($parents[(string) $project->getId()]),
+                'disabled' => !($selectable[(string) $project->getId()] ?? false),
             ], $projects),
             'responsibilityCenters' => array_map(
                 static fn ($center): array => ['id' => $center->id, 'label' => \sprintf('%s [%s]', $center->name, $center->code)],

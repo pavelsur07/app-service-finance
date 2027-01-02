@@ -67,6 +67,13 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $this->login($owner);
     }
 
+    public function testAllocationGeneralWithChildrenRemainsAvailable(): void
+    {
+        $this->project->setParent($this->systemProject);
+        $this->em->flush();
+        self::assertFalse(array_column($this->get('/form')['projects'], 'disabled', 'id')[$this->systemProject->getId()]);
+    }
+
     public function testAllocationGroupCannotBeInheritedOrChosenInLine(): void
     {
         $this->persistProject($this->company, 'Дочерний')->setParent($this->project);
@@ -128,8 +135,12 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'projects_api')];
         foreach ([201, 201] as $status) {
             $this->client->jsonRequest('POST', '/api/projects', $data, $headers);
-            self::assertSame($data['id'], $this->decode($status)['id']);
+            $created = $this->decode($status);
+            self::assertSame($data['id'], $created['id']);
+            self::assertFalse($created['parentSelectable']);
         }
+        $this->client->jsonRequest('POST', '/api/projects', ['parentId' => $this->systemProject->getId(), 'name' => 'Дочерний', 'id' => Uuid::uuid7()->toString()] + $data, $headers);
+        self::assertTrue($this->decode(201)['parentSelectable']);
         $this->client->jsonRequest('POST', '/api/projects', ['parentId' => $foreign->getId(), 'id' => Uuid::uuid7()->toString()] + $data, $headers);
         self::assertResponseStatusCodeSame(422);
     }

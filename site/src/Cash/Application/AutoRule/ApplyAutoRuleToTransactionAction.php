@@ -119,12 +119,14 @@ final class ApplyAutoRuleToTransactionAction
                 );
             }
 
+            $message = implode(' ', array_filter([$applicationPlan?->categoryIssue, $applicationPlan?->pairIssue?->label()]));
+
             return [
                 'ok' => true,
                 'changed' => $changed,
                 'ruleName' => $rule->getName(),
                 'action' => $rule->getAction()->value,
-                ...($applicationPlan?->categoryIssue ? ['message' => $applicationPlan->categoryIssue] : []),
+                ...('' !== $message ? ['message' => $message] : []),
             ];
         });
     }

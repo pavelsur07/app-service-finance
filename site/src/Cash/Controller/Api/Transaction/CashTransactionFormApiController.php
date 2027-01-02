@@ -28,6 +28,7 @@ final class CashTransactionFormApiController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $companyService,
         private readonly CashTransactionForm $form,
+        private readonly \App\Company\Facade\CompanyFacade $companies,
     ) {
     }
 
@@ -36,8 +37,9 @@ final class CashTransactionFormApiController extends AbstractController
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Финансы»')]
     public function __invoke(): JsonResponse
     {
-        $form = $this->form->create($this->companyService->getActiveCompany(), new CashTransactionDTO());
+        $company = $this->companyService->getActiveCompany();
+        $form = $this->form->create($company, new CashTransactionDTO());
 
-        return $this->json(CashTransactionFormResponse::fromForm($form, new \DateTimeImmutable('today'))->toArray());
+        return $this->json(CashTransactionFormResponse::fromForm($form, new \DateTimeImmutable('today'), $this->companies->allocationProjectFlags((string) $company->getId()))->toArray());
     }
 }
