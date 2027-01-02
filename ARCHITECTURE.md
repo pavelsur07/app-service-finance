@@ -2426,6 +2426,8 @@ DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `
 
 ## Модуль Company
 
+POST /api/projects принимает UUIDv7 id, name и необязательный parentId активной компании. FINANCE_WRITE и projects_api обязательны. SaveProjectDirectionAction под блокировкой справочника проверяет цикл и обрабатывает повтор с тем же id.
+
 - `CounterpartyFacade::getLabelsByIds(..., activeOnly: true)` отбирает действующих контрагентов компании. Опция `forShare` блокирует все переданные строки компании, включая архивные, до завершения транзакции вызывающего сценария. `findEntityByIdAndCompany(..., forUpdate: true)` блокирует строку в транзакции вызывающего сценария. Cash использует оба метода для справочника вариантов названий продавцов.
 
 ### Аккаунты владельцев
@@ -3148,6 +3150,8 @@ enum CounterpartyDisplayNameSource: string
 `CashFacade::salaryAllowsPlDocument` проверяет разрешение формирования ОПиУ из стандартной ветки OP_OUT_SALARY до проведения. `PayrollFacadeInterface::hasPostedSheet(companyId)` защищает оба пути создания ОПиУ из выплат в этой ветке, восстановление и сохранение активного документа (включая транзакции с несколькими строками), пока есть проведённая ведомость. При ручном изменении категории или разбивки переход в зарплатную ветку с активным документом также запрещён. Свои статьи выплат компания настраивает отдельно, сопоставления по названиям или суммам нет.
 
 ## Модуль Finance
+
+DocumentCard.options.categories отдаёт selectable по LEAF_INPUT. При изменении категории операции документа DocumentOperationType разрешает только строку ввода либо снятие назначения. Исходная ссылка той же операции допустима.
 
 ### Аудит статей ОПиУ
 

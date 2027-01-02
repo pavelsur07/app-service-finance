@@ -51,3 +51,19 @@ import { FieldError } from '@/react/shared/ui/FieldError';
 ## Проверки
 
 `npm run lint` в `site/` проверяет статические `className` в JSX модулей. Он распознаёт литералы и шаблонные строки без подстановок. Динамические классы, корректность условий, права и фокус проверяйте при ревью. Тесты правил находятся в `uiRules.test.ts`. Примеры проверки итоговой разметки через `renderToStaticMarkup` есть в `PageHeader.test.ts` и `feedback.test.ts`.
+
+## Справочники
+
+Из `@/react/shared/reference-picker` берите ReferenceField для формы, ReferenceCell для таблицы и ReferencePill для фильтра. Оболочки открывают один ReferencePanel. В открытой боковой панели допустим сам ReferencePanel. Для коротких постоянных перечней остаётся ListPicker.
+
+```tsx
+<div className="vf-reference-grid">
+    <ReferenceField items={accounts} dictionary="accounts" value={accountId}
+        placeholder="Выберите счёт" onChange={setAccountId} />
+    <ReferencePill items={projects} label="Проекты" selectedIds={ids} onApply={setIds} />
+</div>
+```
+
+Передавайте исходный id, даже если его нет в выдаче. У варианта обязательны id и подпись name или label. Для дерева передавайте parentId либо level в порядке обхода. Указывайте selectable по правилам источника. disabledReason и archived исключают повторный выбор. hint участвует в поиске, aside отображается справа, section начинает раздел. allLabel разрешает очистку. search.load получает запрос и AbortSignal. Для поля контрагента и проекта используйте DirectoryReference, для статьи CategoryReference. Право создания задают токены текущей компании и allowCreate. В localStorage попадают только ключи последних пяти элементов.
+
+Общая сетка vf-reference-grid ограничена 816 px. Размер m занимает 400 px, s для коротких полей 200 px. Не задавайте ширину на странице. Размещение и пересчёт visualViewport общие с FilterPill и DropdownMenu.

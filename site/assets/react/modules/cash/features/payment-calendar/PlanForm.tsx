@@ -1,10 +1,10 @@
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
+
 import { creationKey } from '@/react/shared/lib/creationKey';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import type { Direction, Panel } from './calendar';
 import { equivalent, money, unit } from './calendar';
 import { batch } from './changes';
@@ -98,29 +98,12 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <div className="mb-3">
                     <span className="form-label">Контрагент</span>
-                    <DropdownMenu
-                        label={party.label || 'Найти контрагента'}
-                        buttonClassName="btn w-100 dropdown-toggle"
-                        panelClassName="vf-ops-pop"
-                    >
-                        {(close) => (
-                            <ListPicker
-                                items={party.id ? [party] : []}
-                                selectedId={party.id}
-                                allLabel="Без контрагента"
-                                search={{
-                                    placeholder: 'Название или ИНН',
-                                    ariaLabel: 'Найти контрагента',
-                                    emptyText: 'Контрагент не найден',
-                                    load: searchCounterparties,
-                                }}
-                                onSelect={(item) => {
-                                    setParty(item ?? { id: '', label: '' });
-                                    close();
-                                }}
-                            />
-                        )}
-                    </DropdownMenu>
+                    <DirectoryReference
+                        value={party.id}
+                        valueLabel={party.label}
+                        placeholder="Без контрагента"
+                        onParty={(item) => setParty(item ?? { id: '', label: '' })}
+                    />
                 </div>
                 <div className="vf-cal-pair mb-3">
                     <label className="form-label">
@@ -162,43 +145,37 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <div className="mb-3">
                     <span className="form-label">Статья</span>
-                    <DropdownMenu
-                        buttonClassName="btn w-100 dropdown-toggle"
-                        panelClassName="vf-ops-pop"
-                        label={props.categories.find((x) => x.id === category)?.name ?? 'Выберите статью'}
-                    >
-                        {(close) => (
-                            <CategoryTreePicker
-                                tree={treeFromFlat(props.categories)}
-                                selectedId={category}
-                                pickGroups={false}
-                                flowOk={(x) => x.flow === 'both' || x.flow === (type === 'INFLOW' ? 'in' : 'out')}
-                                onSelect={(item) => {
-                                    if (item) setCategory(item.id);
-                                    close();
-                                }}
-                            />
+                    <ReferenceField
+                        tree
+                        dictionary="dds"
+                        items={treeItems(
+                            treeFromFlat(props.categories),
+                            false,
+                            (x) => x.flow === 'both' || x.flow === (type === 'INFLOW' ? 'in' : 'out'),
                         )}
-                    </DropdownMenu>
+                        value={category}
+                        placeholder="Выберите статью"
+                        onChange={setCategory}
+                    />
                 </div>
                 <label className="form-label mb-3">
                     Счёт
-                    <select
-                        className="form-select"
+                    <ReferenceField
+                        dictionary="accounts"
+                        items={Object.entries(data.accounts).map(([id, name]) => ({
+                            id,
+                            name,
+                            hint: data.accountCurrencies[id],
+                        }))}
                         value={account}
-                        onChange={(e) => {
-                            setAccount(e.target.value);
+                        onChange={(id) => {
+                            setAccount(id);
                             setFreeCurrency(fiat.includes(currency) ? currency : 'RUB');
                             confirm(false);
                         }}
-                    >
-                        <option value="">Любой счёт</option>
-                        {Object.entries(data.accounts).map(([id, name]) => (
-                            <option key={id} value={id}>
-                                {name} · {data.accountCurrencies[id]}
-                            </option>
-                        ))}
-                    </select>
+                        placeholder="Любой счёт"
+                        allLabel="Любой счёт"
+                    />
                 </label>
                 {!account && (
                     <label className="form-label mb-3">

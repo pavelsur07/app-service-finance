@@ -1,9 +1,11 @@
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { useMemo, useState } from 'react';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem, PickerSearch } from '@/react/shared/filters/ListPicker';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
+
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { clip } from '@/react/shared/format/clip';
@@ -12,7 +14,7 @@ import { Modal } from '@/react/shared/ui/Modal';
 import { amountLabel, EMPTY_CHOICES, withFilter } from './filters';
 import type { FilterKey, Filters, ListState } from './filters';
 import type { Choice, Choices } from './documents.types';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
+import { counterpartySearch } from '@/react/shared/lib/searchCounterparties';
 
 interface FilterBarProps {
     state: ListState;
@@ -22,14 +24,11 @@ interface FilterBarProps {
     onCounterpartyPicked: (item: PickerItem) => void;
 }
 
-const COUNTERPARTY_SEARCH: PickerSearch = {
-    placeholder: 'Название или ИНН', ariaLabel: 'Найти контрагента по названию или ИНН',
-    emptyText: 'Никого не нашли. Проверьте название или ИНН.', hint: 'Начните вводить название или ИНН', load: searchCounterparties,
-};
 
 type FilterChoice = Choice & Pick<PickerItem, 'level' | 'selectable'>;
 
 interface ChoicePillProps {
+    dictionary?: string;
     label: string;
     allLabel: string;
     selected: string;
@@ -40,8 +39,21 @@ interface ChoicePillProps {
     onPicked?: (item: PickerItem) => void;
 }
 
-function ChoicePill({ label, allLabel, selected, items, unresolved, onChange, search, onPicked }: ChoicePillProps): JSX.Element {
+function ChoicePill({ dictionary, label, allLabel, selected, items, unresolved, onChange, search, onPicked }: ChoicePillProps): JSX.Element {
     const name = items.find((item) => item.id === selected)?.label;
+    if (dictionary) return <ReferencePill
+        dictionary={dictionary}
+        label={selected ? `${label}: ${clip(name ?? (unresolved ? '…' : 'не найден'))}` : label}
+        dialogLabel={`Фильтр: ${label}`}
+        items={items}
+        value={selected}
+        allLabel={allLabel}
+        search={search}
+        onSelect={(item) => {
+            if (item) onPicked?.(item);
+            onChange(item?.id ?? '');
+        }}
+    />;
 
     return (
         <FilterPill label={selected ? `${label}: ${clip(name ?? (unresolved ? '…' : 'не найден'))}` : label} active={Boolean(selected)} dialogLabel={`Фильтр: ${label}`} popClassName={search ? undefined : 'vf-ops-pop--sm'}>
@@ -105,7 +117,25 @@ export function FilterBar({ state, choices, onChange, hrefFor, onCounterpartyPic
     const amount = amountLabel(filters.amountFrom, filters.amountTo);
     const moreCount = Number(Boolean(filters.status)) + Number(Boolean(filters.number));
     const choice = (key: FilterKey, label: string, allLabel: string, items: FilterChoice[], search?: PickerSearch): JSX.Element => (
-        <ChoicePill label={label} allLabel={allLabel} selected={filters[key] ?? ''} items={items} unresolved={unresolved} search={search} onPicked={key === 'counterpartyId' ? onCounterpartyPicked : undefined} onChange={(id) => set({ [key]: id })} />
+        <ChoicePill
+            dictionary={
+                key === 'counterpartyId'
+                    ? 'counterparties'
+                    : key === 'projectDirection'
+                      ? 'projects'
+                      : key === 'responsibilityCenter'
+                        ? 'centers'
+                        : undefined
+            }
+            label={label}
+            allLabel={allLabel}
+            selected={filters[key] ?? ''}
+            items={items}
+            unresolved={unresolved}
+            search={search}
+            onPicked={key === 'counterpartyId' ? onCounterpartyPicked : undefined}
+            onChange={(id) => set({ [key]: id })}
+        />
     );
 
     return (
@@ -127,10 +157,23 @@ export function FilterBar({ state, choices, onChange, hrefFor, onCounterpartyPic
                 {choice('type', 'Тип', 'Все типы', choices.types)}
                 {choice('projectDirection', 'Проект', 'Все проекты', choices.projects)}
                 {choice('responsibilityCenter', 'ЦФО', 'Все ЦФО', choices.responsibilityCenters)}
-                <FilterPill label={filters.category ? `Статья: ${clip(categoryName ?? (unresolved ? '…' : 'не найдена'))}` : 'Статья ОПиУ'} active={Boolean(filters.category)} dialogLabel="Фильтр по статье ОПиУ">
-                    {(close) => <CategoryTreePicker tree={categoryTree} selectedId={filters.category ?? ''} allLabel="Все статьи" onSelect={(picked) => { close(); set({ category: picked?.id ?? '', includeChildren: picked?.group ? '1' : '' }); }} />}
-                </FilterPill>
-                {choice('counterpartyId', 'Контрагент', 'Все контрагенты', choices.counterparties, COUNTERPARTY_SEARCH)}
+                <ReferencePill
+                    tree
+                    dictionary="pl"
+                    label={
+                        filters.category
+                            ? `Статья: ${clip(categoryName ?? (unresolved ? '…' : 'не найдена'))}`
+                            : 'Статья ОПиУ'
+                    }
+                    dialogLabel="Фильтр по статье ОПиУ"
+                    items={treeItems(categoryTree, true)}
+                    value={filters.category ?? ''}
+                    allLabel="Все статьи"
+                    onChange={(id) =>
+                        set({ category: id, includeChildren: choices.categories.some((c) => c.parentId === id) ? '1' : '' })
+                    }
+                />
+                {choice('counterpartyId', 'Контрагент', 'Все контрагенты', choices.counterparties, counterpartySearch)}
                 <FilterPill label={amount ? `Сумма: ${amount}` : 'Сумма'} active={Boolean(amount)} dialogLabel="Фильтр по сумме" popClassName="vf-ops-pop--sm">
                     {(close) => <AmountForm from={filters.amountFrom ?? ''} to={filters.amountTo ?? ''} onApply={(amountFrom, amountTo) => { close(); set({ amountFrom, amountTo }); }} />}
                 </FilterPill>

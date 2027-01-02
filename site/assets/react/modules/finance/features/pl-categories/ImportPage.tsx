@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -208,6 +209,7 @@ function MarketplacePreview({ canWrite, csrfToken, applying }: { canWrite: boole
 }
 
 function CompanyCard({ options, selected }: { options: ImportOptions; selected: string }): JSX.Element {
+    const [company,setCompany]=useState(selected);
     const id = useId();
 
     return (
@@ -217,15 +219,19 @@ function CompanyCard({ options, selected }: { options: ImportOptions; selected: 
                 {options.sources.length === 0
                     ? <p className="text-secondary mb-0">Нет других компаний, к которым у вас есть доступ.</p>
                     : (
-                        <form method="get" action={ROUTES.import} className="row g-2 align-items-end">
-                            <div className="col-sm-auto">
+                        <form method="get" action={ROUTES.import} className="vf-reference-grid align-items-end">
+                            <div>
                                 <label className="form-label" htmlFor={id}>Компания-источник</label>
-                                <select id={id} name="sourceCompanyId" className="form-select" required defaultValue={selected}>
-                                    <option value="">Выберите компанию</option>
-                                    {options.sources.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                                </select>
+                                <ReferenceField
+                                    items={options.sources}
+                                    name="sourceCompanyId"
+                                    buttonProps={{ id }}
+                                    value={company}
+                                    placeholder="Выберите компанию"
+                                    onChange={setCompany}
+                                />
                             </div>
-                            <div className="col-auto"><button type="submit" className="btn btn-primary">Показать предпросмотр</button></div>
+                            <div className="col-auto"><button type="submit" disabled={!options.sources.some(c=>c.id===company)} className="btn btn-primary">Показать предпросмотр</button></div>
                         </form>
                     )}
             </div>
@@ -260,7 +266,7 @@ function FileCard({ canWrite, csrfToken, disabled, onPreview }: { canWrite: bool
                 <h2 className="card-title">Из файла</h2>
                 <p className="text-secondary">Файл выгружается кнопкой «Выгрузить в файл» на экране категорий той компании, откуда переносим. Так дерево можно перенести и в другой аккаунт.</p>
                 {error !== null && <div className="alert alert-danger" role="alert">{error}</div>}
-                <fieldset className="row g-2 align-items-end" disabled={!canWrite || disabled || busy}>
+                <fieldset className="vf-reference-grid align-items-end" disabled={!canWrite || disabled || busy}>
                     <div className="col-sm-auto">
                         <label className="form-label" htmlFor={id}>Файл выгрузки (JSON, до 1 МБ)</label>
                         {/* Сброс при клике: иначе исправленный файл с тем же именем браузер не отдаст. */}

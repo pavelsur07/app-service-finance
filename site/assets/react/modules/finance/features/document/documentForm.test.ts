@@ -115,3 +115,16 @@ describe('запрос и ошибки', () => {
         expect(saveFailure(new ApiError(0, 'network_error', 'Нет связи'), true, []).message).toContain('второй раз документ не создастся');
     });
 });
+
+it('повторное сохранение оставляет разные ссылки шапки и строки без подстановок', () => {
+    const card = {
+        date: '2026-01-01', type: 'OTHER', counterparty: { id: 'old-party' },
+        project: { id: 'p' }, responsibilityCenter: { id: 'c' },
+        operations: [{ id: 'line', category: { id: 'subtotal' }, project: { id: 'other' },
+            responsibilityCenter: { id: 'archived' }, amount: '5.00' }],
+    } as unknown as Card;
+    expect(toRequest(cardState(card, false), { version: 'v' })).toMatchObject({
+        projectDirectionId: 'p', responsibilityCenterId: 'c', counterpartyId: 'old-party',
+        operations: [{ id: 'line', categoryId: 'subtotal', projectDirectionId: 'other', responsibilityCenterId: 'archived' }],
+    });
+});

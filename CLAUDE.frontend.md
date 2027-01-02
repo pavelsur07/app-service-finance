@@ -34,6 +34,8 @@ make site-cs-twig        # если менялись шаблоны
 
 ## React
 
+- Для выбора из справочника обязательны ReferenceField, ReferencePill или ReferenceCell из shared/reference-picker. Собственные окна и переопределение ширины запрещены. См. docs/workflow/react-shared-ui.md.
+
 - Нетривиальная фича — минимум два файла: Widget (хуки, состояние, обработчики) и View
   (только JSX и пропсы).
 - Пропсы — `interface` над компонентом. Возвращаемый тип хука — явно.

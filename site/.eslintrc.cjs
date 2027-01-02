@@ -24,7 +24,7 @@ const restrictedSyntax = [
 ];
 
 // Только статические className в JSX. Условия и вычисляемые классы проверяются на ревью.
-function sharedMarkup(pattern, component) {
+function sharedMarkup(pattern, component, directory = 'ui') {
   const attr = "JSXAttribute[name.name='className']";
   const literal = `Literal[value=${pattern}]`;
   return {
@@ -33,9 +33,17 @@ function sharedMarkup(pattern, component) {
       `${attr} > JSXExpressionContainer > ${literal}`,
       `${attr} > JSXExpressionContainer > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=${pattern}]`,
     ].join(', '),
-    message: `Используйте ${component} из @/react/shared/ui.`,
+    message: `Используйте ${component} из @/react/shared/${directory}.`,
   };
 }
+
+const referenceSyntax = [
+  sharedMarkup(/(?:^|\s)vf-reference-window(?:\s|$)/, 'ReferenceField', 'reference-picker'),
+  {
+    selector: "JSXOpeningElement[name.name=/^Reference(Field|Cell|Pill)$/] > JSXAttribute[name.name=/^(style|className)$/]",
+    message: 'Ширину задаёт ReferenceField.',
+  },
+];
 
 module.exports = {
   root: true,
@@ -120,9 +128,17 @@ module.exports = {
       },
     },
     {
+      files: ['assets/react/**/*.{tsx,jsx}'],
+      excludedFiles: ['assets/react/_legacy/**', 'assets/react/shared/reference-picker/**'],
+      rules: {
+        'no-restricted-syntax': ['error', ...restrictedSyntax, ...referenceSyntax],
+      },
+    },
+    {
       files: ['assets/react/modules/**/*.{tsx,jsx}'],
       rules: {
         'no-restricted-syntax': ['error', ...restrictedSyntax,
+          ...referenceSyntax,
           sharedMarkup(/^(?![\s\S]*(?:^|\s)budget-head(?:\s|$))[\s\S]*(?:^|\s)vf-ops-head(?:\s|$)/, 'PageHeader'),
           sharedMarkup(/(?:^|\s)vf-ops-empty(?:__title)?(?:\s|$)/, 'EmptyState или LoadingState'),
           sharedMarkup(/(?:^|\s)vf-ops-empty__hint(?:\s|$)/, 'EmptyState с hint или EmptyHint'),

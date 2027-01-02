@@ -1,7 +1,8 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import { CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
 import type { FormOptions } from './document.api';
 import { DESCRIPTION_LIMIT, HEADER_LABELS, headerFieldId } from './documentForm';
 import type { DocumentState, FieldErrors, HeaderField, Inherited } from './documentForm';
@@ -38,7 +39,7 @@ export function HeaderFields({ options, centers, state, errors, counterpartyLabe
         <section className="card vf-card vf-docform-section" aria-labelledby="doc-section-main">
             <div className="card-header"><h2 className="card-title" id="doc-section-main">Основные данные</h2></div>
             <div className="card-body">
-                <div className="vf-docform-fields">
+                <div className="vf-reference-grid">
                     {field('date', <input {...attrs('date')} type="date" className={inputClass(errors.date)} value={state.date} onChange={(e) => onChange({ date: e.target.value })} />, true)}
                     {field('type', (
                         <select {...attrs('type')} className={inputClass(errors.type, 'form-select')} value={state.type} onChange={(e) => onChange({ type: e.target.value })}>
@@ -46,13 +47,30 @@ export function HeaderFields({ options, centers, state, errors, counterpartyLabe
                         </select>
                     ), true)}
                     {field('number', <input {...attrs('number')} type="text" className={inputClass(errors.number)} maxLength={255} placeholder="Например, 1204-Л" autoComplete="off" value={state.number} onChange={(e) => onChange({ number: e.target.value })} />)}
-                    {field('counterpartyId', <CounterpartyField wide value={state.counterpartyId} valueLabel={counterpartyLabel} placeholder="Не выбран" onChange={onCounterparty} buttonProps={attrs('counterpartyId')} />)}
-                    {field('projectDirectionId', <ProjectField wide projects={options.projects} value={state.projectId} placeholder="Без проекта" onChange={(id) => onInherited('projectId', id)} buttonProps={attrs('projectDirectionId')} />)}
+                    {field('counterpartyId', <DirectoryReference
+                        value={state.counterpartyId}
+                        valueLabel={counterpartyLabel}
+                        placeholder="Не выбран"
+                        onParty={onCounterparty}
+                        buttonProps={attrs('counterpartyId')}
+                    />)}
+                    {field('projectDirectionId', <DirectoryReference
+                        projects={options.projects}
+                        value={state.projectId}
+                        placeholder="Без проекта"
+                        onChange={(id) => onInherited('projectId', id)}
+                        buttonProps={attrs('projectDirectionId')}
+                    />)}
                     {field('responsibilityCenterId', (
-                        <select {...attrs('responsibilityCenterId')} className={inputClass(errors.responsibilityCenterId, 'form-select')} value={state.centerId} onChange={(e) => onInherited('centerId', e.target.value)}>
-                            <option value="">Не указан</option>
-                            {centers.map((center) => <option key={center.id} value={center.id}>{center.label}</option>)}
-                        </select>
+                        <ReferenceField
+                            dictionary="centers"
+                            items={centers}
+                            buttonProps={attrs('responsibilityCenterId')}
+                            value={state.centerId}
+                            placeholder="Не указан"
+                            allLabel="Не указан"
+                            onChange={(id) => onInherited('centerId', id)}
+                        />
                     ))}
                     <div className="vf-docform-fields__wide">
                         <p className="vf-docform-inherit">Проект и ЦФО подставляются во все операции документа. В любой операции их можно изменить: такая операция будет отмечена, а изменения шапки её не затронут.</p>

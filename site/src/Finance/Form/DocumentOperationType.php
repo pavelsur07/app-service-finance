@@ -10,6 +10,7 @@ use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\PLCategoryType;
 use App\Shared\Form\Type\ProjectDirectionPickerType;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
@@ -17,6 +18,9 @@ use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\FormError;
+use Symfony\Component\Form\FormEvent;
+use Symfony\Component\Form\FormEvents;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -98,6 +102,20 @@ class DocumentOperationType extends AbstractType
                 'constraints' => [new Length(max: 255)],
                 'attr' => ['maxlength' => 255],
             ]);
+
+        // Категория уже преобразована в Entity, а операция ещё содержит исходную ссылку.
+        $builder->get('category')->addEventListener(FormEvents::POST_SUBMIT, static function (FormEvent $event): void {
+            $field = $event->getForm();
+            $category = $field->getData();
+            $original = $field->getParent()?->getData();
+            if (!$category instanceof PLCategory || PLCategoryType::LEAF_INPUT === $category->getType()) {
+                return;
+            }
+            if ($original instanceof DocumentOperation && $original->getPlCategory()?->getId() === $category->getId()) {
+                return;
+            }
+            $field->addError(new FormError('Выберите строку ввода вместо итоговой строки.'));
+        });
     }
 
     public function configureOptions(OptionsResolver $resolver): void

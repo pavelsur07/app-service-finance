@@ -20,6 +20,7 @@ export const inputClass = (error: string | undefined, base = 'form-control'): st
 export interface CenterOption {
     id: string;
     label: string;
+    archived?: boolean;
 }
 
 /** Действующие ЦФО и архивные, которые уже стоят в документе: сервер принимает их только там. */
@@ -30,7 +31,7 @@ export function centerOptions(options: FormOptions, card: Card | null, scope: 'h
     for (const center of used) {
         if (center !== null && !known.has(center.id)) {
             known.add(center.id);
-            archived.push({ id: center.id, label: `${center.name} (архив)` });
+            archived.push({ id: center.id, label: center.name, archived: true });
         }
     }
 

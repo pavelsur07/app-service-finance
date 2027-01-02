@@ -1,5 +1,5 @@
 import { apiFetch } from '@/api/client';
-import type { PickerItem } from '@/react/shared/filters/ListPicker';
+import type { PickerItem, PickerSearch } from '@/react/shared/filters/ListPicker';
 
 interface CounterpartyRow {
     id: string;
@@ -14,3 +14,13 @@ export async function searchCounterparties(query: string, signal: AbortSignal): 
 
     return rows.map((row) => ({ id: row.id, label: row.displayName || row.name, hint: row.inn ?? '' }));
 }
+
+// CounterpartySearchQuery ограничивает выдачу двадцатью записями.
+export const counterpartySearch: PickerSearch = {
+    placeholder: 'Название или ИНН',
+    ariaLabel: 'Найти контрагента по названию или ИНН',
+    emptyText: 'Контрагент не найден. Проверьте название или ИНН.',
+    hint: 'Введите от двух символов',
+    limit: 20,
+    load: searchCounterparties,
+};

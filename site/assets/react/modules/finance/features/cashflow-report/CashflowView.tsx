@@ -1,7 +1,6 @@
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { ReportArticle, ReportTable } from '@/react/shared/report/ReportTable';
 import { cn } from '@/react/shared/lib/cn';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -63,15 +62,15 @@ export function ReportFilters({ query, projects, centers, rubSwitch, resetUrl, h
                         const caption = label + ' · ' + (ids?.length ?? 'Все');
 
                         return (
-                            <DropdownMenu key={key} ariaLabel={caption} buttonClassName={cn('vf-ops-pill', ids && 'active')} panelClassName="vf-ops-pop"
-                                label={<><span className="vf-ops-pill__label">{caption}</span><i className="ti ti-chevron-down" aria-hidden="true" /></>}>
-                                {close => items.length === 0 ? <div className="text-secondary p-3">Нет доступных значений</div> : (
-                                    <CheckListPicker selectAll items={items} selectedIds={ids ?? items.map(item => item.id)} onApply={values => {
-                                        close();
-                                        window.location.assign(href({ [key]: picked(values, items.length) }));
-                                    }} />
-                                )}
-                            </DropdownMenu>
+                            <ReferencePill
+                                key={key}
+                                label={caption}
+                                items={items}
+                                disabled={!items.length}
+                                selectedIds={ids ?? items.map((i) => i.id)}
+                                selectAll
+                                onApply={(values) => window.location.assign(href({ [key]: picked(values, items.length) }))}
+                            />
                         );
                     })}
                     {resetUrl && <a className="btn btn-link" href={resetUrl}>Сбросить фильтры</a>}

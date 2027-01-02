@@ -1,3 +1,5 @@
+import { byPath } from '@/react/shared/reference-picker/sources';
+import { ReferenceCell } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '@/api/client';
@@ -98,10 +100,14 @@ function MappingForm({ mapping, canWrite, saving, onSave }: { mapping: TemplateM
                                             {row.candidates.length === 0
                                                 ? <span className="text-secondary">нет статей этого типа без кода — шаблон её добавит</span>
                                                 : (
-                                                    <select className="form-select" data-template-code={row.code} aria-label={`Ваша статья для ${row.path}`} value={valueOf(row)} onChange={(e) => setPicked((current) => ({ ...current, [row.code]: e.target.value }))}>
-                                                        <option value="">Не сопоставлять, шаблон добавит</option>
-                                                        {row.candidates.map((item) => <option key={item.id} value={item.id}>{item.path}</option>)}
-                                                    </select>
+                                                    <ReferenceCell
+                                                        items={row.candidates.map((item) => byPath(item.id, item.path))}
+                                                        buttonProps={{ 'aria-label': `Ваша статья для ${row.path}` }}
+                                                        value={valueOf(row)}
+                                                        placeholder="Не сопоставлять, шаблон добавит"
+                                                        allLabel="Не сопоставлять, шаблон добавит"
+                                                        onChange={(id) => setPicked((current) => ({ ...current, [row.code]: id }))}
+                                                    />
                                                 )}
                                         </td>
                                     </tr>

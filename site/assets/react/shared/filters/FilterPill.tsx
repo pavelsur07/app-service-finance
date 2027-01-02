@@ -1,3 +1,4 @@
+import { Floating } from '@/react/shared/ui/Floating';
 import { useId } from 'react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
@@ -19,7 +20,16 @@ export interface FilterPillProps {
 }
 
 /** Пилюля фильтра `.vf-ops-pill` с окном `.vf-ops-pop` под ней. */
-export function FilterPill({ label, active, icon, dialogLabel, popClassName, wide = false, children, buttonProps }: FilterPillProps): JSX.Element {
+export function FilterPill({
+    label,
+    active,
+    icon,
+    dialogLabel,
+    popClassName,
+    wide = false,
+    children,
+    buttonProps,
+}: FilterPillProps): JSX.Element {
     const popover = usePopover();
     const popId = useId();
 
@@ -40,9 +50,16 @@ export function FilterPill({ label, active, icon, dialogLabel, popClassName, wid
                 <i className="ti ti-chevron-down" aria-hidden="true" />
             </button>
             {popover.open && (
-                <div id={popId} className={cn('dropdown-menu show vf-ops-pop', popClassName)} role="dialog" aria-label={dialogLabel}>
-                    {children(popover.close)}
-                </div>
+                <Floating anchor={popover.buttonRef} close={popover.close}>
+                    <div
+                        id={popId}
+                        className={cn('dropdown-menu show vf-ops-pop', popClassName)}
+                        role="dialog"
+                        aria-label={dialogLabel}
+                    >
+                        {children(popover.close)}
+                    </div>
+                </Floating>
             )}
         </div>
     );

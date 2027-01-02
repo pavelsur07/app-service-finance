@@ -66,7 +66,14 @@ const NOTE = `E2E-${Date.now()}`;
 
   const F = (name) => `#cash-transfer-${name}`;
   const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  const accounts = async () => p.$$eval(`${F('sourceAccount')} option`, (n) => n.slice(1).map((o) => ({ id: o.value, currency: o.textContent.trim().slice(-3) })));
+  const { options, chooseAccount } = require('./reference-picker.cjs');
+  const accounts = async () => {
+    await p.click(F('sourceAccount'));
+    await p.waitForSelector(options);
+    const list = await p.$$eval(options, (nodes) => nodes.map((o) => ({ id: o.value, currency: o.querySelector('small').textContent.trim() })));
+    await p.keyboard.press('Escape');
+    return list;
+  };
 
   // Создание.
   await open('/finance/cash-transfers/new', F('sourceAccount'));
@@ -78,11 +85,11 @@ const NOTE = `E2E-${Date.now()}`;
   await p.waitForSelector('.dds-op__summary');
   await t('new: four required fields are explained, focus on the first', async () => same(`${await count('.dds-op__summary li')}|${await p.evaluate(() => document.activeElement.id)}`, '4|cash-transfer-sourceAccount'));
   await shot('t01-errors-1440.png');
-  await p.select(F('sourceAccount'), rub[0].id);
-  await p.select(F('targetAccount'), rub[1].id);
+  await chooseAccount(p, F('sourceAccount'), rub[0].id);
+  await chooseAccount(p, F('targetAccount'), rub[1].id);
   await retype(F('sourceAmount'), '1500,5');
   await t('same currency: target repeats source and is read-only', async () => same(`${await $value(F('targetAmount'))}|${await p.$eval(F('targetAmount'), (n) => n.readOnly)}`, '1500,5|true'));
-  await p.select(F('targetAccount'), foreign.id);
+  await chooseAccount(p, F('targetAccount'), foreign.id);
   await t('other currency: target is entered by hand', async () => same(await p.$eval(F('targetAmount'), (n) => n.readOnly), false));
   await retype(F('targetAmount'), '15');
   await retype(F('description'), NOTE);

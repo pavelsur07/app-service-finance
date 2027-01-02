@@ -1,6 +1,7 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { FieldError } from '@/react/shared/ui/FieldError';
 import type { ReactNode } from 'react';
-import { CategoryField, CounterpartyField, ProjectField } from '@/react/shared/filters/PickerFields';
+import { CategoryReference, DirectoryReference } from '@/react/shared/reference-picker/References';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { cn } from '@/react/shared/lib/cn';
@@ -37,7 +38,7 @@ export function OperationFields({ card, options, state, errors, disabled, counte
     const center = card?.responsibility_center ?? null;
     const centers = center === null || options.responsibility_centers.some((option) => option.id === center.id)
         ? options.responsibility_centers
-        : [{ id: center.id, label: `${center.label} (архив)` }, ...options.responsibility_centers];
+        : [{ id: center.id, label:center.label, archived:true }, ...options.responsibility_centers];
 
     const attrs = (name: FieldName, hint?: string): { id: string; 'aria-invalid': true | undefined; 'aria-describedby': string | undefined } => {
         const described = [errors[name] !== undefined && `${fieldId(name)}-error`, hint].filter(Boolean).join(' ');
@@ -62,15 +63,21 @@ export function OperationFields({ card, options, state, errors, disabled, counte
         <fieldset className="dds-op__fieldset" disabled={disabled}>
             <section className="dds-card" aria-labelledby="dds-op-main-title">
                 <h2 className="dds-card__title" id="dds-op-main-title">Операция</h2>
-                <div className="dds-card__grid">
+                <div className="dds-card__grid vf-reference-grid">
                     {field('occurredAt', <input {...attrs('occurredAt')} type="date" className={input('occurredAt')} value={state.occurred_at} onChange={(e) => onField({ occurred_at: e.target.value })} />, { required: true })}
                     {field('moneyAccount', (
-                        <select {...attrs('moneyAccount')} className={input('moneyAccount', 'form-select')} value={state.money_account_id} onChange={(e) => onField({ money_account_id: e.target.value })}>
-                            {state.money_account_id === '' && <option value="">{options.accounts.length ? 'Выберите счёт' : 'Нет счетов'}</option>}
-                            {/* Без своей строки select молча показал бы первый счёт вместо сохранённого. */}
-                            {card !== null && !options.accounts.some((account) => account.id === card.account.id) && <option value={card.account.id} disabled>{card.account.name}</option>}
-                            {options.accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                        </select>
+                        <ReferenceField
+                            buttonProps={attrs('moneyAccount')}
+                            dictionary="accounts"
+                            items={
+                                card && !options.accounts.some((a) => a.id === card.account.id)
+                                    ? [...options.accounts, { ...card.account, disabled: true }]
+                                    : options.accounts
+                            }
+                            placeholder={options.accounts.length ? 'Выберите счёт' : 'Нет счетов'}
+                            value={state.money_account_id}
+                            onChange={(money_account_id) => onField({ money_account_id })}
+                        />
                     ), { required: true })}
                     <fieldset className="dds-op__field">
                         <legend className="form-label dds-op__label required">{FIELD_LABELS.direction}</legend>
@@ -116,13 +123,12 @@ export function OperationFields({ card, options, state, errors, disabled, counte
 
             <section className="dds-card" aria-labelledby="dds-op-analytics-title">
                 <h2 className="dds-card__title" id="dds-op-analytics-title">Аналитика</h2>
-                <div className="dds-card__grid">
+                <div className="dds-card__grid vf-reference-grid">
                     {field('cashflowCategory', multiSplit
                         ? <input {...attrs('cashflowCategory')} type="text" className={input('cashflowCategory')} disabled value={`Несколько статей: ${card.splits.length}`} />
                         : (
                             <>
-                                <CategoryField
-                                    wide
+                                <CategoryReference
                                     categories={options.categories}
                                     value={state.cashflow_category_id}
                                     placeholder="Не распределено"
@@ -134,8 +140,7 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                             </>
                         ), { wide: true })}
                     {field('projectDirection', (
-                        <ProjectField
-                            wide
+                        <DirectoryReference
                             projects={options.projects}
                             value={state.project_direction_id}
                             placeholder="Без проекта"
@@ -145,13 +150,24 @@ export function OperationFields({ card, options, state, errors, disabled, counte
                         />
                     ))}
                     {field('responsibilityCenterId', (
-                        <select {...attrs('responsibilityCenterId')} className={input('responsibilityCenterId', 'form-select')} value={state.responsibility_center_id} onChange={(e) => onField({ responsibility_center_id: e.target.value })}>
-                            {center === null && <option value="">Без ЦФО</option>}
-                            {centers.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-                        </select>
+                        <ReferenceField
+                            buttonProps={attrs('responsibilityCenterId')}
+                            dictionary="centers"
+                            items={centers}
+                            value={state.responsibility_center_id}
+                            placeholder="Без ЦФО"
+                            allLabel={center === null ? 'Без ЦФО' : undefined}
+                            onChange={(responsibility_center_id) => onField({ responsibility_center_id })}
+                        />
                     ))}
                     {field('counterpartyId', (
-                        <CounterpartyField wide value={state.counterparty_id} valueLabel={counterpartyLabel} placeholder="Не выбран" onChange={onCounterparty} buttonProps={attrs('counterpartyId')} />
+                        <DirectoryReference
+                            value={state.counterparty_id}
+                            valueLabel={counterpartyLabel}
+                            placeholder="Не выбран"
+                            onParty={onCounterparty}
+                            buttonProps={attrs('counterpartyId')}
+                        />
                     ), { wide: true })}
                     {field('description', (
                         <textarea {...attrs('description')} className={input('description')} rows={3} maxLength={DESCRIPTION_LIMIT} value={state.description} onChange={(e) => onField({ description: e.target.value })} />

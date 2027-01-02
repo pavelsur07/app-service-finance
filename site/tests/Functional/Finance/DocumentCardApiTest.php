@@ -67,6 +67,43 @@ final class DocumentCardApiTest extends WebTestCaseBase
         $this->login($owner);
     }
 
+    public function testNonInputCannotBeAssigned(): void
+    {
+        $this->expense->setType(\App\Finance\Enum\PLCategoryType::KPI);
+        $this->em->flush();
+        $response = $this->send('POST', '', $this->body(['idempotencyKey' => Uuid::uuid7()->toString()]), 422);
+        self::assertArrayHasKey('operations[0].categoryId', $response['error']['fields']);
+        self::assertFalse($this->get('/form')['categories'][0]['selectable']);
+    }
+
+    public function testOldSubtotalSurvivesEdit(): void
+    {
+        $this->expense->setType(\App\Finance\Enum\PLCategoryType::SUBTOTAL);
+        $document = $this->persistDocument('OLD', operations: [[$this->expense, '250.50', null, null]]);
+        $path = '/'.$document->getId();
+        $card = $this->get($path);
+        $body = $this->body(['version' => $card['version']]);
+        $body['operations'][0]['id'] = $card['operations'][0]['id'];
+        $this->send('PUT', $path, $body, 204);
+        self::assertSame($this->expense->getId(), $this->get($path)['operations'][0]['category']['id']);
+    }
+
+    public function testCreatePickerProject(): void
+    {
+        $foreign = $this->persistProject($this->persistCompany(84), 'Чужой проект');
+        $this->em->flush();
+        $data = ['id' => Uuid::uuid7()->toString(), 'name' => 'Новый', 'parentId' => $this->project->getId()];
+        $this->client->jsonRequest('POST', '/api/projects', $data);
+        self::assertResponseStatusCodeSame(403);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'projects_api')];
+        foreach ([201, 201] as $status) {
+            $this->client->jsonRequest('POST', '/api/projects', $data, $headers);
+            self::assertSame($data['id'], $this->decode($status)['id']);
+        }
+        $this->client->jsonRequest('POST', '/api/projects', ['parentId' => $foreign->getId(), 'id' => Uuid::uuid7()->toString()] + $data, $headers);
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function testFormReturnsOnlyOwnOptions(): void
     {
         $foreign = $this->persistCompany(84);
@@ -78,7 +115,7 @@ final class DocumentCardApiTest extends WebTestCaseBase
 
         $form = $this->get('/form');
 
-        self::assertSame([['id' => $this->expense->getId(), 'name' => 'Аренда', 'level' => 1, 'parentId' => null, 'flow' => 'EXPENSE']], $form['categories']);
+        self::assertSame([['id' => $this->expense->getId(), 'name' => 'Аренда', 'level' => 1, 'parentId' => null, 'flow' => 'EXPENSE', 'selectable' => true]], $form['categories']);
         self::assertEqualsCanonicalizing(['Общий', 'Краснодар'], array_column($form['projects'], 'name'));
         self::assertSame([$this->systemCenter->getId()], array_column($form['responsibilityCenters'], 'id'), 'Архивный ЦФО в вариантах не нужен.');
         self::assertContains(['value' => 'OTHER', 'label' => '9. Прочие'], $form['types']);

@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useId, useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useReloadOnReturn } from '@/react/shared/lib/useReloadOnReturn';
@@ -38,14 +39,19 @@ export function FileUploadPage({ csrfToken, canWrite, accounts }: PageProps & { 
             hint="CSV, XLS или XLSX до 32 МБ"
             canWrite={canWrite}
             nextHref={IMPORT_ROUTES.mapping}
+            ready={!!accountId}
             upload={(file) => api.uploadFile(accountId, file)}
         >
             <div className="mb-3">
                 <label className="form-label required" htmlFor={id}>Касса или счёт</label>
-                <select id={id} className="form-select" required value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                    <option value="">{accounts.length === 0 ? 'Нет доступных касс' : 'Выберите кассу или счёт'}</option>
-                    {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                </select>
+                <ReferenceField
+                    buttonProps={{ id }}
+                    items={accounts}
+                    dictionary="accounts"
+                    placeholder={accounts.length ? 'Выберите кассу или счёт' : 'Нет доступных касс'}
+                    value={accountId}
+                    onChange={setAccountId}
+                />
             </div>
         </UploadForm>
     );
@@ -58,12 +64,13 @@ interface UploadFormProps {
     accept?: string;
     hint?: string;
     canWrite: boolean;
+    ready?: boolean;
     nextHref: string;
     upload: (file: File) => Promise<void>;
     children?: ReactNode;
 }
 
-function UploadForm({ title, lead, actions, accept, hint, canWrite, nextHref, upload, children }: UploadFormProps): JSX.Element {
+function UploadForm({ title, lead, actions, accept, hint, canWrite, ready=true, nextHref, upload, children }: UploadFormProps): JSX.Element {
     const [file, setFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<Notice | null>(null);
@@ -72,7 +79,7 @@ function UploadForm({ title, lead, actions, accept, hint, canWrite, nextHref, up
 
     const submit = (event: FormEvent): void => {
         event.preventDefault();
-        if (busy || file === null) {
+        if (!ready || busy || file === null) {
             return;
         }
         setBusy(true);
@@ -98,7 +105,7 @@ function UploadForm({ title, lead, actions, accept, hint, canWrite, nextHref, up
                     {hint !== undefined && <div className="form-hint">{hint}</div>}
                 </fieldset>
                 <div className="card-footer text-end">
-                    <button type="submit" className="btn btn-primary" disabled={!canWrite || busy}>{busy ? 'Загружаю…' : 'Далее'}</button>
+                    <button type="submit" className="btn btn-primary" disabled={!canWrite || busy || !ready}>{busy ? 'Загружаю…' : 'Далее'}</button>
                 </div>
             </form>
         </ImportShell>

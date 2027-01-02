@@ -394,6 +394,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Создать проект */
+        post: operations["post_api_projects_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/finance/documents": {
         parameters: {
             query?: never;
@@ -4955,6 +4972,12 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        CreateProjectRequest: {
+            id: string;
+            name: string;
+            /** @default null */
+            parentId: string | null;
+        };
         DocumentOperationInput: {
             /** Format: uuid */
             id: string | null;
@@ -6909,6 +6932,7 @@ export interface components {
                 level: number;
                 /** Format: uuid */
                 parentId: string | null;
+                selectable: boolean;
                 /**
                  * @description NONE — доход или расход по знаку суммы
                  * @enum {string}
@@ -12134,6 +12158,57 @@ export interface operations {
             };
             /** @description Версия договора изменилась */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_projects_create: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Создан или повторён */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ключ повтора занят */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Проверьте название и родителя */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

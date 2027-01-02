@@ -1,5 +1,7 @@
+import { ReferencePanel } from '@/react/shared/reference-picker/ReferencePanel';
+import { treeItems } from '@/react/shared/reference-picker/sources';
 import { useCallback, useState } from 'react';
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
+
 import type { TreeLeaf, TreeNode } from '@/dds_tree_rows.js';
 import type { NamedRef } from '../transactions-list/filters';
 import styles from './Assignment.module.css';
@@ -30,7 +32,11 @@ export function CategoryPanel({ tree, suggested, recent, flow, disabled, onChoos
             <legend className="visually-hidden">Статья для выбранных операций</legend>
             {quick('Подходящие', suggested)}
             {quick('Недавние', recent)}
-            <CategoryTreePicker tree={tree} selectedId="" pickGroups={false} flowOk={flowOk} onSelect={(picked) => picked && onChoose(picked.id)} />
+            <ReferencePanel
+                tree
+                items={treeItems(tree, false, flowOk)}
+                onSelect={(picked) => picked && onChoose(picked.id)}
+            />
             {flow !== null && (
                 <label className={`form-check ${styles.flow}`}>
                     <input type="checkbox" className="form-check-input" checked={allFlows} onChange={(event) => setAllFlows(event.target.checked)} />

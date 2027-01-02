@@ -28,7 +28,7 @@
     {# До сайдбара: здесь же ActiveCompanyService заменяет недоступную компанию из сессии. #}
     {% set companySwitch = partnerCash ? null : active_company_switch() %}
     {# Компания страницы: assets/page_company.js добавляет её к изменяющим запросам, сервер сверяет с активной. #}
-    <div class="page"{% if companySwitch and companySwitch.activeId %} data-page-company="{{ companySwitch.activeId }}"{% endif %}>
+    <div class="page"{% if companySwitch and companySwitch.activeId %} data-page-company="{{ companySwitch.activeId }}"{% if app.user %} data-page-user="{{ app.user.id }}"{% if is_granted('module.finance.write') %} data-project-token="{{ csrf_token('projects_api') }}" data-party-token="{{ csrf_token('counterparties_api') }}"{% endif %}{% endif %}{% endif %}>
         <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="light">
             <div class="container-fluid">
                 {% if partnerCash %}

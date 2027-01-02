@@ -4,5 +4,8 @@ export function placePopover(input: {
     height: number;
     width: number;
     viewport: { width: number; height: number };
+    grow?: boolean;
+    fixedWidth?: boolean;
+    minHeight?: number;
     side?: 'up' | 'down';
 }): Placement;

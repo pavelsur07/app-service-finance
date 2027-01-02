@@ -57,6 +57,7 @@ final readonly class DocumentCard
                 'level' => $category->getLevel(),
                 'parentId' => $category->getParent()?->getId(),
                 'flow' => $category->getFlow()->value,
+                'selectable' => \App\Finance\Enum\PLCategoryType::LEAF_INPUT === $category->getType(),
             ], array_values($this->categories->findTreeByCompany($company))),
             'projects' => array_map(static fn (ProjectDirection $project): array => [
                 'id' => (string) $project->getId(),

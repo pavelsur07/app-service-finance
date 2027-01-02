@@ -1,0 +1,175 @@
+:root {
+    --vf-ref-m: 400px;
+    --vf-ref-s: 200px;
+    --vf-ref-gap: 16px;
+    --vf-ref-row: 36px;
+    --vf-ref-field: 40px;
+}
+.vf-reference-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--vf-ref-m)), 1fr));
+    gap: var(--vf-ref-gap);
+    max-width: 816px;
+}
+.vf-reference-grid > * {
+    min-width: 0;
+}
+.vf-reference-field {
+    width: min(100%, var(--vf-ref-m));
+    max-width: 100%;
+    min-width: 0;
+}
+.vf-reference-field[data-size='s'] {
+    width: min(100%, var(--vf-ref-s));
+}
+.vf-reference-field > button {
+    height: var(--vf-ref-field);
+    width: 100%;
+    display: flex;
+    text-align: left;
+    align-items: center;
+    gap: 8px;
+    background: var(--vf-surface, white);
+    border: 1px solid var(--vf-border-control);
+    border-radius: var(--vf-radius);
+    padding: 0 12px;
+    color: inherit;
+}
+.vf-reference-field > button[aria-expanded='true'] {
+    border-color: var(--vf-primary);
+    box-shadow: var(--vf-shadow-focus);
+}
+.vf-reference-field > button[aria-invalid='true'] {
+    border-color: var(--vf-red);
+}
+.vf-reference-field > button:disabled {
+    background: var(--vf-bg);
+}
+.vf-reference-field span,
+.vf-reference-field small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+}
+.vf-reference-field small {
+    height: var(--vf-ref-gap);
+    font-size: 12px;
+    color: var(--vf-text-muted);
+}
+.vf-reference-window,
+.vf-reference-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+.vf-reference-window {
+    box-sizing: border-box;
+    width: var(--vf-ref-m);
+    background: var(--vf-surface, white);
+    border: 1px solid var(--vf-border);
+    border-radius: var(--vf-radius-lg);
+    box-shadow: var(--vf-shadow-lg);
+    max-height: 520px;
+}
+.vf-reference-panel {
+    flex: 1 1 auto;
+}
+.vf-reference-list {
+    overflow: auto;
+    overscroll-behavior: contain;
+    max-height: 360px;
+    flex: auto;
+    padding: 4px;
+}
+.vf-reference-row {
+    display: flex;
+    align-items: center;
+    padding-left: var(--indent);
+    border-radius: var(--vf-radius);
+    min-height: var(--vf-ref-row);
+}
+.vf-reference-row:hover,
+.vf-reference-row[data-active='true'] {
+    background: var(--vf-primary-lt);
+}
+.vf-reference-row button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    min-height: var(--vf-ref-row);
+    padding: 4px 8px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.vf-reference-row button:last-child {
+    flex: 1;
+    min-width: 0;
+}
+.vf-reference-row span {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+.vf-reference-row small {
+    display: block;
+    color: var(--vf-text-muted);
+}
+.vf-reference-row button:disabled {
+    opacity: 0.65;
+}
+.vf-reference-row [aria-expanded] {
+    font-weight: 600;
+}
+.vf-reference-row b {
+    color: var(--vf-primary);
+}
+.vf-reference-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-block: 1px solid var(--vf-border);
+    flex: none;
+}
+.vf-reference-mobile {
+    display: none;
+}
+@media (max-width: 767px) {
+    .vf-reference-field,
+    .vf-reference-field[data-size='s'] {
+        width: 100%;
+    }
+    .vf-reference-mobile {
+        display: flex;
+    }
+    .vf-reference-window .vf-reference-list {
+        max-height: none;
+    }
+    .vf-reference-window {
+        --vf-ref-row: 48px;
+        border-radius: 0;
+    }
+}
+.vf-reference-wide {
+    grid-column: 1/-1;
+}
+.dds-card__grid.vf-reference-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--vf-ref-m)), 1fr));
+    gap: var(--vf-ref-gap);
+    max-width: 856px;
+}
+.vf-reference-cell button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* В строке с другими контролами поле переносится целиком на следующую строку. */
+.row > .vf-reference-column {
+    flex: 1 1 calc(var(--vf-ref-m) + var(--tblr-gutter-x, 1rem));
+    min-width: 0;
+}

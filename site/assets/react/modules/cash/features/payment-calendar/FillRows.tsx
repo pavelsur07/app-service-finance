@@ -1,3 +1,4 @@
+import { ReferenceCell } from '@/react/shared/reference-picker';
 import { label, money, shift } from './calendar';
 import { monthEnd, moveWeekend } from './monthFill';
 import type { Suggestion, Suggestions } from './monthFill';
@@ -102,20 +103,14 @@ export function FillRow({ item, accounts, from, weekend, edit }: Props): JSX.Ele
                         </label>
                         <label>
                             Счёт
-                            <select
-                                className="form-select"
+                            <ReferenceCell
+                                items={accounts.filter((a) => a.currency === currency)}
+                                dictionary="accounts"
+                                placeholder="Без счёта"
+                                allLabel="Без счёта"
                                 value={item.account ?? ''}
-                                onChange={(e) => edit({ account: e.target.value || null })}
-                            >
-                                <option value="">Без счёта</option>
-                                {accounts
-                                    .filter((a) => a.currency === currency)
-                                    .map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.name}
-                                        </option>
-                                    ))}
-                            </select>
+                                onChange={(id) => edit({ account: id || null })}
+                            />
                         </label>
                     </div>
                     {weekend && date !== item.date && <small>Перенос на {label(date, true)}</small>}

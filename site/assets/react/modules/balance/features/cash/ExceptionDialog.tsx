@@ -1,7 +1,7 @@
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { useState } from 'react';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import { CounterpartyField } from '@/react/shared/filters/PickerFields';
+import { DirectoryReference } from '@/react/shared/reference-picker/References';
 import { Modal } from '@/react/shared/ui/Modal';
 import { errorText } from '@/react/shared/ui/Notice';
 import { AccountPicker } from '../common/AccountPicker';
@@ -59,7 +59,18 @@ export function ExceptionDialog({ rule, taken, accounts, onSave, onReload, onClo
         >
             <div className="mb-3">
                 <label className="form-label" htmlFor="cash-exception-party">Контрагент<Required /></label>
-                <CounterpartyField wide value={party?.id ?? ''} valueLabel={party?.label} placeholder="Выберите контрагента" onChange={setParty} buttonProps={{ id: 'cash-exception-party', 'aria-invalid': exists, 'aria-describedby': exists ? 'cash-exception-exists' : undefined }} />
+                <DirectoryReference
+                    allowCreate={false}
+                    value={party?.id ?? ''}
+                    valueLabel={party?.label}
+                    placeholder="Выберите контрагента"
+                    onParty={setParty}
+                    buttonProps={{
+                        id: 'cash-exception-party',
+                        'aria-invalid': exists,
+                        'aria-describedby': exists ? 'cash-exception-exists' : undefined,
+                    }}
+                />
                 {exists && <FieldError id="cash-exception-exists" role="alert">Исключение для этого контрагента уже есть: измените его в таблице.</FieldError>}
             </div>
             <div className="form-label">Счёт баланса<Required /></div>

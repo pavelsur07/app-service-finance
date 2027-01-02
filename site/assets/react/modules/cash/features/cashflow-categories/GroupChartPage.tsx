@@ -1,3 +1,5 @@
+import { byPath } from '@/react/shared/reference-picker/sources';
+import { ReferenceCell } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { BlockSkeleton, LoadState } from '@/react/shared/ui/LoadState';
@@ -109,10 +111,14 @@ function BindForm({ item, codes, busy, onBind }: { item: { path: string }; codes
 
     return (
         <form className="d-flex gap-2" onSubmit={(event) => { event.preventDefault(); if (code !== '') onBind(code); }}>
-            <select className="form-select" required disabled={busy} aria-label={`Статья эталона для «${item.path}»`} value={code} onChange={(e) => setCode(e.target.value)}>
-                <option value="">Выберите статью эталона</option>
-                {codes.map((free) => <option key={free.code} value={free.code}>{free.path}</option>)}
-            </select>
+            <ReferenceCell
+                items={codes.map((f) => ({ ...byPath(f.code, f.path), code: f.code }))}
+                disabled={busy}
+                buttonProps={{ 'aria-label': `Статья эталона для «${item.path}»` }}
+                placeholder="Выберите статью эталона"
+                value={code}
+                onChange={setCode}
+            />
             <button type="submit" className="btn" disabled={busy || code === ''}>Привязать</button>
         </form>
     );

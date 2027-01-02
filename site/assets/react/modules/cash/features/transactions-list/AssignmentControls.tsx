@@ -1,11 +1,11 @@
-import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
+import { treeItems } from '@/react/shared/reference-picker/sources';
+import { ReferenceCell } from '@/react/shared/reference-picker';
+
 import type { TreeNode } from '@/dds_tree_rows.js';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { Modal } from '@/react/shared/ui/Modal';
 import { eligible } from './assignment';
 import type { Assignment, Target, TransactionRow, TransactionsPageProps, Value } from './transactions.types';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
+import { counterpartySearch } from '@/react/shared/lib/searchCounterparties';
 
 interface CategoryButtonProps {
     row?: TransactionRow;
@@ -19,26 +19,16 @@ export function CategoryButton({ row, tree, busy, onChoose }: CategoryButtonProp
     const label = row ? 'Не распределено' : 'Назначить статью';
 
     return (
-        <DropdownMenu
-            label={<>{label} <i className="ti ti-chevron-down" aria-hidden="true" /></>}
-            buttonClassName={row ? 'vf-ops-badge-warn vf-ops-assign' : 'btn btn-sm btn-primary'}
-            ariaLabel={row ? `Назначить статью: ${label}` : label}
-            panelClassName="vf-ops-pop"
+        <ReferenceCell
+            label={label}
+            buttonProps={{ 'aria-label': row ? `Назначить статью: ${label}` : label }}
             disabled={busy}
-        >
-            {(close) => <CategoryTreePicker
-                tree={tree}
-                selectedId={row?.category_id ?? ''}
-                pickGroups={false}
-                flowOk={(leaf) => !row || leaf.flow === 'both' || leaf.flow === direction}
-                onSelect={(picked) => {
-                    if (picked) {
-                        close();
-                        onChoose(picked.id);
-                    }
-                }}
-            />}
-        </DropdownMenu>
+            tree
+            items={treeItems(tree, false, (leaf) => !row || leaf.flow === 'both' || leaf.flow === direction)}
+            dictionary="dds"
+            value={row?.category_id ?? ''}
+            onChange={onChoose}
+        />
     );
 }
 
@@ -66,29 +56,31 @@ export function AssignmentControls(props: SelectionProps): JSX.Element {
                 : <button type="button" className="btn btn-link vf-ops-all" disabled={busy} onClick={props.selectFound}>Выбрать все найденные ({foundCount})</button>)}
             {targets.length > rows.length && <span>При назначении пропускаются разбитые операции ({targets.length - rows.length})</span>}
             <CategoryButton tree={props.tree} busy={busy || eligible(targets).length === 0} onChoose={(id) => props.chooseCategory(id)} />
-            <DropdownMenu label="Контрагент" buttonClassName="btn btn-sm dropdown-toggle" disabled={disabled} panelClassName="vf-ops-pop" ariaLabel="Контрагент">
-                {(close) => <ListPicker
-                    items={props.counterparties}
-                    selectedId=""
-                    search={{ placeholder: 'Название или ИНН', ariaLabel: 'Найти контрагента', emptyText: 'Контрагент не найден', load: searchCounterparties }}
-                    onSelect={(item) => {
-                        close();
-                        if (item) props.assign('counterparty', item.id, item.label, rows);
-                    }}
-                />}
-            </DropdownMenu>
-            <DropdownMenu label="Проект" buttonClassName="btn btn-sm dropdown-toggle" disabled={disabled} panelClassName="vf-ops-pop" ariaLabel="Проект">
-                {(close) => <ListPicker
-                    items={projects}
-                    selectedId=""
-                    search={{ placeholder: 'Проект или ЦФО', ariaLabel: 'Найти проект', emptyText: 'Проект не найден' }}
-                    onSelect={(item) => {
-                        const pair = projectPairs.find((p) => p.project_id + '/' + p.center_id === item?.id);
-                        close();
-                        if (pair) props.assign('project', { project_id: pair.project_id, center_id: pair.center_id }, pair.label, rows);
-                    }}
-                />}
-            </DropdownMenu>
+            <ReferenceCell
+                label="Контрагент"
+                disabled={disabled}
+                items={props.counterparties}
+                dictionary="counterparties"
+                search={counterpartySearch}
+                onSelect={(item) => {
+                    if (item) props.assign('counterparty', item.id, item.label, rows);
+                }}
+            />
+            <ReferenceCell
+                label="Проект"
+                disabled={disabled}
+                items={projects}
+                onChange={(id) => {
+                    const pair = projectPairs.find((p) => p.project_id + '/' + p.center_id === id);
+                    if (pair)
+                        props.assign(
+                            'project',
+                            { project_id: pair.project_id, center_id: pair.center_id },
+                            pair.label,
+                            rows,
+                        );
+                }}
+            />
         </>
     );
 }
