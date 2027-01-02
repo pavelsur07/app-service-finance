@@ -34,7 +34,9 @@
                   <span class="u-text-faint">{{ item.days }} дн. · {{ item.companies }} комп.</span>
                 </td>
                 <td>
-                  {% if draft is null %}
+                  {% if item.source_type starts with 'wb:unread:' %}
+                    <span class="u-text-faint">—</span>
+                  {% elseif draft is null %}
                     <span class="u-text-faint">ещё не запрошен</span>
                   {% elseif draft.status == 'requested' %}
                     <span class="status status--pending"><span class="dot"></span>запрошен</span>
@@ -48,21 +50,25 @@
                   {% endif %}
                 </td>
                 <td>
-                  {% set proposal = suggested[item.source_type] ?? null %}
-                  {% set selectedKind = proposal ? proposal.value : (draft.kind ?? null) %}
-                  {% if proposal %}<div class="u-text-faint">Предложено: {{ proposal.label }}</div>{% endif %}
-                  <form action="{{ path('admin_marketplace_wb_source_types_confirm') }}" method="POST">
-                    <input type="hidden" name="_token" value="{{ csrf_token('mwb_confirm_' ~ item.source_type) }}">
-                    <input type="hidden" name="source_type" value="{{ item.source_type }}">
-                    <input class="input" name="name" value="{{ draft.title ?? item.name }}" aria-label="Название" maxlength="255" required>
-                    <select class="select" name="kind" aria-label="Вид операции" required>
-                      <option value="">— вид —</option>
-                      {% for kind in kinds %}
-                        <option value="{{ kind.value }}" {% if selectedKind == kind.value %}selected{% endif %}>{{ kind.label }} ({{ kind.level.value }})</option>
-                      {% endfor %}
-                    </select>
-                    <button type="submit" class="btn btn-sm btn-primary">Подтвердить</button>
-                  </form>
+                  {% if item.source_type starts with 'wb:unread:' %}
+                    <span class="u-text-faint">Переводчик не читает эти деньги отчёта — нужна правка правил, не решение.</span>
+                  {% else %}
+                    {% set proposal = suggested[item.source_type] ?? null %}
+                    {% set selectedKind = proposal ? proposal.value : (draft.kind ?? null) %}
+                    {% if proposal %}<div class="u-text-faint">Предложено: {{ proposal.label }}</div>{% endif %}
+                    <form action="{{ path('admin_marketplace_wb_source_types_confirm') }}" method="POST">
+                      <input type="hidden" name="_token" value="{{ csrf_token('mwb_confirm_' ~ item.source_type) }}">
+                      <input type="hidden" name="source_type" value="{{ item.source_type }}">
+                      <input class="input" name="name" value="{{ draft.title ?? item.name }}" aria-label="Название" maxlength="255" required>
+                      <select class="select" name="kind" aria-label="Вид операции" required>
+                        <option value="">— вид —</option>
+                        {% for kind in kinds %}
+                          <option value="{{ kind.value }}" {% if selectedKind == kind.value %}selected{% endif %}>{{ kind.label }} ({{ kind.level.value }})</option>
+                        {% endfor %}
+                      </select>
+                      <button type="submit" class="btn btn-sm btn-primary">Подтвердить</button>
+                    </form>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}

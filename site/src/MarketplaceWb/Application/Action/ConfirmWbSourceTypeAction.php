@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceWb\Application\Action;
 
 use App\MarketplaceOperations\Enum\OperationKind;
+use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Exception\WbSourceTypeNotConfirmableException;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
 
@@ -22,6 +23,9 @@ final readonly class ConfirmWbSourceTypeAction
 
     public function __invoke(string $sourceType, string $kind, string $name, string $userId): void
     {
+        if (str_starts_with($sourceType, SalesReportTranslator::UNREAD_PREFIX)) {
+            throw new WbSourceTypeNotConfirmableException('Эти деньги переводчик не читает: нужна правка правил, а не решение.');
+        }
         $operationKind = OperationKind::tryFrom($kind) ?? throw new WbSourceTypeNotConfirmableException('Выберите вид операции из списка.');
         $name = trim($name);
         if ('' === $name || mb_strlen($name) > 255) {

@@ -12,14 +12,20 @@ use App\Shared\Domain\ValueObject\Money;
  * Строка детального отчёта WB (`/api/v5/supplier/reportDetailByPeriod`, запись `MarketplaceRawFacts` как есть) →
  * компоненты. Правила и знаки — `stages/stage-8.md`, 8.3: знак поля как в источнике, без `abs()`.
  *
+ * Деньги, которые правила не читают (новое поле, тип документа, название операции ПВЗ), уходят компонентом
+ * `wb:unread:*` без вида: карантин и алерт вместо потери; сумма — как в источнике, знак определит правка правил.
+ *
  * Итог строки без справочных = `s × forPay` + поля затрат и доплат (`s` = +1 продажа, −1 возврат).
  */
 final class SalesReportTranslator
 {
     /** Меняется вместе с правилами: дни с другой версией переводятся заново. */
-    public const RULES_VERSION = 'wb-sales-report-4';
+    public const RULES_VERSION = 'wb-sales-report-5';
     /** В строке отчёта нет `techSize`. */
     public const UNKNOWN_SIZE = 'UNKNOWN';
+
+    /** Код денег, которые правила не читают: подтвердить его нельзя, нужна правка переводчика. */
+    public const UNREAD_PREFIX = 'wb:unread:';
 
     private const PVZ_OPERATION = 'возмещение за выдачу и возврат товаров на пвз';
 
@@ -35,6 +41,28 @@ final class SalesReportTranslator
     private const CREDIT_FIELDS = [
         'cashbackDiscount' => OperationKind::COMPENSATION,
         'additionalPayment' => OperationKind::COMPENSATION,
+    ];
+
+    /**
+     * Поля отчёта, которые уже разобраны: правила их читают либо это не деньги строки (номера, даты, проценты,
+     * составные части комиссии). `paymentSchedule` и `installmentCofinancingAmount` намеренно не здесь: у всех
+     * кабинетов они были нулевыми (прод 02.01.2027), ненулевое значение — непрочитанные деньги.
+     */
+    private const KNOWN_FIELDS = [
+        'acquiringBank', 'acquiringFee', 'acquiringPercent', 'additionalPayment', 'articleSubstitution', 'b2bCustomerTin',
+        'bonusTypeName', 'brandName', 'buyerTaxRegistrationReasonCode', 'cashbackAmount', 'cashbackCommissionChange',
+        'cashbackDiscount', 'commissionPercent', 'country', 'createDate', 'currency', 'dateFrom', 'dateTo', 'declarationNumber',
+        'deduction', 'deliveryAmount', 'deliveryMethod', 'deliveryService', 'dlvPrc', 'docTypeName', 'fixTariffDateFrom',
+        'fixTariffDateTo', 'forPay', 'giBoxTypeName', 'giId', 'isB2b', 'isKgvpV2', 'kiz', 'kvw', 'kvwBase', 'loyaltyDiscount',
+        'loyaltyId', 'nmId', 'officeName', 'orderDt', 'orderId', 'orderUid', 'paidAcceptance', 'paidStorage',
+        'paidWithSocialCertificate', 'paymentProcessing', 'penalty', 'ppvzOfficeId', 'ppvzOfficeName', 'ppvzReward',
+        'ppvzSalesCommission', 'ppvzSupplierInn', 'ppvzSupplierName', 'productDiscountForReport', 'quantity',
+        'rebillLogisticCost', 'rebillLogisticOrg', 'reportId', 'reportType', 'retailAmount', 'retailPrice', 'retailPriceWithDisc',
+        'returnAmount', 'rrDate', 'rrdId', 'saleDt', 'salePercent', 'salePriceAffiliatedDiscountPrc',
+        'salePricePromocodeDiscountPrc', 'salePriceWholesaleDiscountPrc', 'sellerOperName', 'sellerPromo', 'sellerPromoDiscount',
+        'sellerPromoId', 'shkId', 'sku', 'spp', 'srid', 'srvDbs', 'stickerId', 'subjectName', 'supRatingUp', 'techSize', 'title',
+        'trbxId', 'utdUcdDate', 'utdUcdNumber', 'uuidPromocode', 'vendorCode', 'vw', 'vwNds', 'warehouseLogisticsCoeff',
+        'wibesDiscountPercent',
     ];
 
     /**
@@ -93,6 +121,21 @@ final class SalesReportTranslator
         }
         $add($components, 'wb:deduction:'.self::deductionReason($row['bonusTypeName'] ?? null), $money('deduction')->negate(), null);
 
+        $gross = $money('retailPriceWithDisc')->multiply((string) (\is_int($row['quantity'] ?? null) ? $row['quantity'] : 0));
+        if ('продажа' !== $doc && 'возврат' !== $doc) {
+            $payout = $money('forPay')->add($money('acquiringFee'));
+            $add($components, self::unread('docTypeName:'.('' === $doc ? 'без типа' : $doc)), $payout->isZero() ? $gross : $payout, null);
+        }
+        if (self::PVZ_OPERATION !== $operation && $gross->isZero()) {
+            $add($components, self::unread('ppvzReward'), $money('ppvzReward'), null);
+        }
+        foreach (array_diff(array_keys($row), self::KNOWN_FIELDS) as $field) {
+            // ponytail: деньги WB отдаёт строкой, число — процент или номер; длинные целые — номера документов
+            if (\is_string($row[$field]) && 1 === preg_match('/^-?\d{1,9}(\.\d+)?$/', trim($row[$field]))) {
+                $add($components, self::unread($field), $money($field), null);
+            }
+        }
+
         return $components;
     }
 
@@ -100,6 +143,12 @@ final class SalesReportTranslator
     public static function isInformational(WbComponent $component): bool
     {
         return null !== $component->kind && CascadeLevel::INFO === $component->kind->level();
+    }
+
+    /** Код помещается в ключ `mwb_source_type.source_type` (128 символов). */
+    private static function unread(string $what): string
+    {
+        return mb_substr(self::UNREAD_PREFIX.$what, 0, 128);
     }
 
     /** Причина удержания без номера документа и месяца: один код на вид удержания. */

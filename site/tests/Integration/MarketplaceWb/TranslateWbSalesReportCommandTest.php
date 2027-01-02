@@ -9,11 +9,13 @@ use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
+use App\MarketplaceWb\Application\Action\ConfirmWbSourceTypeAction;
 use App\MarketplaceWb\Application\Action\RequestWbSourceTypeDraftsAction;
 use App\MarketplaceWb\Application\Action\TranslateWbDayAction;
 use App\MarketplaceWb\Command\TranslateWbSalesReportCommand;
 use App\MarketplaceWb\Command\WbTranslationHealthCheckCommand;
 use App\MarketplaceWb\Domain\AdsDayTranslator;
+use App\MarketplaceWb\Exception\WbSourceTypeNotConfirmableException;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -73,7 +75,9 @@ final class TranslateWbSalesReportCommandTest extends IntegrationTestCase
 
         self::assertSame([-1500, -500, -1000], \array_slice($this->day(), 2, 3));
         self::assertSame('pending', $this->connection->fetchOne("SELECT status FROM mwb_source_type WHERE source_type = 'wb:field:paidAcceptance'"));
-        $this->connection->executeStatement("UPDATE mwb_quarantine SET quarantined_at = '2026-11-09 09:00:00' WHERE company_id = ?", [$this->companyId]);
+        $this->connection->executeStatement("UPDATE mwb_source_type SET first_seen_at = '2026-11-09 09:00:00' WHERE source_type = 'wb:field:paidAcceptance'");
+        // день перевели заново перед проверкой: возраст кода от этого не обнуляется
+        $this->connection->executeStatement("UPDATE mwb_quarantine SET quarantined_at = '2026-11-11 09:00:00' WHERE company_id = ?", [$this->companyId]);
         self::assertSame(Command::FAILURE, $this->healthCheck(), 'код без решения > 24 ч');
 
         $this->connection->executeStatement("UPDATE mwb_source_type SET kind = 'storage', status = 'confirmed' WHERE source_type = 'wb:field:paidAcceptance'");
@@ -133,6 +137,25 @@ final class TranslateWbSalesReportCommandTest extends IntegrationTestCase
         self::assertSame(-10000, (int) $this->connection->fetchOne("SELECT SUM(amount_minor) FROM mo_operation WHERE company_id = ? AND kind = 'ads_settlement'", [$this->companyId]));
         self::assertSame(75000, $this->day()[3], 'canon = forPay 750, без справочного удержания');
         self::assertSame(Command::SUCCESS, $this->healthCheck());
+    }
+
+    public function testUnreadMoneyIsVisibleButCannotBeConfirmedIntoCanon(): void
+    {
+        $this->facts(1, [$this->sale(1, '42'), $this->cost(2, ['sellerOperName' => 'Удержание', 'paymentSchedule' => '100'])]);
+        $this->translate();
+
+        self::assertSame(75000, $this->day()[3], 'канон не меняется');
+        self::assertSame(10000, $this->day()[4]);
+        $store = self::getContainer()->get(WbTranslationStore::class);
+        self::assertSame(['wb:unread:paymentSchedule'], array_column($store->pendingForReview(), 'source_type'));
+        self::assertSame([], $store->pendingWithoutDraft(), 'ИИ не предлагает вид: нужна правка переводчика');
+
+        try {
+            self::getContainer()->get(ConfirmWbSourceTypeAction::class)('wb:unread:paymentSchedule', 'storage', 'Хранение', Uuid::uuid7()->toString());
+            self::fail('подтверждать непрочитанные деньги нельзя');
+        } catch (WbSourceTypeNotConfirmableException) {
+        }
+        self::assertSame('pending', $this->connection->fetchOne("SELECT status FROM mwb_source_type WHERE source_type = 'wb:unread:paymentSchedule'"));
     }
 
     private function listing(Company $company, string $id, string $size): MarketplaceListing
