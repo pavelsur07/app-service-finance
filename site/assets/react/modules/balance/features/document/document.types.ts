@@ -11,6 +11,7 @@ export interface DocAccount {
     name: string;
     code: string;
     article: string;
+    articlePath?: { id: string; name: string }[];
     side: 'asset' | 'passive';
     /** Остаток сейчас, минимальные единицы. */
     balance: string;

@@ -3,7 +3,7 @@ import { manualEffect, presetGroups, startMonths, transferStatus, visibleAccrual
 import type { AccrualRule, CashAccount } from './cash.types';
 
 const rule = (key: string, name: string, accountId: string | null = null): AccrualRule => ({ key, kind: 'category', name, accountId, suggested: null });
-const account: CashAccount = { id: 'a1', name: 'Расчёты по зарплате', article: '', code: 'ACC_PAYROLL', side: 'passive', use: 'counter', marketplace: false };
+const account: CashAccount = { id: 'a1', name: 'Расчёты по зарплате', article: '', articlePath: [], code: 'ACC_PAYROLL', side: 'passive', use: 'counter', marketplace: false };
 const rules = [rule('k1', 'Оплата труда', 'a1'), rule('k2', 'Аренда'), rule('k3', 'Налог на прибыль')];
 const keys = (...args: Parameters<typeof visibleAccruals>): string[] => visibleAccruals(...args).map(({ key }) => key);
 

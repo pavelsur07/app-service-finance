@@ -22,3 +22,10 @@ it('не даёт выбрать отключённое значение, не �
     const archived = indexItems([{ id: 'old', label: 'Старый', archived: true }]);
     expect(archived.map.get('old')).toMatchObject({ name: 'Старый', selectable: false });
 });
+
+it('проект имеет собственное значение даже при выборе всех вложенных проектов', () => {
+    expect(toggleSelection(data, ['a'], 'b', true)).toEqual(['a', 'b']);
+    expect(toggleSelection(data, ['a', 'b'], 'g', true)).toEqual(['g']);
+    expect(toggleSelection(data, ['g'], 'a', true)).toEqual(['g']);
+    expect(toggleSelection(data, ['g'], 'g', true)).toEqual([]);
+});

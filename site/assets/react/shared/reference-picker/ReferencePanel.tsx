@@ -16,9 +16,13 @@ export interface PanelProps {
     dictionary?: string;
     tree?: boolean;
     selectAll?: boolean;
+    includeDescendants?: boolean;
+    requireSelection?: boolean;
     close?: () => void;
     children?: ReactNode;
     top?: ReactNode;
+    recommended?: readonly string[];
+    actions?: readonly { label: string; run: () => void }[];
     create?: (back: () => void, pick: (item: PickerItem) => void) => ReactNode;
 }
 export function ReferencePanel({
@@ -32,9 +36,13 @@ export function ReferencePanel({
     dictionary,
     tree,
     selectAll,
+    includeDescendants,
+    requireSelection,
     close,
     children,
     top,
+    recommended,
+    actions,
     create,
 }: PanelProps): JSX.Element {
     const uid = useId();
@@ -86,16 +94,34 @@ export function ReferencePanel({
             ),
     );
     const [recent] = useState(() => (dictionary ? recentIds(dictionary) : []));
+    const loadRecent = search?.loadRecent;
+    const [resolved, setResolved] = useState<PickerItem[]>([]);
+    useEffect(() => {
+        if (!loadRecent || !recent.length || onApply) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        loadRecent(recent, signal).then(
+            (items) => {
+                if (!signal.aborted) setResolved(items);
+            },
+            () => {
+                // Недавние необязательны, обычный поиск остаётся доступен.
+            },
+        );
+        return () => controller.abort();
+    }, [loadRecent, recent, onApply]);
     const isTree = (tree || data.groups.size > 0) && !q;
     const searchable = !!load || tree || data.groups.size > 0 || items.length >= 8;
     const rows = useMemo(() => {
         const result = rowsFor(data, expanded, load ? '' : q);
-        const prefix: typeof result = (!q && items.length >= 8 && !onApply ? recent : []).flatMap((id) => {
-            const item = data.map.get(id);
+        const recentItems = loadRecent ? indexItems(resolved) : data;
+        const suggestions = recommended ?? ((loadRecent || items.length >= 8) ? recent : []);
+        const prefix: typeof result = (!q && !onApply ? [...new Set(suggestions)] : []).flatMap((id) => {
+            const item = recentItems.map.get(id);
             return item?.selectable
                 ? [
                       {
-                          item: { ...item, section: 'Недавние' },
+                          item: { ...item, section: recommended ? 'Подходят по шаблону' : 'Недавние' },
                           depth: 0,
                           childCount: 0,
                           open: false,
@@ -117,10 +143,21 @@ export function ReferencePanel({
                 last: false,
             });
         return [...prefix, ...result];
-    }, [data, expanded, q, load, recent, items.length, allLabel, onApply]);
-    const checked = new Set(draft.flatMap((id) => leaves(data, id)));
+    }, [data, expanded, q, load, recommended, recent, loadRecent, resolved, items.length, allLabel, onApply]);
+    const explicit = new Set(draft);
+    const checked = includeDescendants
+        ? new Set(data.all.filter(i => explicit.has(i.id) || i.parents.some(id => explicit.has(id))).map(i => i.id))
+        : new Set(draft.flatMap((id) => leaves(data, id)));
+    const empty = requireSelection && checked.size === 0;
+    const selectEverything = (): void => {
+        const ids = data.all.filter(i => i.selectable && (includeDescendants
+            ? !i.parents.some(id => data.map.get(id)?.selectable)
+            : !data.groups.has(i.id))).map(i => i.id);
+        setDraft(includeDescendants ? ids : compactSelection(data, new Set(ids)));
+    };
     const selected = rows.findIndex((r) => r.item.id === selectedId || initial.has(r.item.id));
-    const active = Math.min(cursor ?? (q ? 0 : Math.max(0, selected)), rows.length - 1);
+    const firstHit = q ? rows.findIndex((row) => row.item.selectable) : selected;
+    const active = Math.min(cursor ?? Math.max(0, firstHit), rows.length - 1);
     const rendered = Math.max(limit, active + 1);
     const toggle = (id: string): void =>
         setExpanded((prev) => {
@@ -134,7 +171,7 @@ export function ReferencePanel({
             return;
         }
         if (onApply) {
-            setDraft(toggleSelection(data, draft, item.id));
+            setDraft(toggleSelection(data, draft, item.id, includeDescendants));
             return;
         }
         if (dictionary && item.id && (load || items.length >= 8)) recentIds(dictionary, item.id);
@@ -176,7 +213,7 @@ export function ReferencePanel({
             } else if (e.key === 'Tab') {
                 e.stopPropagation();
                 const buttons = [
-                    ...root.current.querySelectorAll<HTMLElement>('input,select,button:not(:disabled),[data-cursor]'),
+                    ...root.current.querySelectorAll<HTMLElement>('a[href],input,select,button:not(:disabled),[data-cursor]'),
                 ].filter((el) => el.tabIndex >= 0 && el.offsetWidth);
                 if (document.activeElement === (e.shiftKey ? buttons[0] : buttons.at(-1))) close();
             }
@@ -250,7 +287,7 @@ export function ReferencePanel({
                 role={isTree ? 'tree' : 'listbox'}
                 aria-multiselectable={!!onApply}
                 aria-label="Значения"
-                {...(!searchable ? { ...control, tabIndex: 0 } : {})}
+                {...(!searchable ? { ...control, tabIndex: 0 } : {tabIndex: -1})}
             >
                 {busy ? (
                     <div role="status">Ищем…</div>
@@ -266,7 +303,8 @@ export function ReferencePanel({
                         {!rows.length && <div className="p-3">{search?.emptyText ?? 'Ничего не найдено'}</div>}
                         {rows.slice(0, rendered).map(({ item, depth, childCount, open }, i) => {
                             const ids = onApply ? leaves(data, item.id) : [];
-                            const chosen = onApply
+                            const implied = includeDescendants && checked.has(item.id) && !explicit.has(item.id);
+                            const chosen = includeDescendants ? checked.has(item.id) : onApply
                                 ? ids.length > 0 && ids.every((id) => checked.has(id))
                                 : selectedId === item.id;
                             const mixed = !chosen && ids.some((id) => checked.has(id));
@@ -308,7 +346,7 @@ export function ReferencePanel({
                                             aria-expanded={childCount ? open : undefined}
                                             aria-selected={chosen}
                                             aria-checked={onApply ? (mixed ? 'mixed' : chosen) : undefined}
-                                            disabled={!item.selectable && !childCount}
+                                            disabled={implied || (!item.selectable && !childCount)}
                                             onClick={() => {
                                                 setCursor(i);
                                                 pick(item);
@@ -323,7 +361,7 @@ export function ReferencePanel({
                                                         .join(' · ')}
                                                 </small>
                                             </span>
-                                            {item.aside}
+                                            {item.aside && <strong className="vf-reference-aside">{item.aside}</strong>}
                                             {childCount > 0 && <small className="badge">{childCount}</small>}
                                             {chosen && !onApply && <b>✓</b>}
                                         </button>
@@ -339,6 +377,9 @@ export function ReferencePanel({
                     </>
                 )}
             </div>
+            {actions?.map(({label, run}) => (
+                <button key={label} type="button" className="btn btn-link" onClick={() => {close?.(); run();}}>{label}</button>
+            ))}
             {children}
             {create && (
                 <button type="button" className="btn btn-link" onClick={() => setAdding(true)}>
@@ -347,19 +388,12 @@ export function ReferencePanel({
             )}
             {onApply && (
                 <div className="vf-reference-bar">
-                    <small>Выбрано {checked.size}</small>
+                    <small>{empty ? 'Выберите хотя бы одно значение.' : 'Выбрано ' + checked.size}</small>
                     {selectAll && (
                         <button
                             type="button"
                             className="btn btn-link"
-                            onClick={() =>
-                                setDraft(
-                                    compactSelection(
-                                        data,
-                                        new Set(data.all.filter((i) => i.selectable && !data.groups.has(i.id)).map((i) => i.id)),
-                                    ),
-                                )
-                            }
+                            onClick={selectEverything}
                         >
                             Выбрать все
                         </button>
@@ -367,7 +401,7 @@ export function ReferencePanel({
                     <button type="button" className="btn btn-link ms-auto" onClick={() => setDraft([])}>
                         Сбросить
                     </button>
-                    <button type="button" className="btn btn-primary" onClick={() => onApply(draft)}>
+                    <button type="button" className="btn btn-primary" disabled={empty} onClick={() => onApply(draft)}>
                         Применить
                     </button>
                 </div>

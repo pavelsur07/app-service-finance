@@ -35,6 +35,23 @@ final class CounterpartySearchControllerTest extends WebTestCaseBase
         self::assertArrayNotHasKey('legalFormHint', $items[0]);
     }
 
+    public function testRecentIdsOnlyResolveActiveCounterpartiesOfCurrentCompany(): void
+    {
+        ['client' => $client, 'em' => $em, 'own' => $own, 'other' => $other] = $this->prepare();
+        $available = $this->persistCounterparty($em, $own, 'Ромашка', '7707083893');
+        $foreign = $this->persistCounterparty($em, $other, 'Чужой', '7707083894');
+        $archived = $this->persistCounterparty($em, $own, 'Архив', '7707083895');
+        $archived->archive();
+        $em->flush();
+
+        $client->request('GET', '/api/counterparties/search', [
+            'ids' => implode(',', [$foreign->getId(), $archived->getId(), 'bad', Uuid::uuid4(), $available->getId()]),
+            'companyId' => $other->getId(),
+        ]);
+        self::assertResponseIsSuccessful();
+        self::assertSame([$available->getId() => 'Ромашка'], json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR));
+    }
+
     public function testShortQueryReturnsEmptyArray(): void
     {
         ['client' => $client, 'em' => $em, 'own' => $own] = $this->prepare();
@@ -120,7 +137,7 @@ final class CounterpartySearchControllerTest extends WebTestCaseBase
         return $decoded;
     }
 
-    private function persistCounterparty(EntityManagerInterface $em, Company $company, string $name, string $inn): void
+    private function persistCounterparty(EntityManagerInterface $em, Company $company, string $name, string $inn): Counterparty
     {
         $counterparty = new Counterparty(
             Uuid::uuid4()->toString(),
@@ -131,6 +148,8 @@ final class CounterpartySearchControllerTest extends WebTestCaseBase
         $counterparty->assignTaxIds($inn, null);
 
         $em->persist($counterparty);
+
+        return $counterparty;
     }
 
     private function createUser(UserPasswordHasherInterface $hasher, string $email): User

@@ -80,7 +80,7 @@ function Refund({ available, choices, extra, save }: RefundProps): JSX.Element {
             <p className="mt-2">Вся выплата будет связана с этим основанием. {extra.paymentId ? 'НДС аванса будет сторнирован на дату выплаты.' : 'Выручка и НДС уже изменены корректировкой.'}</p>
             {payments.length === 0 ? <p>Нет доступной выплаты в пределах остатка. Проверьте сумму и покупателя в ДДС.</p> :
                 <Action path="/refunds" label="Подтвердить возврат" save={save} extra={extra}>
-                    <Field name="cashId" label="Выплата из ДДС" options={payments.map(o => ({
+                    <Field name="cashId" dictionary="payments" label="Выплата из ДДС" options={payments.map(o => ({
                         id: o.id, name: formatDateRu(o.occurred_at) + ' · ' + o.amount + ' ₽ · ' + o.id.slice(-6),
                     }))} />
                     <Field name="reason" label="Причина возврата" />

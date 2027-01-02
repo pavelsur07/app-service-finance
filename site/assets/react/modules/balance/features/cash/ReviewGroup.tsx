@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { cn } from '@/react/shared/lib/cn';
 import { formatMinor } from '../common/money';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { AccountHint } from './AccountHint';
 import { PAGES } from './cash.api';
 import type { ActiveRule, CashAccount, CashGroup, Money, Scope } from './cash.types';
@@ -10,6 +10,7 @@ import type { Choice } from './reviewModel';
 import { affectedAmount, chosenAccount, effectText, number, operationsText, replaceText, scopeHint, scopeLabel, scopeOf, scopesOf, selectedOf } from './reviewModel';
 
 export interface ReviewGroupProps {
+    onReload: () => void;
     group: CashGroup;
     accounts: readonly CashAccount[];
     rules: readonly ActiveRule[];
@@ -22,7 +23,7 @@ export interface ReviewGroupProps {
 }
 
 /** Группа «Разбора»: счёт, охват и раскрытый список операций. */
-export function ReviewGroup({ group, accounts, rules, money, choice, saving, disabled, onChoice, onAssign }: ReviewGroupProps): JSX.Element {
+export function ReviewGroup({ onReload, group, accounts, rules, money, choice, saving, disabled, onChoice, onAssign }: ReviewGroupProps): JSX.Element {
     const [open, setOpen] = useState(false);
     const account = accounts.find(({ id }) => id === chosenAccount(group, choice)) ?? null;
     const scope = scopeOf(group, choice, account);
@@ -51,7 +52,7 @@ export function ReviewGroup({ group, accounts, rules, money, choice, saving, dis
                 </td>
                 <td className="vf-bk-c-sum">{sign}{formatMinor(BigInt(group.amount), money.digits)}</td>
                 <td className="vf-bk-c-acc">
-                    <AccountPicker accounts={accounts} account={account} recommended={group.options} label={label} create={{ href: PAGES.newAccount, onOpen: () => undefined }} onSelect={pick} />
+                    <AccountCell accounts={accounts} account={account} recommended={group.options} label={label} create={{ href: PAGES.newAccount, onOpen: () => window.addEventListener('focus', onReload, { once: true }) }} onSelect={pick} />
                     <AccountHint row={group} account={account} accounts={accounts} onPick={pick} />
                     {account !== null && ids.length > 0 && <span className="vf-bk-hint">{effectText(group.inflow, account, affectedAmount(group, scope, choice), money)}</span>}
                     {closed > 0 && <span className="vf-bk-hint is-bad">В закрытом месяце: {number(closed)}. Проведём после открытия периода</span>}

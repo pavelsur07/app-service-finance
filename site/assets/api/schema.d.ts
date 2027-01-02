@@ -7245,6 +7245,11 @@ export interface components {
             /** @enum {string} */
             use: "money" | "counter";
             marketplace: boolean;
+            /** @default [] */
+            articlePath: {
+                id: string;
+                name: string;
+            }[];
         };
         BalanceAccrualView: {
             revision: number;

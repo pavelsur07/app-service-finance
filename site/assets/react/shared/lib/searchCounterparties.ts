@@ -23,4 +23,11 @@ export const counterpartySearch: PickerSearch = {
     hint: 'Введите от двух символов',
     limit: 20,
     load: searchCounterparties,
+    async loadRecent(ids, signal) {
+        const labels = await apiFetch<Record<string, string>>(
+            '/api/counterparties/search?' + new URLSearchParams({ ids: ids.join(',') }),
+            { signal },
+        );
+        return ids.flatMap((id) => typeof labels[id] === 'string' ? [{ id, label: labels[id] }] : []);
+    },
 };

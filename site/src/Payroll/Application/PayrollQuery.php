@@ -6,7 +6,6 @@ namespace App\Payroll\Application;
 
 use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Facade\PLCategoryFacade;
 use Doctrine\DBAL\Connection;
@@ -17,27 +16,35 @@ final readonly class PayrollQuery
     {
     }
 
-    /** @return array{categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
+    /** @return array{categoryTree:list<array<string,mixed>>,projectTree:list<array{id:string,name:string,level:int,selectable:bool}>,categories:array<string,string>,projects:array<string,string>,centers:array<string,string>,pairs:array<string,array<string,true>>} */
     public function choices(string $companyId): array
     {
         $categories = $pairs = [];
-        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
-            if (PLCategoryType::LEAF_INPUT === $category->type && PLFlow::EXPENSE === $category->flow && $category->isVisible) {
-                $categories[$category->id] = $category->getIndentedName();
+        $tree = $this->categories->inputTree($companyId, PLFlow::EXPENSE);
+        foreach ($tree as $row) {
+            if ($row['selectable']) {
+                $categories[$row['id']] = $row['name'];
             }
         }
+        $projects = $this->companies->allocationProjects($companyId);
         foreach ($this->centers->getActivePairs($companyId) as $pair) {
             $pairs[$pair->responsibilityCenterId][$pair->projectDirectionId] = true;
         }
 
-        return ['categories' => $categories, 'projects' => array_column($this->companies->listProjectDirections($companyId), 'name', 'id'), 'centers' => array_column($this->centers->getActiveChoices($companyId), 'name', 'id'), 'pairs' => $pairs];
+        return ['categoryTree' => $tree, 'projectTree' => $projects, 'categories' => $categories, 'projects' => array_column($projects, 'name', 'id'), 'centers' => array_column($this->centers->getActiveChoices($companyId), 'name', 'id'), 'pairs' => $pairs];
     }
 
     /** @return array<string,array<string,mixed>> */
-    public function employees(string $companyId): array
+    public function employees(string $companyId, ?string $employeeId = null): array
     {
         $employees = [];
-        foreach ($this->db->iterateAssociative("SELECT employee_id, profile, version FROM payroll_employee WHERE company_id=? ORDER BY profile->>'name', employee_id", [$companyId]) as $row) {
+        $sql = 'SELECT employee_id, profile, version FROM payroll_employee WHERE company_id=?';
+        $params = [$companyId];
+        if (null !== $employeeId) {
+            $sql .= ' AND employee_id=?';
+            $params[] = $employeeId;
+        }
+        foreach ($this->db->iterateAssociative($sql." ORDER BY profile->>'name', employee_id", $params) as $row) {
             $employees[$row['employee_id']] = ['version' => (int) $row['version']] + json_decode($row['profile'], true, 32, \JSON_THROW_ON_ERROR);
         }
 

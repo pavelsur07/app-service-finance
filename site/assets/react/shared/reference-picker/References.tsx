@@ -63,6 +63,7 @@ export function CategoryReference({ categories, direction, cell, clearLabel, ...
 }
 
 interface Directory extends Base {
+    disabled?: boolean;
     projects?: readonly ReferenceItem[];
     clearable?: boolean;
     valueLabel?: string | undefined;

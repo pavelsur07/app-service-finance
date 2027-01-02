@@ -24,24 +24,30 @@ final readonly class BudgetPairResolver
     /**
      * Активные пары компании для выбора на экранах (подпись «Проект × ЦФО»), системная — помечена.
      *
-     * @return list<array{projectDirectionId: string, responsibilityCenterId: string, label: string, projectName: string, centerName: string, system: bool}>
+     * @return list<array{projectDirectionId: string, responsibilityCenterId: string, label: string, projectName: string, projectPath: list<array{id: string, name: string}>, centerName: string, system: bool}>
      */
     public function options(string $companyId): array
     {
-        $projectNames = [];
+        $paths = [];
+        $path = [];
         foreach ($this->companies->listProjectDirections($companyId) as $project) {
-            $projectNames[$project->id] = $project->name;
+            $path = array_slice($path, 0, $project->level - 1);
+            $path[] = ['id' => $project->id, 'name' => $project->name];
+            $paths[$project->id] = $path;
         }
         $pairs = [];
         foreach ($this->responsibilityCenters->getActivePairs($companyId) as $pair) {
-            if (!isset($projectNames[$pair->projectDirectionId])) {
+            $path = $paths[$pair->projectDirectionId] ?? null;
+            if (null === $path) {
                 continue;
             }
+            $name = $path[array_key_last($path)]['name'];
             $pairs[] = [
                 'projectDirectionId' => $pair->projectDirectionId,
                 'responsibilityCenterId' => $pair->responsibilityCenterId,
-                'label' => $projectNames[$pair->projectDirectionId].' × '.$pair->responsibilityCenterName,
-                'projectName' => $projectNames[$pair->projectDirectionId],
+                'label' => $name.' × '.$pair->responsibilityCenterName,
+                'projectName' => $name,
+                'projectPath' => $path,
                 'centerName' => (string) $pair->responsibilityCenterName,
                 'system' => $pair->system,
             ];

@@ -1,8 +1,8 @@
-import { cn } from '@/react/shared/lib/cn';
-import { BudgetDropdown } from './BudgetDropdown';
+import { ReferencePill } from '@/react/shared/reference-picker';
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import type { BudgetPair } from './budget-grid.types';
-import type { BudgetSlice, SliceOption } from './slice';
-import { centerOptions, projectOptions } from './slice';
+import type { BudgetSlice } from './slice';
+import { centerOptions, projectTree } from './slice';
 import styles from './BudgetGrid.module.css';
 
 export interface BudgetSlicePillsProps {
@@ -14,7 +14,7 @@ export interface BudgetSlicePillsProps {
 interface PillProps {
     title: string;
     allLabel: string;
-    options: SliceOption[];
+    options: ReferenceItem[];
     value: string | null;
     onSelect: (value: string | null) => void;
     dataAttr: string;
@@ -22,40 +22,20 @@ interface PillProps {
 
 function Pill({ title, allLabel, options, value, onSelect, dataAttr }: PillProps): JSX.Element {
     const current = value === null ? allLabel : options.find((option) => option.id === value)?.name ?? allLabel;
-    const items: { id: string | null; name: string }[] = [{ id: null, name: allLabel }, ...options];
-
     return (
-        <BudgetDropdown
-            dataAttr={dataAttr}
-            buttonClassName={styles.pill}
-            menuClassName={styles.pillMenu}
-            ariaLabel={`${title}: ${current}`}
-            label={(
-                <>
-                    {title}:
-                    <span className={styles.pillValue}>{current}</span>
-                    <i className="ti ti-chevron-down" aria-hidden="true" />
-                </>
-            )}
-        >
-            {(close) => items.map((item) => (
-                <button
-                    key={item.id ?? 'all'}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={item.id === value}
-                    className={cn('dropdown-item', item.id === value && styles.menuItemActive)}
-                    onClick={() => {
-                        close();
-                        if (item.id !== value) {
-                            onSelect(item.id);
-                        }
-                    }}
-                >
-                    {item.name}
-                </button>
-            ))}
-        </BudgetDropdown>
+        <div data-budget-dropdown={dataAttr}>
+            <ReferencePill
+                tree={dataAttr === 'project'}
+                items={options}
+                label={title + ': ' + current}
+                value={value ?? ''}
+                allLabel={allLabel}
+                onChange={(id) => {
+                    const next = id || null;
+                    if (next !== value) onSelect(next);
+                }}
+            />
+        </div>
     );
 }
 
@@ -71,7 +51,7 @@ export function BudgetSlicePills({ pairs, slice, onChange }: BudgetSlicePillsPro
                 dataAttr="project"
                 title="Проект"
                 allLabel="Все проекты"
-                options={projectOptions(pairs, slice.center)}
+                options={projectTree(pairs, slice.center)}
                 value={slice.project}
                 onSelect={(project) => onChange({ ...slice, project })}
             />

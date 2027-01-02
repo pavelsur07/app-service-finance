@@ -1,3 +1,5 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
+import { allowedTree } from '@/react/shared/reference-picker/sources';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { formatPercent, parseAmountInput } from './amount';
@@ -101,17 +103,25 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
             </p>
 
             <fieldset disabled={sending} className="row g-2 align-items-end">
-                <div className="col-md-4">
+                <div className="vf-reference-column">
                     <label className="form-label" htmlFor="budget-rule-target">Статья</label>
-                    <select id="budget-rule-target" className="form-select form-select-sm" value={targetId} onChange={(event) => { setTargetId(event.target.value); setError(null); }}>
-                        {targets.map((row) => <option key={row.id} value={row.id}>{row.name}{row.rule !== null ? ' (есть правило)' : ''}</option>)}
-                    </select>
+                    <ReferenceField
+                        tree
+                        buttonProps={{ id: 'budget-rule-target' }}
+                        items={allowedTree(props.rows.map(row => ({ ...row, hint: row.rule ? 'Есть правило' : undefined })), new Set(targets.map(row => row.id)))}
+                        value={targetId}
+                        onChange={id => { setTargetId(id); setError(null); }}
+                    />
                 </div>
-                <div className="col-md-4">
+                <div className="vf-reference-column">
                     <label className="form-label" htmlFor="budget-rule-base">От строки</label>
-                    <select id="budget-rule-base" className="form-select form-select-sm" value={baseId} onChange={(event) => { setBaseId(event.target.value); setError(null); }}>
-                        {bases.map((row) => <option key={row.id} value={row.id}>{' '.repeat((row.level - 1) * 2)}{row.name}</option>)}
-                    </select>
+                    <ReferenceField
+                        tree
+                        buttonProps={{ id: 'budget-rule-base' }}
+                        items={allowedTree(props.rows, new Set(bases.map(row => row.id)))}
+                        value={baseId}
+                        onChange={id => { setBaseId(id); setError(null); }}
+                    />
                 </div>
                 <div className="col-6 col-md-2">
                     <label className="form-label" htmlFor="budget-rule-percent">Процент, %</label>

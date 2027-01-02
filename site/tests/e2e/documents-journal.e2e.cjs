@@ -45,6 +45,7 @@ const mutationRequests = [];
 let loads = 0;
 let fail = false;
 let canWrite = true;
+const recentRequests = [];
 let holdQuery = null;
 let releaseDelayedResponse = null;
 let delayedRequestArrived = null;
@@ -64,6 +65,10 @@ function reply(res, status, data) {
 }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/api/counterparties/search') {
+    recentRequests.push(url.searchParams.get('ids'));
+    return reply(res, 200, { first: 'Ромашка', last: 'Клевер' });
+  }
   if (routes[url.pathname]) {
     loads++;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -138,6 +143,16 @@ const server = http.createServer((req, res) => {
     assert.match(await textOf('.vf-docs__totals'), /в рублёвый итог они не вошли/);
     console.log('OK: рубли, валютная оценка, отсутствие курса и знак возврата');
 
+    await p.evaluate(() => {
+      Object.assign(document.body.dataset, { pageCompany: 'company', pageUser: 'user' });
+      localStorage.setItem('reference:user:company:counterparties', JSON.stringify(['last', 'missing', 'first']));
+    });
+    await clickText('button.vf-ops-pill', 'Контрагент');
+    await p.waitForSelector('.vf-reference-window [value="first"]', { timeout: 3000 });
+    assert.deepEqual(recentRequests, ['last,missing,first']);
+    assert.deepEqual(await p.$$eval('.vf-reference-window [role="option"]', els => els.filter(e => e.value).map(e => e.textContent.trim())), ['Клевер', 'Ромашка']);
+    assert.equal(await textOf('.vf-reference-window .dropdown-header'), 'Недавние');
+    await p.keyboard.press('Escape');
     await clickText('button.vf-ops-pill', 'Проект');
     const projectDialog = '[role="dialog"][aria-label="Фильтр: Проект"]';
     const group = `${projectDialog} [role="treeitem"][value="group"]`;

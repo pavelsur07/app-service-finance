@@ -1,4 +1,4 @@
-/* Форма документа: уведомление с иконкой, кнопка выбора и нижняя панель. Общие для «Сделок» и «Баланса». */
+/* Форма документа: уведомление с иконкой и нижняя панель. Общие для «Сделок» и «Баланса». */
 .vf-df-lock {
     display: flex;
     gap: 12px;
@@ -8,23 +8,6 @@
     flex: none;
     font-size: 20px;
     margin-top: 1px;
-}
-.vf-df-picker {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 36px;
-    text-align: left;
-    cursor: pointer;
-}
-.vf-df-picker.is-none .vf-df-party__name {
-    color: var(--vf-text-muted);
-}
-.vf-df-party__name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .vf-df-footer {
     grid-column: 1/-1;

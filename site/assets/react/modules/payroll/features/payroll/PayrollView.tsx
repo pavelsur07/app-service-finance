@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { EmptyState, EmptyHint } from '@/react/shared/ui/EmptyState';
 import { Amount } from '@/react/shared/ui/Amount';
 import { PayrollTabs } from './PayrollTabs';
@@ -8,6 +9,7 @@ import styles from './Payroll.module.css';
 
 interface ViewProps extends PayrollProps {
     lines: Line[];
+    fields: Readonly<Record<string, string>>;
     change: (lines: Line[]) => void;
     edit: (line: Line) => void;
     save: () => void;
@@ -18,9 +20,11 @@ interface ViewProps extends PayrollProps {
 
 const table = 'table card-table table-vcenter vf-ops-table ' + styles.rows;
 
-export function PayrollView({lines, sheet, choices, historical, history, employees, month, change, edit, save, confirm, dirty, busy}: ViewProps): JSX.Element {
+export function PayrollView({lines, fields, sheet, choices, historical, history, employees, month, change, edit, save, confirm, dirty, busy}: ViewProps): JSX.Element {
     const posted = sheet.document !== null;
     const locked = posted || historical || busy;
+    const saved = new Map(sheet.lines.map(line => [line.id, line]));
+    const groups = new Set(choices.projectTree?.filter(p => p.selectable === false).map(p => p.id));
     const selected = new Set(lines.map(line => line.id));
     const remaining = employees.filter(person => !person.archived && !selected.has(person.id));
     const total = (key: 'fixed' | 'bonus'): string => lines.reduce((sum, line) => add(sum, line[key]), '0');
@@ -51,14 +55,18 @@ export function PayrollView({lines, sheet, choices, historical, history, employe
                         posted ? <a className="btn" href={'/documents/' + sheet.document}>
                             <i className="ti ti-file-text me-1" aria-hidden="true" />Документ ОПиУ
                         </a> : remaining.length > 0 && <>
-                            <select className="form-select w-auto mw-100" aria-label="Добавить сотрудника" value="" disabled={busy}
-                                onChange={event => {
-                                    const person = remaining.find(p => p.id === event.target.value);
+                            <ReferenceField
+                                dictionary="employees"
+                                value=""
+                                disabled={busy}
+                                placeholder="+ Добавить сотрудника"
+                                buttonProps={{ 'aria-label': 'Добавить сотрудника' }}
+                                items={remaining.map(({ id, name }) => ({ id, name }))}
+                                onChange={(id) => {
+                                    const person = remaining.find((p) => p.id === id);
                                     if (person) change([...lines, person]);
-                                }}>
-                                <option value="">+ Добавить сотрудника</option>
-                                {remaining.map(person => <option value={person.id} key={person.id}>{person.name}</option>)}
-                            </select>
+                                }}
+                            />
                             {lines.length > 0 && fill}
                         </>}
                 </div>
@@ -88,10 +96,16 @@ export function PayrollView({lines, sheet, choices, historical, history, employe
                         <th className="text-end">Премия, ₽</th><th className="text-end">Итого, ₽</th>
                         {!locked && <th className="w-1"><span className="visually-hidden">Действия</span></th>}</tr></thead>
                     <tbody>{lines.map(line => {
+                        const previous = saved.get(line.id);
+                        const projectError = (field: 'shares' | 'bonuses', id: string) => {
+                            const error = fields[line.id + '.' + field + '.' + id] ??
+                                (groups.has(id) && previous?.[field][id] === undefined && 'Выберите конкретный проект. Для общих сумм есть проект „Общий“');
+                            return error && <small className="d-block text-danger" role="alert">{error}</small>;
+                        };
                         const allocation = <span>
-                            {Object.entries(line.shares).map(([id, value]) => <span className="d-block" key={id}>{choices.projects[id] ?? 'Выберите проект'} · {value}%</span>)}
+                            {Object.entries(line.shares).map(([id, value]) => <span className="d-block" key={id}>{choices.projects[id] ?? 'Выберите проект'} · {value}%{projectError('shares', id)}</span>)}
                             {Object.entries(line.bonuses).map(([id, value]) => <span className="d-block vf-ops-sub" key={id}>
-                                Премия · {choices.projects[id] ?? 'Проект недоступен'} · <Amount value={add('0', value)} currency="₽" />
+                                Премия · {choices.projects[id] ?? 'Проект недоступен'} · <Amount value={add('0', value)} currency="₽" />{projectError('bonuses', id)}
                             </span>)}
                         </span>;
                         return <tr key={line.id}>

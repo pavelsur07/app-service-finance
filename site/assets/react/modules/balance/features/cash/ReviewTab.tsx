@@ -5,6 +5,7 @@ import type { Choice } from './reviewModel';
 import { number, operationsText } from './reviewModel';
 
 export interface ReviewTabProps {
+    onReload: () => void;
     view: CashView;
     money: Money;
     choices: Readonly<Record<string, Choice>>;
@@ -20,7 +21,7 @@ export interface ReviewTabProps {
 const UNLINKED = 3;
 
 /** Вкладка «Разбор»: операции без счёта, похожие собраны вместе. */
-export function ReviewTab({ view, money, choices, saving, onChoice, onAssign, onMore, onRules, onReconcile }: ReviewTabProps): JSX.Element {
+export function ReviewTab({ onReload, view, money, choices, saving, onChoice, onAssign, onMore, onRules, onReconcile }: ReviewTabProps): JSX.Element {
     const { groups, unlinked, failed } = view;
     const counters = view.accounts.filter(({ use }) => use === 'counter');
     const rest = unlinked.length - UNLINKED;
@@ -47,6 +48,7 @@ export function ReviewTab({ view, money, choices, saving, onChoice, onAssign, on
                     <tbody>
                         {groups.map((group) => (
                             <ReviewGroup
+                                onReload={onReload}
                                 key={group.id}
                                 group={group}
                                 accounts={counters}

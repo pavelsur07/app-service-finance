@@ -1,3 +1,4 @@
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import type { operations } from '@/api/schema';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { toDecimal } from './card';
@@ -127,8 +128,9 @@ export interface FinancialCard {
     summary: Summary;
     choices?: {
         members: { id: string; label: string }[];
-        projects: Choice[];
+        projects: (Choice & { selectable?: boolean })[];
         pairs: { projectDirectionId: string; responsibilityCenterId: string; responsibilityCenterName: string }[];
+        categoryTree?: ReferenceItem[];
         categories: (Choice & { flow: string })[];
         expenseMappings: Record<string, string>;
         cashCategories: Choice[];

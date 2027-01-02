@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Company\Controller\Api;
 
 use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CounterpartyFacade;
 use App\Company\Infrastructure\Query\CounterpartySearchQuery;
 use App\Company\Security\ActiveCompanyModules;
 use App\Company\Security\ModuleAccess;
@@ -22,6 +23,7 @@ final class CounterpartySearchController extends AbstractController
     public function __invoke(
         Request $request,
         CounterpartySearchQuery $query,
+        CounterpartyFacade $counterparties,
         ActiveCompanyService $companyService,
         ActiveCompanyModules $modules,
     ): JsonResponse {
@@ -35,6 +37,12 @@ final class CounterpartySearchController extends AbstractController
 
         // companyId берётся из контекста аутентификации, никогда из параметра запроса.
         $company = $companyService->getActiveCompany();
+
+        if ($request->query->has('ids')) {
+            $ids = array_slice(explode(',', (string) $request->query->get('ids'), 6), 0, 5);
+
+            return $this->json((object) $counterparties->getLabelsByIds((string) $company->getId(), $ids, true));
+        }
 
         $items = $query->search($company->getId(), (string) $request->query->get('q', ''));
 

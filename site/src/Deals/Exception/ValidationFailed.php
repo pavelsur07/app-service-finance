@@ -6,6 +6,13 @@ namespace App\Deals\Exception;
 
 final class ValidationFailed extends \RuntimeException
 {
+    public static function projectGroup(): self
+    {
+        $message = 'Выберите конкретный проект. Для общих сумм есть проект „Общий“';
+
+        return new self($message, ['projectId' => $message]);
+    }
+
     /**
      * @param array<string, mixed> $errors
      */

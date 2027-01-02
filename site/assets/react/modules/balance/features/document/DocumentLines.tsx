@@ -1,7 +1,7 @@
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { cn } from '@/react/shared/lib/cn';
 import { formatShort, parseMinor } from '../common/money';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { BalanceBar } from './BalanceBar';
 import { PAGES } from './document.api';
 import { balanceAfter, balanceNow, balanceOf, DIRECTIONS, emptyLine, fillOf, negativeLines } from './documentForm';
@@ -62,7 +62,7 @@ export function DocumentLines({ form, rules, accounts, errors, lockedAccountId, 
                                 <tr key={line.key}>
                                     <td className="vf-bd-c-acc">
                                         {locked ? <div className="vf-bd-static">{account?.name}<i className="ti ti-lock" aria-hidden="true" /></div> : (
-                                            <AccountPicker
+                                            <AccountCell
                                                 accounts={accounts}
                                                 account={account}
                                                 taken={new Set(form.lines.filter((item) => item.key !== line.key).map((item) => item.accountId))}

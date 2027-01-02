@@ -1,3 +1,5 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
+import { allowedTree } from '@/react/shared/reference-picker/sources';
 import { BudgetFillArticles } from './BudgetFillArticles';
 import { BudgetFillPreview } from './BudgetFillPreview';
 import { FieldError } from '@/react/shared/ui/FieldError';
@@ -322,17 +324,19 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                             />
                             <FieldError id="budget-fill-percent-error" role="alert">{fieldErrors.percent}</FieldError>
                         </div>
-                        <div>
+                        <div className="w-100">
                             <label className="form-label" htmlFor="budget-fill-base">От какой статьи</label>
-                            <select
-                                id="budget-fill-base"
-                                className={`form-select ${styles.fillBase}${fieldErrors.baseId !== undefined ? ' is-invalid' : ''}`}
+                            <ReferenceField
+                                tree
+                                buttonProps={{
+                                    id: 'budget-fill-base',
+                                    'aria-describedby': 'budget-fill-base-error',
+                                    'aria-invalid': fieldErrors.baseId !== undefined,
+                                }}
+                                items={allowedTree(props.rows, new Set(bases.map(row => row.id)))}
                                 value={baseId}
-                                aria-describedby="budget-fill-base-error"
-                                onChange={(event) => setBaseId(event.target.value)}
-                            >
-                                {bases.map((row) => <option key={row.id} value={row.id}>{' '.repeat((row.level - 1) * 2)}{row.name}</option>)}
-                            </select>
+                                onChange={setBaseId}
+                            />
                             <FieldError id="budget-fill-base-error" role="alert">{fieldErrors.baseId}</FieldError>
                         </div>
                     </div>

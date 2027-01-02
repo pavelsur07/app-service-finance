@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Deals\Service;
 
+use App\Company\Facade\CompanyFacade;
+use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Deals\Api\Request\PostSaleRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Exception\InvalidDealState;
@@ -13,7 +15,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class SaleBreakdown
 {
-    public function __construct(private Connection $db)
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers)
     {
     }
 
@@ -21,6 +23,8 @@ final readonly class SaleBreakdown
     public function calculate(Deal $deal, PostSaleRequest $request): ?array
     {
         $args = [(string) $deal->getCompany()->getId(), (string) $deal->getId()];
+        $historical = false;
+        $terms = null;
         $amendment = $this->db->fetchAssociative('SELECT version,signed_at FROM deal_amendments WHERE company_id=? AND deal_id=? ORDER BY version DESC LIMIT 1', $args);
         if ($amendment) {
             if ($request->termsVersion !== (int) $amendment['version']) {
@@ -41,14 +45,16 @@ final readonly class SaleBreakdown
                 foreach ($later as $entry) {
                     if ($entry['signed_at'] > $request->recognizedAt) {
                         $terms = json_decode($entry['terms'], true, 512, \JSON_THROW_ON_ERROR);
-                        if ($request->projectId !== ($terms['project_id'] ?? null) || $request->centerId !== ($terms['center_id'] ?? null)) {
-                            throw new ValidationFailed('Проверьте проект и ЦФО на дату признания.');
-                        }
+                        $historical = true;
                         break;
                     }
                 }
             }
         }
+        if (!$historical) {
+            $terms = $this->db->fetchAssociative('SELECT project_id, center_id FROM deal_terms WHERE company_id=? AND deal_id=?', $args);
+        }
+        $this->checkProject($args[0], $request, $terms['project_id'] ?? null, $terms['center_id'] ?? null, $historical);
         $partial = null !== $request->quantities || null !== $request->lineAmounts;
         $posted = [];
         foreach ($this->db->fetchFirstColumn('SELECT breakdown FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', $args) as $json) {
@@ -158,6 +164,24 @@ final readonly class SaleBreakdown
         $result['version'] = hash('sha256', json_encode($result, \JSON_THROW_ON_ERROR));
 
         return $result;
+    }
+
+    private function checkProject(string $companyId, PostSaleRequest $request, ?string $project, ?string $center, bool $historical): void
+    {
+        $available = null === $project && null === $request->projectId ? [] : array_column($this->companies->allocationProjects($companyId), 'selectable', 'id');
+        $replacement = null !== $project && false === ($available[$project] ?? null);
+        $selected = null === $request->projectId ? null : ($available[strtolower($request->projectId)] ?? null);
+        if (false === $selected || ($replacement && true !== $selected)) {
+            throw ValidationFailed::projectGroup();
+        }
+        if ($historical && !$replacement && ($request->projectId !== $project || $request->centerId !== $center)) {
+            throw new ValidationFailed('Проверьте проект и ЦФО на дату признания.');
+        }
+        if ($replacement && null !== $request->centerId
+            && (true !== $this->centers->findByIdAndCompany($request->centerId, $companyId)?->isActive()
+                || !$this->centers->isProjectAllowed($companyId, (string) $request->projectId, $request->centerId))) {
+            throw new ValidationFailed('Проверьте проект и ЦФО на дату признания.');
+        }
     }
 
     private static function portion(string $total, string $part, string $base): string

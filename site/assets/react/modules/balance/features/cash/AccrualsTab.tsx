@@ -138,6 +138,7 @@ export function AccrualsTab(props: AccrualsTabProps): JSX.Element {
                                             <tr className="vf-bk-sec"><td colSpan={4}>{title}</td></tr>
                                             {rows.map((rule) => (
                                                 <AccrualRow
+                                onReload={reload}
                                                     key={rule.key}
                                                     rule={rule}
                                                     accounts={view.accounts}

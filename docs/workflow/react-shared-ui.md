@@ -67,3 +67,5 @@ import { FieldError } from '@/react/shared/ui/FieldError';
 Передавайте исходный id, даже если его нет в выдаче. У варианта обязательны id и подпись name или label. Для дерева передавайте parentId либо level в порядке обхода. Указывайте selectable по правилам источника. disabledReason и archived исключают повторный выбор. hint участвует в поиске, aside отображается справа, section начинает раздел. allLabel разрешает очистку. search.load получает запрос и AbortSignal. Для поля контрагента и проекта используйте DirectoryReference, для статьи CategoryReference. Право создания задают токены текущей компании и allowCreate. В localStorage попадают только ключи последних пяти элементов.
 
 Общая сетка vf-reference-grid ограничена 816 px. Размер m занимает 400 px, s для коротких полей 200 px. Не задавайте ширину на странице. Размещение и пересчёт visualViewport общие с FilterPill и DropdownMenu.
+
+Для удалённого поиска контрагентов counterpartySearch.loadRecent загружает подписи одним запросом при открытии. В хранилище остаются только id, пропущенные сервером ключи не отображаются.

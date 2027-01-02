@@ -1,7 +1,7 @@
 import { FieldError } from '@/react/shared/ui/FieldError';
 import { cn } from '@/react/shared/lib/cn';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { AccountPicker } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
 import { PAGES } from './cash.api';
 import type { CashRule, CashRules } from './cash.types';
 import { number } from './reviewModel';
@@ -9,6 +9,7 @@ import type { RuleEdits } from './rulesModel';
 import { accountsFor, changedMeanwhile, CREATE, valueOf } from './rulesModel';
 
 export interface RuleRowProps {
+    onReload: () => void;
     rule: CashRule;
     rules: CashRules;
     edits: RuleEdits;
@@ -39,7 +40,7 @@ function badge(rule: CashRule, value: string | null, changed: boolean): [string,
 }
 
 /** Строка «Правил»: счёт меняется на месте, остальное — в меню. */
-export function RuleRow({ rule, rules, edits, error, disabled, onEdit, onException }: RuleRowProps): JSX.Element {
+export function RuleRow({ onReload, rule, rules, edits, error, disabled, onEdit, onException }: RuleRowProps): JSX.Element {
     const value = valueOf(rule, edits);
     const changed = rule.key in edits;
     const exception = rule.parent !== null;
@@ -62,7 +63,7 @@ export function RuleRow({ rule, rules, edits, error, disabled, onEdit, onExcepti
             </td>
             <td className="vf-bk-r-acc">
                 {locked ? <span>{account?.name ?? (value === null ? 'Без счёта' : 'Счёт недоступен')}</span> : (
-                    <AccountPicker
+                    <AccountCell
                         accounts={accountsFor(rule, rules.rows, rules.accounts, edits)}
                         account={account}
                         placeholder={value === CREATE ? `Новый счёт «${rule.name}»` : value === null ? undefined : 'Счёт недоступен'}
@@ -72,7 +73,7 @@ export function RuleRow({ rule, rules, edits, error, disabled, onEdit, onExcepti
                         disabled={disabled}
                         invalid={error !== undefined}
                         describedBy={error === undefined ? undefined : `rule-${rule.key}`}
-                        create={rule.section === 'money' ? undefined : { href: PAGES.newAccount, onOpen: () => undefined }}
+                        create={rule.section === 'money' ? undefined : { href: PAGES.newAccount, onOpen: () => window.addEventListener('focus', onReload, { once: true }) }}
                         onSelect={onEdit}
                     />
                 )}

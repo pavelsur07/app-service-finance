@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Payroll;
 
+use App\Company\Entity\ProjectDirection;
 use App\Finance\Application\SoftDeleteDocumentAction;
 use App\Payroll\Application\PayrollAction;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -26,6 +27,9 @@ final class PayrollTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $props = json_decode((string) $page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('2026-03', $props['month']);
+        $choices = $props['choices'];
+        self::assertSame(array_keys($choices['categories']), array_column(array_filter($choices['categoryTree'], static fn (array $row): bool => $row['selectable']), 'id'));
+        self::assertSame(array_keys($choices['projects']), array_column($choices['projectTree'], 'id'));
         $body = ['intent' => 'employee', 'employee' => $employee, 'version' => 0];
         $client->jsonRequest('POST', '/payroll/change', $body);
         self::assertResponseStatusCodeSame(403);
@@ -55,6 +59,15 @@ final class PayrollTest extends WebTestCaseBase
         $past = json_decode((string) $page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('100.00', $past['sheet']['summary']['total']);
         self::assertTrue($past['historical']);
+        $id = array_key_first($employee['shares']);
+        $parent = $this->em()->getReference(ProjectDirection::class, $id);
+        self::assertNotNull($parent);
+        $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $parent->getCompany(), 'Дочерний'))->setParent($parent));
+        $this->em()->flush();
+        $client->jsonRequest('POST', '/payroll/change', ['intent' => 'save', 'month' => '2026-04', 'version' => 0, 'lines' => [$employee]], $headers);
+        self::assertResponseStatusCodeSame(422);
+        $error = json_decode((string) $client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['error'];
+        self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $error['fields'][$employee['id'].'.shares.'.$id]);
     }
 
     public function testFinanceOnlyCannotReadPersonalAmounts(): void
@@ -75,6 +88,27 @@ final class PayrollTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(403);
         $client->jsonRequest('POST', '/payroll/change', ['intent' => 'save', 'version' => 0, 'month' => '2026-03', 'lines' => []], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'payroll_'.$id)]);
         self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testProjectGroup(): void
+    {
+        static::createClient();
+        [$company, $actor, $employee] = $this->prepare();
+        $action = static::getContainer()->get(PayrollAction::class);
+        $action->employee($company, $employee, 0);
+        $employee['bonus'] = '10';
+        $id = array_key_first($employee['shares']);
+        $employee['bonuses'] = [$id => '10'];
+        $action->change($company, $actor, '2026-02', 0, 'save', [$employee]);
+        $parent = $this->em()->getReference(ProjectDirection::class, $id);
+        self::assertNotNull($parent);
+        $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $parent->getCompany(), 'Дочерний'))->setParent($parent));
+        $this->em()->flush();
+        $action->employee($company, $employee, 1);
+        $action->change($company, $actor, '2026-02', 1, 'save', [$employee]);
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Выберите конкретный проект. Для общих сумм есть проект „Общий“');
+        $action->change($company, $actor, '2026-03', 0, 'save', [$employee]);
     }
 
     public function testLifecycle(): void
@@ -138,7 +172,7 @@ final class PayrollTest extends WebTestCaseBase
         $old = null;
         if ($recategorize || in_array($path, ['restore', 'split', 'previous', 'edit'], true)) {
             $old = (new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $owner))->setCashTransaction($tx)->setDate(new \DateTimeImmutable('2026-04-04'));
-            $old->addOperation((new \App\Finance\Entity\DocumentOperation(Uuid::uuid7()->toString()))->setAmount('100')->setCategory($this->em()->getReference(\App\Finance\Entity\PLCategory::class, $employee['category']))->setProjectDirection($this->em()->getReference(\App\Company\Entity\ProjectDirection::class, array_key_first($employee['shares']))));
+            $old->addOperation((new \App\Finance\Entity\DocumentOperation(Uuid::uuid7()->toString()))->setAmount('100')->setCategory($this->em()->getReference(\App\Finance\Entity\PLCategory::class, $employee['category']))->setProjectDirection($this->em()->getReference(ProjectDirection::class, array_key_first($employee['shares']))));
             $this->em()->persist($old);
             $this->em()->flush();
             if ($recategorize) {
@@ -259,7 +293,7 @@ final class PayrollTest extends WebTestCaseBase
         $user = UserBuilder::aUser()->withIndex(random_int(1000, 9999))->asCompanyOwner()->build();
         $company = CompanyBuilder::aCompany()->withIndex(random_int(1000, 9999))->withOwner($user)->build();
         $category = PLCategoryBuilder::aPLCategory()->forCompany($company)->build();
-        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $company, 'Проект');
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Проект');
         foreach ([$user, $company, $category, $project] as $entity) {
             $this->em()->persist($entity);
         }

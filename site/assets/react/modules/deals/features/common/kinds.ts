@@ -1,3 +1,4 @@
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import type { components } from '@/api/schema';
 export type ChargeType = components['schemas']['ChargeTypeRowResponse'];
 export type Kind = ChargeType['kind'];
@@ -19,6 +20,7 @@ export const kinds = [
     },
 ] as const;
 export interface CostSettings {
+    categoryTree?: ReferenceItem[];
     categories: { id: string; name: string; flow: string; code: string | null }[];
     expenseMappings: Record<string, string>;
 }

@@ -124,18 +124,19 @@ SQL : '';
         foreach ($this->articles($companyId) as $article) {
             $children[(string) ($article['parent_id'] ?? '')][] = $article;
         }
-        $walk = function (string $parent, string $path) use (&$walk, $children): array {
+        $walk = function (string $parent, array $path) use (&$walk, $children): array {
             $rows = [];
             foreach ($children[$parent] ?? [] as $article) {
-                $article['path_name'] = '' === $path ? (string) $article['name'] : $path.' / '.$article['name'];
+                $article['articlePath'] = [...$path, ['id' => $article['id'], 'name' => $article['name']]];
+                $article['path_name'] = implode(' / ', array_column($article['articlePath'], 'name'));
                 $rows[] = $article;
-                array_push($rows, ...$walk((string) $article['id'], $article['path_name']));
+                array_push($rows, ...$walk((string) $article['id'], $article['articlePath']));
             }
 
             return $rows;
         };
 
-        return $walk('', '');
+        return $walk('', []);
     }
 
     /** @return array<string,mixed> */

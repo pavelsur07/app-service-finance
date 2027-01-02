@@ -1,10 +1,9 @@
+import { ReferencePill } from '@/react/shared/reference-picker';
 import { EmptyState } from '@/react/shared/ui/EmptyState';
 import '@/styles/components/category-tree.css';
 import '@/styles/components/list-bar.css';
 import '@/styles/components/segment-tabs.css';
 import '../common/balance-screens.css';
-import { FilterPill } from '@/react/shared/filters/FilterPill';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { currencySymbol, formatDecimal } from '@/react/shared/format/amount';
 import { clip } from '@/react/shared/format/clip';
@@ -113,16 +112,10 @@ function AccountPill({ accounts, value, onPick }: { accounts: Card['accounts']; 
     const name = accounts.find(({ id }) => id === value)?.name ?? '';
 
     return (
-        <FilterPill label={value === '' ? 'Счёт' : `Счёт: ${clip(name)}`} active={value !== ''} dialogLabel="Фильтр: счёт" popClassName="vf-ops-pop--sm">
-            {(close) => (
-                <ListPicker
-                    items={accounts.map(({ id, name: label }) => ({ id, label }))}
-                    selectedId={value}
-                    allLabel="Все счета"
-                    search={accounts.length > 8 ? { placeholder: 'Найти счёт', ariaLabel: 'Найти счёт', emptyText: 'Счёт не найден. Проверьте название.' } : undefined}
-                    onSelect={(item) => { close(); onPick(item?.id ?? ''); }}
-                />
-            )}
-        </FilterPill>
+        <ReferencePill
+            label={value === '' ? 'Счёт' : `Счёт: ${clip(name)}`} dialogLabel="Фильтр: счёт"
+            items={accounts.map(({ id, name }) => ({ id, name }))}
+            dictionary="balanceAccounts" value={value} allLabel="Все счета" onChange={onPick}
+        />
     );
 }

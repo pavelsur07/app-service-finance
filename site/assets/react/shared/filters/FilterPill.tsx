@@ -16,7 +16,7 @@ export interface FilterPillProps {
     wide?: boolean;
     children: (close: () => void) => ReactNode;
     /** Пилюля как поле формы: id для `<label htmlFor>`, связь с ошибкой. */
-    buttonProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'id' | 'aria-invalid' | 'aria-describedby' | 'aria-label'>;
+    buttonProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'id' | 'aria-invalid' | 'aria-describedby' | 'aria-label' | 'aria-required'>;
 }
 
 /** Пилюля фильтра `.vf-ops-pill` с окном `.vf-ops-pop` под ней. */

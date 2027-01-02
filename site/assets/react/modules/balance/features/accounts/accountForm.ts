@@ -1,3 +1,4 @@
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 import type { AccountRow, ArticleRow } from './accounts.types';
 
 export interface AccountForm {
@@ -44,31 +45,16 @@ export function validate(form: AccountForm, account: AccountRow | null, accounts
     return errors;
 }
 
-export interface ArticleGroup {
-    label: string;
-    options: { id: string; label: string }[];
-}
-
-/** Действующие конечные статьи по сторонам баланса. */
-export function articleGroups(articles: readonly ArticleRow[]): ArticleGroup[] {
-    const index = new Map(articles.map((item) => [item.id, item]));
-    // Корневая группа в подписи не нужна: сторона уже названа в заголовке списка.
-    const label = (item: ArticleRow): string => {
-        const parent = index.get(item.parentId ?? '');
-
-        return parent === undefined || parent.parentId === null ? item.name : `${parent.name} / ${item.name}`;
-    };
-
-    const options = (type: ArticleRow['type']): ArticleGroup['options'] => {
-        const rows = articles.filter((item) => item.kind === 'article' && !item.archived && item.type === type);
-        const counts = new Map<string, number>();
-        rows.forEach((item) => counts.set(label(item), (counts.get(label(item)) ?? 0) + 1));
-
-        // Одинаковые подписи из разных групп различает полный путь.
-        return rows.map((item) => ({ id: item.id, label: (counts.get(label(item)) ?? 0) > 1 ? item.path : label(item) }));
-    };
-
-    return ([['Актив', 'asset'], ['Пассив', 'passive']] as const)
-        .map(([side, type]) => ({ label: side, options: options(type) }))
-        .filter((group) => group.options.length > 0);
+export function articleGroups(articles: readonly ArticleRow[]): ReferenceItem[] {
+    const active = articles.filter(item => !item.archived);
+    const ids = new Set(active.map(item => item.id));
+    return [
+        ...['asset', 'passive'].filter(side => active.some(item => item.type === side)).map(id => ({
+            id, name: id === 'asset' ? 'Актив' : 'Пассив', selectable: false,
+        })),
+        ...active.map(item => ({
+            id: item.id, name: item.name, parentId: item.parentId && ids.has(item.parentId) ? item.parentId : item.type,
+            selectable: item.kind === 'article',
+        })),
+    ];
 }

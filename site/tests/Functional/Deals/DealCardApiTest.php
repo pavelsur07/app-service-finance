@@ -10,6 +10,7 @@ use App\Company\Entity\CompanyMember;
 use App\Company\Entity\CompanyRole;
 use App\Company\Entity\CompanyTaxProfile;
 use App\Company\Entity\Counterparty;
+use App\Company\Entity\ProjectDirection;
 use App\Company\Entity\User;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
@@ -516,10 +517,16 @@ final class DealCardApiTest extends WebTestCaseBase
         $second = new ChargeType(Uuid::uuid7()->toString(), $this->company, 'other', 'Монтаж');
         $this->em()->persist($second);
         $this->em()->persist(new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $group = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $group->setName('Расходы')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::SUBTOTAL);
+        $this->em()->persist($group);
         $ids = [];
         foreach (['Акт', 'Доставка', 'Монтаж', 'Скрытая'] as $name) {
             $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
             $category->setName($name)->setFlow('Акт' === $name ? PLFlow::INCOME : PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT)->setIsVisible('Скрытая' !== $name);
+            if ('Акт' !== $name) {
+                $category->setParent($group)->setLevel(2);
+            }
             $this->em()->persist($category);
             $ids[] = (string) $category->getId();
         }
@@ -534,7 +541,13 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         $this->client->jsonRequest('PUT', $url, ['name' => 'Старая форма', 'kind' => 'service', 'code' => 'DELIVERY', 'previousCategoryId' => null, 'expenseCategoryId' => null], $token);
         self::assertResponseStatusCodeSame(409);
-        self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);
+        $choices = $this->call('GET', '/financials')['choices'];
+        self::assertSame($ids[1], $choices['expenseMappings'][$a]);
+        $nodes = array_column($choices['categoryTree'], null, 'id');
+        self::assertSame($group->getId(), $nodes[$ids[1]]['parentId']);
+        self::assertFalse($nodes[$group->getId()]['selectable']);
+        self::assertArrayNotHasKey($ids[3], $nodes);
+        self::assertEqualsCanonicalizing(array_slice($ids, 0, 3), array_column($choices['categories'], 'id'));
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
         $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'plannedCost' => '35', 'vatMode' => 'included', 'vatRate' => 22]);
         foreach ([$a, $a, $b] as $type) {
@@ -715,6 +728,69 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('400000.00', $after['revenue']);
         self::assertSame('122000.00', $after['debt']);
         self::assertSame('732000.00', $after['unrealized']);
+    }
+
+    public function testProjectGroup(): void
+    {
+        $this->open(9596);
+        $group = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Общий');
+        $general = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Переименован', ProjectDirection::CODE_GENERAL);
+        foreach ([$group, $general] as $project) {
+            $this->em()->persist($project);
+        }
+        $this->em()->flush();
+        $this->call('POST', '/terms', ['version' => 0, 'projectId' => $group->getId()]);
+        foreach ([$group, $general] as $index => $project) {
+            $parent = $this->em()->getReference(ProjectDirection::class, $project->getId());
+            $company = $this->em()->getReference(Company::class, $this->company->getId());
+            self::assertNotNull($company);
+            $this->em()->persist((new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Дочерний '.$index))->setParent($parent));
+        }
+        $this->em()->flush();
+        $this->call('POST', '/terms', ['version' => 1, 'projectId' => $group->getId(), 'comment' => 'Изменение']);
+        $this->call('POST', '/terms', ['version' => 2, 'projectId' => $general->getId()]);
+        $response = $this->call('POST', '/terms', ['version' => 3, 'projectId' => $group->getId()], 422);
+        self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
+    }
+
+    public function testSaleRejectsNewProjectGroup(): void
+    {
+        $this->open(9595);
+        $this->deal->setCounterparty($this->counterparty($this->company, 9595));
+        $companyId = (string) $this->company->getId();
+        $group = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Направление');
+        $leaf = (new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Проект'))->setParent($group);
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        foreach ([$group, $leaf, $category, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/terms', ['version' => 0, 'projectId' => $leaf->getId()]);
+        $this->call('POST', '/confirm');
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '122'];
+        $response = $this->call('POST', '/sales', ['projectId' => $group->getId()] + $body, 422);
+        self::assertSame('Выберите конкретный проект. Для общих сумм есть проект „Общий“', $response['error']['fields']['projectId']);
+        $company = $this->em()->getReference(Company::class, $companyId);
+        $parent = $this->em()->getReference(ProjectDirection::class, $leaf->getId());
+        self::assertNotNull($company);
+        $replacement = (new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Участок'))->setParent($parent);
+        $current = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Текущий');
+        $this->em()->persist($replacement);
+        $this->em()->persist($current);
+        $this->em()->flush();
+        $this->call('POST', '/amendments', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-1', 'signedAt' => '2026-03-01', 'reason' => 'Перенос', 'version' => 1, 'changes' => ['projectId' => (string) $current->getId()]]);
+        $body['termsVersion'] = 2;
+        $this->call('POST', '/sales', $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $leaf->getId()] + $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $replacement->getId(), 'centerId' => self::UNKNOWN] + $body, 422);
+        $this->call('POST', '/sales', ['projectId' => $replacement->getId()] + $body);
+        $report = $this->call('GET', '/financials');
+        self::assertSame($current->getId(), $report['terms']['project_id']);
+        self::assertSame($leaf->getId(), $report['amendments'][0]['previous']['terms']['project_id']);
+        self::assertSame($replacement->getId(), $this->em()->getConnection()->fetchOne("SELECT request->>'projectId' FROM deal_sales WHERE company_id=? AND id=?", [$companyId, $body['requestId']]));
     }
 
     public function testTermsAndCalendar(): void
@@ -1215,7 +1291,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $extra = $builder->withId(Uuid::uuid7()->toString())->withAmount('73.20')->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-16'));
         $companyId = (string) $this->company->getId();
         $profile = new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable());
-        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Услуги');
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Услуги');
         foreach ([$project, $account, $incoming, $outgoing, $extra, $late, $old, $category, $profile] as $entity) {
             $this->em()->persist($entity);
         }
@@ -1634,7 +1710,7 @@ final class DealCardApiTest extends WebTestCaseBase
     {
         $this->open(9734);
         $party = $this->counterparty($this->company, 9734);
-        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Новый проект');
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Новый проект');
         $this->em()->persist($project);
         $this->deal->setCounterparty($party);
         $this->em()->flush();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetPair } from './budget-grid.types';
-import { centerOptions, initialSlice, projectOptions, sliceKey, sliceParams, sliceScope, sliceSumLabel, sliceToPair } from './slice';
+import { centerOptions, initialSlice, projectOptions, projectTree, sliceKey, sliceParams, sliceScope, sliceSumLabel, sliceToPair } from './slice';
 
 const pair = (project: string, center: string, system = false): BudgetPair => ({
     projectDirectionId: project,
@@ -76,4 +76,13 @@ describe('разрез → пара, адрес, подпись', () => {
         expect(sliceSumLabel(PAIRS, { project: null, center: 'stock' })).toBe('по ЦФО «ЦФО stock», все проекты');
         expect(sliceSumLabel(PAIRS, { project: null, center: null })).toBe('по всем проектам и ЦФО');
     });
+});
+
+it('в разрезе только проекты со своей парой, остальные предки раскрываются', () => {
+    const projectPath = ['group', 'sub', 'wb'].map(id => ({ id, name: id }));
+    const pairs = [{ ...pair('wb', 'stock'), projectPath }, pair('group', 'gen')];
+    expect(projectTree(pairs, null).filter(i => i.selectable).map(i => i.id)).toEqual(['group', 'wb']);
+    expect(projectTree(pairs, 'stock').map(i => [i.id, i.parentId, i.selectable])).toEqual([
+        ['group', null, false], ['sub', 'group', false], ['wb', 'sub', true],
+    ]);
 });

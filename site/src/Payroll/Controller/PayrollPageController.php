@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Payroll\Controller;
 
-use App\Company\Facade\CompanyFacade;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Facade\FinanceFacade;
 use App\Payroll\Application\PayrollAction;
@@ -23,7 +22,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route('/payroll', name: 'payroll_index', methods: ['GET'])]
 final class PayrollPageController extends AbstractController
 {
-    public function __invoke(Request $request, ActiveCompanyService $active, PayrollQuery $query, CompanyFacade $companies, FinanceFacade $finance, CsrfTokenManagerInterface $tokens): Response
+    public function __invoke(Request $request, ActiveCompanyService $active, PayrollQuery $query, FinanceFacade $finance, CsrfTokenManagerInterface $tokens): Response
     {
         $companyId = (string) $active->getActiveCompany()->getId();
         $month = $request->query->getString('month', date('Y-m'));
@@ -40,7 +39,7 @@ final class PayrollPageController extends AbstractController
         $response = $this->render('@Payroll/index.html.twig', ['props' => [
             'month' => $month, 'staffTab' => $employees, 'sheet' => $sheet, 'historical' => null !== $revision,
             'history' => $query->history($companyId, $month), 'employees' => array_values($query->employees($companyId)),
-            'choices' => $query->choices($companyId), 'defaultProject' => $companies->findDefaultProjectDirection($companyId)?->getId(),
+            'choices' => $query->choices($companyId),
             'newId' => Uuid::uuid7()->toString(), 'csrf' => $tokens->getToken('payroll_'.$companyId)->getValue(),
             'previous' => $previous, 'reviewKey' => PayrollAction::reviewKey($previous),
             'cashUrl' => $this->generateUrl('cashflow_category_index'),

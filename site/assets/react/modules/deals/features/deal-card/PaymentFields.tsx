@@ -1,3 +1,4 @@
+import { ReferenceField } from '@/react/shared/reference-picker';
 import { useState } from 'react';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -31,19 +32,27 @@ export function PaymentFields({ choices, onValid }: Props): JSX.Element {
                 onValid(!paymentBalance(available, next, debts).error);
             }} />;
     return <>
-        <label className="col-12">
-            <span className="form-label">Поступление покупателя из ДДС</span>
-            <select className="form-select" name="cashId" value={cash} required onChange={e => {
-                select(e.target.value);
-                setValues({});
-                onValid(false);
-            }}>
-                <option value="">Выберите поступление</option>
-                {choices.receipts.map(row => <option key={row.id} value={row.id}>
-                    {formatDateRu(row.occurred_at.slice(0, 10))} · {row.amount} ₽ · доступно {row.available} ₽ · {row.id.slice(-6)}
-                </option>)}
-            </select>
-        </label>
+        <div className="col-12">
+            <label htmlFor="deal-receipt" className="form-label">Поступление покупателя из ДДС</label>
+            <ReferenceField
+                name="cashId"
+                value={cash}
+                buttonProps={{ id: 'deal-receipt', 'aria-required': true, 'aria-label': 'Поступление покупателя из ДДС' }}
+                placeholder="Выберите поступление"
+                allLabel="Выберите поступление"
+                items={choices.receipts.map((row) => ({
+                    id: row.id,
+                    name: formatDateRu(row.occurred_at.slice(0, 10)) + ' · ' + row.amount + ' ₽',
+                    hint: 'Доступно ' + row.available + ' ₽ · ' + row.id.slice(-6),
+                }))}
+                onChange={(id) => {
+                    if (id === cash) return;
+                    select(id);
+                    setValues({});
+                    onValid(false);
+                }}
+            />
+        </div>
         {receipt && <>
             <div className="col-12">Заполните только нужные строки. Свободный остаток останется у покупателя. Если деньги поступили раньше акта, НДС аванса зачтётся на дату акта.</div>
             {Array.from(groups, ([id, rows]) => <div key={id} className="col-12">

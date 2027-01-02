@@ -10,11 +10,12 @@ import { PayrollView } from './PayrollView';
 import type { Employee, Line, PayrollProps } from './payroll.types';
 
 export function PayrollWidget(props: PayrollProps): JSX.Element {
-    const {employees, sheet, staffTab, month, choices, newId, defaultProject} = props;
+    const {employees, sheet, staffTab, month, choices, newId} = props;
     const [lines, setLines] = useState(sheet.lines);
     const [editing, edit] = useState<Employee | null>(null);
     const [confirm, setConfirm] = useState<'post' | 'cancel' | null>(null);
     const [reviewed, setReviewed] = useState(false);
+    const [fields, setFields] = useState<Readonly<Record<string, string>>>({});
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
     const active = useRef<AbortController | null>(null);
@@ -34,6 +35,7 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
         active.current = controller;
         setBusy(true);
         setError('');
+        setFields({});
         try {
             await apiFetch<void>('/payroll/change', {
                 method:'POST', csrfToken:props.csrf, signal:controller.signal,
@@ -44,16 +46,21 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
             window.location.reload();
         } catch (reason) {
             if (controller.signal.aborted) return;
+            if (reason instanceof ApiError && reason.fields) setFields(reason.fields);
             setError(reason instanceof ApiError ? reason.message : 'Не удалось сохранить изменения.');
             active.current = null;
             setBusy(false);
         }
     };
     const blank: Employee = {id:newId, name:'', position:'', fixed:'0', category:'', center:'', bonus:'0',
-        shares:{[defaultProject ?? '']:'100'}, bonuses:{}, archived:false, version:0};
+        shares:{'':'100'}, bonuses:{}, archived:false, version:0};
     const update = (patch: Partial<Line>): void => { if (editing) edit({...editing,...patch}); };
     const apply = (): void => {
         if (!editing) return;
+        if ('' in editing.shares || '' in editing.bonuses) {
+            setError('Выберите проект для каждой строки распределения.');
+            return;
+        }
         if (staffTab) { void send('employee'); return; }
         setLines(lines.map(line => line.id === editing.id ? editing : line));
         close();
@@ -83,7 +90,7 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
         {staffTab ? <div className="card cashflow-ops vf-ops mb-4">
             <PayrollTabs {...props} />
             <StaffView employees={employees} choices={choices} month={month} edit={edit} create={() => edit(blank)} />
-        </div> : <PayrollView {...props} lines={lines} change={setLines} dirty={dirty} busy={busy} save={() => void send('save')}
+        </div> : <PayrollView {...props} fields={fields} lines={lines} change={setLines} dirty={dirty} busy={busy} save={() => void send('save')}
             edit={line => edit({...line, archived:false, version:0})} confirm={setConfirm} />}
         {editing && <Modal scrollable busy={busy} title={staffTab ? (editing.version ? 'Карточка сотрудника' : 'Новый сотрудник') : 'Распределение · ' + editing.name} onClose={close}
             footer={<><button className="btn" disabled={busy} onClick={close}>Отмена</button>
@@ -94,7 +101,7 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
                 <label className="form-label mb-3">Должность<input className="form-control" maxLength={160} value={editing.position} onChange={e => update({position:e.target.value})} /></label>
                 <label className="form-label mb-3">Фикс, ₽<Decimal label="Фикс" value={editing.fixed} onChange={fixed => update({fixed})} /></label>
             </>}
-            <Allocation line={editing} choices={choices} monthly={!staffTab} update={update} />
+            <Allocation fields={fields} line={editing} choices={choices} monthly={!staffTab} update={update} />
             {staffTab && editing.version > 0 && <label className="form-check">
                 <input className="form-check-input" type="checkbox" checked={editing.archived} onChange={e => edit({...editing, archived:e.target.checked})} />
                 В архиве · исключить из новых ведомостей

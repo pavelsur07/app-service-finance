@@ -13,7 +13,6 @@ use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
-use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
 use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Connection;
@@ -28,15 +27,16 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function categoryChoices(string $companyId, bool $includeTypeNames = false): array
     {
+        $tree = $this->categories->inputTree($companyId);
         $items = [];
-        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
-            if ($category->isVisible && PLCategoryType::LEAF_INPUT === $category->type) {
-                $items[] = ['id' => $category->id, 'name' => $category->name, 'code' => $category->code, 'flow' => $category->flow->value];
+        foreach ($tree as $node) {
+            if ($node['selectable']) {
+                $items[] = ['id' => $node['id'], 'name' => $node['name'], 'code' => $node['code'], 'flow' => $node['flow']];
             }
         }
 
         $types = $this->db->fetchAllAssociative('SELECT id,name,expense_category_id FROM deal_charge_types WHERE company_id=? AND expense_category_id IS NOT NULL ORDER BY name,id', [$companyId]);
-        $result = ['categories' => $items, 'expenseMappings' => array_column($types, 'expense_category_id', 'id')];
+        $result = ['categories' => $items, 'categoryTree' => $tree, 'expenseMappings' => array_column($types, 'expense_category_id', 'id')];
         if ($includeTypeNames) {
             $result['typeNames'] = array_column($types, 'name', 'id');
         }
@@ -47,7 +47,7 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function formChoices(string $companyId): array
     {
-        return ['members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId)];
+        return ['members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->allocationProjects($companyId), 'pairs' => $this->centers->getActivePairs($companyId)];
     }
 
     /** @return array<string,mixed>|null */
@@ -263,6 +263,12 @@ final readonly class DealPlanning
         if ($request instanceof TermsRequest) {
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
+            if (null !== $request->projectId && $request->projectId !== ($previous['project_id'] ?? null)) {
+                $available = array_column($this->companies->allocationProjects($companyId), 'selectable', 'id');
+                if (false === ($available[strtolower($request->projectId)] ?? null)) {
+                    throw ValidationFailed::projectGroup();
+                }
+            }
             $managerChanged = !$deal->isConfirmed() || $request->managerId !== ($previous['manager_id'] ?? null);
             $pairChanged = !$deal->isConfirmed() || $request->projectId !== ($previous['project_id'] ?? null) || $request->centerId !== ($previous['center_id'] ?? null);
             if (($managerChanged && null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))

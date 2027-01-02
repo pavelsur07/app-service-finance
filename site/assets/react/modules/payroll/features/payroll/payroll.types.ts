@@ -1,3 +1,4 @@
+import type { ReferenceItem } from '@/react/shared/reference-picker/model';
 export type Values = Record<string, string>;
 export interface Line {
     id: string;
@@ -15,6 +16,8 @@ export interface Employee extends Line {
     archived: boolean;
 }
 export interface Choices {
+    categoryTree?: ReferenceItem[];
+    projectTree?: ReferenceItem[];
     projects: Values;
     categories: Values;
     centers: Values;
@@ -30,7 +33,6 @@ export interface PayrollProps {
     staffTab: boolean;
     employees: Employee[];
     choices: Choices;
-    defaultProject: string | null;
     newId: string;
     csrf: string;
     sheet: {version: number; document: string | null; lines: Line[]; summary: {operations?: Operation[]}};

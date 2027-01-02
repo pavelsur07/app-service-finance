@@ -19,7 +19,6 @@ export interface DealFormProps extends Pick<NonNullable<FinancialCard['choices']
     costSettings: CostSettings | null;
     canFinanceWrite: boolean;
     csrfToken: string;
-    newPartyUrl: string;
 }
 export function DealFormWidget(props: DealFormProps) {
     const { card, terms, today } = props;

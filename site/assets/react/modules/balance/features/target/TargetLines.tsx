@@ -1,4 +1,5 @@
-import { AccountPicker, type PickAccount } from '../common/AccountPicker';
+import { AccountCell } from '../common/AccountCell';
+import type { PickAccount } from '../common/accountItems';
 import { direction } from './target';
 
 interface Line {accountId:string; amount:string}
@@ -14,7 +15,7 @@ export function TargetLines({choices,rows,setRows,amounts,delta,side,money}: Pro
             const account = choices.find(a=>a.id === row.accountId) ?? null;
             const amount = amounts?.[index];
             return <div key={index} className="vf-bx-line">
-                <div><AccountPicker accounts={choices} account={account} taken={new Set(rows.filter(r=>r!==row).map(r=>r.accountId))}
+                <div><AccountCell accounts={choices} account={account} taken={new Set(rows.filter(r=>r!==row).map(r=>r.accountId))}
                     label={'Счёт ' + (index+1)} onSelect={accountId=>update(index,{accountId})}/>
                     {account && !!delta && <small>{direction(delta,side === account.side) === 'increase' ? 'Увеличится' : 'Уменьшится'}</small>}
                 </div>

@@ -1,7 +1,9 @@
+import { useContext, useState } from 'react';
+import { DealPair } from '../common/DealPair';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { amendmentBody, excessAdvance, lineRemainder } from './financial';
 import type { Choice, FinancialCard } from './financial';
-import { Action, Field, Money, Metrics } from './FinancialAction';
+import { Action, Field, Money, Metrics, ProjectError } from './FinancialAction';
 import type { FinancialPanelProps as Props } from './FinancialPanel';
 
 const contractFields = [
@@ -12,6 +14,13 @@ const contractFields = [
     ['paymentTerms', 'payment_terms', 'Условия оплаты'],
     ['comment', 'comment', 'Комментарий'],
 ] as const;
+
+function ContractPair({data,draft}: {data:FinancialCard; draft:boolean}): JSX.Element | null {
+    const [value,setValue] = useState({projectId:data.terms?.project_id ?? '', centerId:data.terms?.center_id ?? ''});
+    const error = useContext(ProjectError);
+    return data.choices ? <DealPair {...data.choices}
+        errors={{projectId: error && <small className="text-danger" role="alert">{error}</small>}} value={value} onChange={setValue} prefix={draft ? '' : 'changes.'} /> : null;
+}
 
 export function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> & { data: FinancialCard }): JSX.Element {
     const { terms: t, summary: s, choices, amendments } = data;
@@ -24,6 +33,8 @@ export function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> &
     const display = (key: string, value?: string | null) => !value ? '—' : key === 'plannedDate'
         ? formatDateRu(value) : options[key]?.find(o => o.id === value)?.name ?? value;
     const fields = contractFields.map(([key, column, label]) => {
+        if (key === 'projectId') return <ContractPair key={'pair-' + (t?.version ?? 0)} data={data} draft={draft} />;
+        if (key === 'centerId') return null;
         const value = t?.[column];
         if (key === 'paymentTerms' || key === 'comment') return <label key={key} className="col-12 col-md-6">
             <span className="form-label">{label}</span>
@@ -31,8 +42,8 @@ export function Contract({ card, data, canEdit, save }: Omit<Props, 'preview'> &
         </label>;
         const list = options[key];
         const missing = list && value && !list.some(o => o.id === value);
-        return <Field key={key} label={label} name={(draft ? '' : 'changes.') + key} date={key === 'plannedDate'}
-            value={value} options={missing ? [...list, { id: value, name: 'Вне справочника · ' + value }] : list} optional />;
+        return <Field key={key} label={label} dictionary={key === 'managerId' ? 'members' : undefined} name={(draft ? '' : 'changes.') + key} date={key === 'plannedDate'}
+            value={value} options={missing ? [...list, { id: value, name: 'Вне справочника', disabled: true }] : list} optional />;
     });
     const version = t?.version ?? 0;
     if (draft && canEdit && choices) return <Action path="/terms" label="Сохранить условия" save={save} extra={{ version }}>

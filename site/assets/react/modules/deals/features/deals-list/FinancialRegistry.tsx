@@ -6,12 +6,11 @@ import { Profitability } from './Profitability';
 import type { ProfitReport } from './Profitability';
 import { reviewNotes } from '../deal-card/financial';
 import { useState } from 'react';
-import { ListPicker } from '@/react/shared/filters/ListPicker';
-import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
+import { ReferencePill } from '@/react/shared/reference-picker';
+import { counterpartySearch } from '@/react/shared/lib/searchCounterparties';
 import { useResource } from '@/react/shared/lib/useResource';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
-import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { Metrics } from '../deal-card/FinancialAction';
 import { paidLabel } from '../deal-card/financial';
 import type { Summary } from '../deal-card/financial';
@@ -65,11 +64,16 @@ export function FinancialRegistry(): JSX.Element {
             }}>
                 <label className="col-md-3">Номер или название<input className="form-control" name="q" maxLength={120} /></label>
                 <div className="col-md-3">
-                    <DropdownMenu label={<span className="text-truncate">{party.label || 'Все клиенты'}</span>} ariaLabel="Клиент" buttonClassName="btn w-100 dropdown-toggle" panelClassName="vf-ops-pop">
-                        {close => <ListPicker items={party.id ? [party] : []} selectedId={party.id} allLabel="Все клиенты"
-                            search={{ placeholder: 'Название или ИНН', ariaLabel: 'Найти контрагента', emptyText: 'Контрагент не найден', load: searchCounterparties }}
-                            onSelect={item => { setParty(item ?? { id: '', label: '' }); close(); }} />}
-                    </DropdownMenu>
+                    <ReferencePill
+                        items={party.id ? [party] : []}
+                        value={party.id}
+                        allLabel="Все клиенты"
+                        label={party.label || 'Все клиенты'}
+                        buttonProps={{ 'aria-label': 'Клиент' }}
+                        dictionary="counterparties"
+                        search={counterpartySearch}
+                        onSelect={(item) => setParty(item ?? { id: '', label: '' })}
+                    />
                 </div>
                 <label className="col-6 col-md-3">Обороты с<input className="form-control" type="date" name="from" /></label>
                 <label className="col-6 col-md-3">По дату<input className="form-control" type="date" name="asOf" /></label>
