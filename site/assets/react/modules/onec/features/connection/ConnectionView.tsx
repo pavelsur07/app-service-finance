@@ -32,7 +32,7 @@ export interface ConnectionViewProps {
     /** Идёт сохранение или перечитывание: следующее действие — после него. */
     busy: boolean;
     onExport: (organization: Organization, allowed: boolean) => void;
-    onLink: (account: BankAccount, moneyAccountId: string | null) => void;
+    onLink: (account: BankAccount, moneyAccountId: string | null, importFrom: string | null) => void;
     onReissue: () => void;
     onDisable: () => void;
 }

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BankAccount, MoneyAccount, Package } from './connection.types';
-import { currentChoice, dateTimeRu, errorsText, linkOptions, packageOutcome } from './format';
+import { currentChoice, dateTimeRu, errorsText, linkNotice, linkOptions, overlapText, packageOutcome, skippedText, suggestedStart } from './format';
 
 const bank = (patch: Partial<BankAccount> = {}): BankAccount => ({
-    id: 'b', number: '40702', bank_name: 'Банк', currency: 'RUB', present: true, money_account_id: null, ...patch,
+    id: 'b', number: '40702', bank_name: 'Банк', currency: 'RUB', present: true, money_account_id: null, import_from: null, ...patch,
 });
 const accounts: MoneyAccount[] = [
-    { id: 'm1', name: 'Расчётный', currency: 'RUB', number: '40702' },
-    { id: 'm2', name: 'Касса', currency: 'RUB', number: null },
-    { id: 'm3', name: 'Долларовый', currency: 'USD', number: '1' },
+    { id: 'm1', name: 'Расчётный', currency: 'RUB', number: '40702', last_operation_date: '2026-12-31' },
+    { id: 'm2', name: 'Касса', currency: 'RUB', number: null, last_operation_date: null },
+    { id: 'm3', name: 'Долларовый', currency: 'USD', number: '1', last_operation_date: null },
 ];
 
 describe('dateTimeRu', () => {
@@ -49,6 +49,32 @@ describe('currentChoice', () => {
     });
 });
 
+describe('дата начала загрузки', () => {
+    it('предлагает день после последней операции не из 1С', () => {
+        expect(suggestedStart(accounts[0])).toBe('2027-01-01');
+        expect(suggestedStart(accounts[1])).toBe('');
+        expect(suggestedStart(undefined)).toBe('');
+    });
+
+    it('предупреждает о пересечении', () => {
+        expect(overlapText('2027-01-01', accounts[0])).toBeNull();
+        expect(overlapText('2026-12-31', accounts[0])).toBe('На счёте есть операции до 31.12.2026 не из 1С. Выписка с этой даты может их задвоить.');
+        expect(overlapText('', accounts[0])).toBe('На счёте есть операции до 31.12.2026 не из 1С. Укажите дату начала загрузки.');
+        expect(overlapText('', accounts[1])).toBeNull();
+    });
+
+    it('различает привязку, смену даты и снятие', () => {
+        expect(linkNotice('1', null, 'm1')).toBe('Счёт 1 привязан.');
+        expect(linkNotice('1', 'm1', 'm1')).toBe('Счёт 1: дата начала загрузки сохранена.');
+        expect(linkNotice('1', 'm1', null)).toBe('Привязка счёта 1 снята.');
+    });
+
+    it('называет пропущенные до даты', () => {
+        expect(skippedText(4, 2)).toBe('пропущено 4, из них до даты начала 2');
+        expect(skippedText(4, 0)).toBe('пропущено 4');
+    });
+});
+
 describe('errorsText', () => {
     it('выделяет закрытый период', () => {
         expect(errorsText(7, 2)).toBe('Ошибок 7, из них в закрытом периоде 2');
@@ -57,7 +83,7 @@ describe('errorsText', () => {
 });
 
 describe('packageOutcome', () => {
-    const result = { applied: 3, cancelled: 1, created: 5, duplicates: 2, skipped: 4, unlinked: 6, errors: 7, closed_period: 2 };
+    const result = { applied: 3, cancelled: 1, created: 5, duplicates: 2, skipped: 4, unlinked: 6, errors: 7, closed_period: 2, before_start: 0 };
     const item = (patch: Partial<Package>): Package => ({
         package_id: 'p', kind: 'invoices', period_from: '2026-11-01', period_to: '2026-11-30', parts_total: 2, parts_received: 1,
         state: 'processed', error: null, result, warnings: [], parts: [], ...patch,

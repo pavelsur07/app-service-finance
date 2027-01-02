@@ -5,16 +5,25 @@ const tags = [{ id: 'a', name: 'Лето' }, { id: 'b', name: 'Осень' }];
 const report = { defaultFrom: '2026-01-01', defaultTo: '2026-01-31', companyId: 'company', channelLabels: { wb: 'WB' },
   tags, pages: {}, maxDays: 366, maxSkus: 2, routes: { api: '/report', skus: '/skus' } };
 let loads = 0;
+let link = { money_account_id: 'r', import_from: null };
+const linkRequests = [];
 function api(url, body, method) {
+  if (url.pathname === '/api/onec/connections/one/bank-accounts/bank/link') {
+    assert.equal(method, 'PUT');
+    link = typeof body === 'string' ? JSON.parse(body) : body;
+    linkRequests.push(link);
+    return {};
+  }
   assert.equal(method, 'GET');
   if (url.pathname === '/api/partners') return { participant: true, manager: true, clients: [], companies: {}, stats: {},
     team: { first: 'user1', second: 'user2' }, invites: [], proposals: [], events: [], assignments: {} };
   if (url.pathname === '/api/onec/connections/one') return {
     connection: { status: 'connected', last_handshake_at: null, last_success_at: null }, packages: [],
     organizations: tags.map(t => ({ ...t, present: true, export_allowed: t.id === 'a' })),
-    bank_accounts: [{ id: 'bank', number: '12345678', currency: 'RUB', present: true, money_account_id: 'r' }],
-    money_accounts: [{ id: 'r', name: 'Основной', number: '12345678', currency: 'RUB' },
-      { id: 'd', name: 'Долларовый', number: '22223333', currency: 'USD' }],
+    bank_accounts: [{ id: 'bank', number: '12345678', currency: 'RUB', present: true, ...link }],
+    money_accounts: [{ id: 'r', name: 'Основной', number: '12345678', currency: 'RUB', last_operation_date: null },
+      { id: 'h', name: 'С историей', number: null, currency: 'RUB', last_operation_date: '2026-12-31' },
+      { id: 'd', name: 'Долларовый', number: '22223333', currency: 'USD', last_operation_date: null }],
   };
   if (url.pathname === '/listings') {
     assert.equal(url.searchParams.get('q'), '42');
@@ -49,10 +58,33 @@ testIsland(api, async ({ page, open, clickText }) => {
   assert.equal(await page.$eval('button[aria-label^="Денежный счёт"]', el => el.offsetWidth), 400);
   await click('button[aria-label^="Денежный счёт"]');
   await check(1440);
-  assert.deepEqual(await ids(), ['r','d']);
+  assert.deepEqual(await ids(), ['r','h','d']);
   assert.ok(await page.$eval('[value="d"][role=option]', el => el.disabled && el.innerText.includes('3333 · USD · Нужна валюта RUB')));
   await click(option('r'));
   assert.equal(await page.$('button[type=submit]'), null);
+  // Счёт с историей: дата предложена, более ранняя — с предупреждением, пустая не отправляется.
+  const start = 'input[type=date]';
+  const hint = () => page.$eval(start, el => document.getElementById(el.getAttribute('aria-describedby')).innerText);
+  const setStart = value => page.$eval(start, (el, next) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, next);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+  await click('button[aria-label^="Денежный счёт"]');
+  await click(option('h'));
+  await page.waitForSelector(panel, {hidden: true});
+  assert.equal(await page.$eval(start, el => el.value), '2027-01-01');
+  assert.match(await hint(), /раньше этой даты не загружаются/);
+  await setStart('2026-12-01');
+  assert.match(await hint(), /до 31\.12\.2026 не из 1С.*задвоить/);
+  await setStart('');
+  assert.match(await hint(), /Укажите дату начала/);
+  await click('button[type=submit]');
+  assert.equal(linkRequests.length, 0);
+  await setStart('2027-01-01');
+  await click('button[type=submit]');
+  await page.waitForFunction(() => document.body.innerText.includes('привязан.') && !document.querySelector('button[type=submit]'));
+  assert.deepEqual(linkRequests, [{ money_account_id: 'h', import_from: '2027-01-01' }]);
+  assert.equal(await page.$eval(start, el => el.value), '2027-01-01');
   await click('button[aria-label="Организации"]');
   assert.deepEqual(await ids(), ['a','b']);
   await click(option('b'));

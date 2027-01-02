@@ -37,6 +37,35 @@ export function currentChoice(selected: string, linked: string, options: readonl
     return selected === '' || options.some(item => item.id === selected && !item.disabled && !item.disabledReason) ? selected : linked;
 }
 
+/** Предлагаемая дата начала — день после последней операции не из 1С; пусто, если таких операций нет. */
+export function suggestedStart(account: MoneyAccount | undefined): string {
+    if (account === undefined || account.last_operation_date === null) {
+        return '';
+    }
+    const day = new Date(`${account.last_operation_date}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + 1);
+
+    return day.toISOString().slice(0, 10);
+}
+
+/** Предупреждение о дублях: выписка с этой даты пересечётся с операциями не из 1С. */
+export function overlapText(from: string, account: MoneyAccount | undefined): string | null {
+    const last = account?.last_operation_date ?? null;
+    if (last === null || from > last) {
+        return null;
+    }
+
+    return `На счёте есть операции до ${formatDateRu(last)} не из 1С. ${from === '' ? 'Укажите дату начала загрузки.' : 'Выписка с этой даты может их задвоить.'}`;
+}
+
+export function linkNotice(number: string, linked: string | null, target: string | null): string {
+    if (target === null) {
+        return `Привязка счёта ${number} снята.`;
+    }
+
+    return target === linked ? `Счёт ${number}: дата начала загрузки сохранена.` : `Счёт ${number} привязан.`;
+}
+
 export interface PackageOutcome {
     text: string;
     failed: boolean;
@@ -55,10 +84,15 @@ export function packageOutcome({ kind, state, error, result }: Package): Package
     return {
         text: kind === 'invoices'
             ? `Загружено ${result.applied}, отменено ${result.cancelled}`
-            : `Создано ${result.created}, повторов ${result.duplicates}, пропущено ${result.skipped}, без привязки ${result.unlinked}`,
+            : `Создано ${result.created}, повторов ${result.duplicates}, ${skippedText(result.skipped, result.before_start)}, без привязки ${result.unlinked}`,
         failed: false,
         errors: result.errors,
     };
+}
+
+/** «пропущено 4, из них до даты начала 2». */
+export function skippedText(skipped: number, beforeStart: number): string {
+    return `пропущено ${skipped}${beforeStart > 0 ? `, из них до даты начала ${beforeStart}` : ''}`;
 }
 
 /** «Ошибок 7, из них в закрытом периоде 2». */

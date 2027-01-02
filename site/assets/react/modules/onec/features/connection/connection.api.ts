@@ -11,7 +11,7 @@ export const cardUrl = (connectionId: string): string => `/api/onec/connections/
 
 export interface ConnectionApi {
     setExport: (organizationId: string, allowed: boolean) => Promise<void>;
-    setLink: (bankAccountId: string, moneyAccountId: string | null) => Promise<void>;
+    setLink: (bankAccountId: string, moneyAccountId: string | null, importFrom: string | null) => Promise<void>;
     reissue: () => Promise<IssuedToken>;
     disable: () => Promise<void>;
 }
@@ -22,7 +22,7 @@ export function connectionApi(connectionId: string, csrfToken: string): Connecti
 
     return {
         setExport: (id, allowed) => send('PUT', `/organizations/${id}/export`, { allowed }),
-        setLink: (id, moneyAccountId) => send('PUT', `/bank-accounts/${id}/link`, { money_account_id: moneyAccountId }),
+        setLink: (id, moneyAccountId, importFrom) => send('PUT', `/bank-accounts/${id}/link`, { money_account_id: moneyAccountId, import_from: importFrom }),
         reissue: () => send('POST', '/token'),
         disable: () => send('POST', '/disable'),
     };

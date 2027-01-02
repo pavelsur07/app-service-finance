@@ -1,5 +1,5 @@
 import { EmptyState } from '@/react/shared/ui/EmptyState';
-import { errorsText } from '../connection/format';
+import { errorsText, skippedText } from '../connection/format';
 import { operationsHref, settingsHref } from './address';
 import type { Statement, StatementAccount, StatementPage } from './documents.types';
 import { LoadState, Money, periodText } from './parts';
@@ -50,7 +50,7 @@ function Result({ item: { state, error, result } }: { item: Statement }): JSX.El
 
     return (
         <>
-            <span>Создано {result.created}, повторов {result.duplicates}, пропущено {result.skipped}, без привязки {result.unlinked}</span>
+            <span>Создано {result.created}, повторов {result.duplicates}, {skippedText(result.skipped, result.before_start)}, без привязки {result.unlinked}</span>
             <span className={result.errors > 0 ? 'text-danger' : undefined}>{errorsText(result.errors, result.closed_period)}</span>
         </>
     );
