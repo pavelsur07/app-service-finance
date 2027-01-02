@@ -1,7 +1,7 @@
 import { dealHref, documentHref } from '../common/dealRoutes.api';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
-import { Metrics } from '../deal-card/FinancialPanel';
+import { Metrics } from '../deal-card/FinancialAction';
 import { marginText } from './filters';
 
 interface Result {
