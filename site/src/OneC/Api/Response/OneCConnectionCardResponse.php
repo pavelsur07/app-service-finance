@@ -53,7 +53,7 @@ use OpenApi\Attributes as OA;
             ],
             type: 'object',
         )),
-        new OA\Property(property: 'money_accounts', description: 'Активные денежные счета в валютах банковских счетов', type: 'array', items: new OA\Items(
+        new OA\Property(property: 'money_accounts', description: 'Активные денежные счета компании. Привязка доступна только при совпадении валют.', type: 'array', items: new OA\Items(
             required: ['id', 'name', 'currency', 'number'],
             properties: [
                 new OA\Property(property: 'id', type: 'string', format: 'uuid'),

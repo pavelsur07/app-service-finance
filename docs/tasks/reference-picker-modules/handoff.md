@@ -23,7 +23,7 @@ CompanyFacade::allocationProjects передаёт selectable. Группу мо
 WITH groups AS (SELECT DISTINCT company_id, parent_id AS id FROM project_directions WHERE parent_id IS NOT NULL) SELECT (SELECT count(*) FROM cash_transaction t JOIN groups g ON g.company_id=t.company_id AND g.id=t.project_direction_id) AS cash, count(DISTINCT d.id) AS documents, count(*) AS operations, (SELECT count(*) FROM cash_transaction_auto_rule r JOIN groups g ON g.company_id=r.company_id AND g.id=r.project_direction_id) AS rules FROM document_operations o JOIN documents d ON d.id=o.document_id JOIN groups g ON g.company_id=d.company_id AND g.id=o.project_direction_id;
 ~~~
 
-Оба запроса проверены через EXPLAIN на локальной тестовой схеме. До слияния нужны актуальные замеры через vf-prod-codex и sudo /usr/local/bin/codex-psql-ro. При ненулевых значениях сообщить числа владельцу. Данные не исправлять.
+Оба запроса проверены через EXPLAIN на локальной тестовой схеме. При повторной проверке перед Stage 4 SSH снова не разрешил алиас. Актуальные замеры возможны через vf-prod-codex и sudo /usr/local/bin/codex-psql-ro. При ненулевых значениях сообщить числа владельцу. Данные не исправлять.
 
 ## Проверки
 

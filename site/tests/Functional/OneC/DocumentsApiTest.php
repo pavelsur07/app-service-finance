@@ -155,7 +155,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $card = $this->json($client, $url);
         self::assertSame(['connected', true], [$card['connection']['status'], $card['connection']['stale']]);
         self::assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/', $card['connection']['last_handshake_at']);
-        self::assertSame([['Расчётный', 'RUB']], array_map(static fn (array $item): array => [$item['name'], $item['currency']], $card['money_accounts']), 'Только валюты банковских счетов.');
+        self::assertEqualsCanonicalizing(array_values($accounts), array_column($card['money_accounts'], 'id'), 'В карточке видны и счета другой валюты.');
         self::assertNull($card['bank_accounts'][0]['money_account_id']);
 
         $link = $url.'/bank-accounts/'.$card['bank_accounts'][0]['id'].'/link';

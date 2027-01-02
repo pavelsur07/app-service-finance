@@ -212,16 +212,16 @@ final readonly class CashFacade
     }
 
     /**
-     * Активные денежные счета компании в валюте — кандидаты для привязки счёта банка.
+     * Активные денежные счета компании. Без фильтра по валюте карточка 1С показывает и недоступные варианты.
      *
      * @return list<StatementLinkCandidate>
      */
-    public function listStatementLinkCandidates(string $companyId, string $currency): array
+    public function listStatementLinkCandidates(string $companyId, ?string $currency): array
     {
         $accounts = $this->moneyAccountRepository->findByFilters(
             $this->requireCompany($companyId),
             null,
-            [$currency],
+            null === $currency ? null : [$currency],
             true,
             null,
             ['name' => \SortDirection::Ascending],
